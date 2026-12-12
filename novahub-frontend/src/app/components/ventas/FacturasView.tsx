@@ -2880,7 +2880,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   label={paymentCreditPlanEnabled
                     ? (paymentCreditPlanCalculationMode === 'AMOUNT' ? 'Vencimiento estimado' : paymentCreditPlanCalculationMode === 'MANUAL' ? 'Vencimiento final' : 'Fecha final de vencimiento *')
                     : 'Fecha del saldo pendiente *'}
-                  minDate={raisesCreditEnabled ? undefined : new Date().toISOString().split('T')[0]}
+                  minDate={raisesCreditEnabled ? undefined : (paymentDate || new Date().toISOString().split('T')[0])}
                   readOnly={paymentCreditPlanEnabled}
                 />
               )}

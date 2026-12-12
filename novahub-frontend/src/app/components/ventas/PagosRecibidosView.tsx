@@ -1191,7 +1191,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     overrideConfirmed={creditTermOverrideConfirmed}
                     onOverrideConfirmedChange={setCreditTermOverrideConfirmed}
                     label="Fecha límite del saldo restante"
-                    minDate={new Date().toISOString().split('T')[0]}
+                    minDate={String(localDoc.date || new Date().toISOString()).split('T')[0]}
                   /></div>}
                 </div>}
               </div>
