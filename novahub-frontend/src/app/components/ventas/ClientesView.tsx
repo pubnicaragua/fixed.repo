@@ -1543,14 +1543,6 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
 
   const columns: ColumnDef<Customer>[] = [
     { 
-      key: 'code', 
-      header: 'ID / Código',
-      width: '110px',
-      copyValue: (row) => row.code || row.id?.slice(0, 8) || null,
-      headerExtra: <ColumnFilterMenu label="Código" sort={colFilters.state.code?.sort || null} onSort={(sort) => colFilters.setSort('code', sort)} sortType="number" />,
-      render: (val, row) => <span className="text-[13px] font-medium tabular-nums text-muted-foreground">{val || row.id.slice(0, 8)}</span>
-    },
-    { 
       key: 'name', 
       header: 'Nombre del cliente',
       width: '220px',
@@ -1563,6 +1555,14 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
         const showContact = contactName && contactName.toLocaleLowerCase('es-NI') !== mainName.toLocaleLowerCase('es-NI');
         return <span className="block min-w-0"><span className="block truncate text-[13px] font-medium text-foreground">{mainName || 'Sin nombre'}</span>{showContact && <span className="block truncate text-[11px] text-muted-foreground">{contactName}</span>}</span>;
       }
+    },
+    { 
+      key: 'code', 
+      header: 'ID / Código',
+      width: '110px',
+      copyValue: (row) => row.code || row.id?.slice(0, 8) || null,
+      headerExtra: <ColumnFilterMenu label="Código" sort={colFilters.state.code?.sort || null} onSort={(sort) => colFilters.setSort('code', sort)} sortType="number" />,
+      render: (val, row) => <span className="text-[13px] font-medium tabular-nums text-muted-foreground">{val || row.id.slice(0, 8)}</span>
     },
     { 
       key: 'type', 
@@ -1630,8 +1630,6 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       return <span className="whitespace-nowrap text-[13px] text-muted-foreground">{phone ? formatCustomerPhoneForDisplay(String(phone), row.countryCode || countryCodeFromLegacy(row.country) || 'NI') : '—'}</span>;
     } },
     { key: 'department', header: 'Departamento', width: '150px', editable: canPerform('SALES_CLIENTS', 'edit') },
-    { key: 'creditLimit', header: 'Límite de crédito', width: '160px', editable: canPerform('SALES_CLIENTS', 'edit'), type: 'number', render: (val, row) => <span className="text-xs font-bold tabular-nums">{formatCurrentAmount(Number(val || 0), normalizeCurrency(row.creditLimitCurrency, baseCurrency))}</span> },
-    { key: 'creditDays', header: 'Plazo crédito', width: '110px', editable: canPerform('SALES_CLIENTS', 'edit'), type: 'number', render: (val) => <span className="cell-nowrap text-xs font-bold tabular-nums">{val == null ? 'Sin plazo' : Number(val) === 0 ? 'Mismo día' : `${val} días`}</span> },
     {
       key: 'balance',
       header: 'Saldos del cliente',
@@ -1679,6 +1677,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
         );
       },
     },
+    { key: 'creditLimit', header: 'Límite de crédito', width: '160px', editable: canPerform('SALES_CLIENTS', 'edit'), type: 'number', render: (val, row) => <span className="text-xs font-bold tabular-nums">{formatCurrentAmount(Number(val || 0), normalizeCurrency(row.creditLimitCurrency, baseCurrency))}</span> },
+    { key: 'creditDays', header: 'Plazo crédito', width: '110px', editable: canPerform('SALES_CLIENTS', 'edit'), type: 'number', render: (val) => <span className="cell-nowrap text-xs font-bold tabular-nums">{val == null ? 'Sin plazo' : Number(val) === 0 ? 'Mismo día' : `${val} días`}</span> },
     ...(customerLoansEnabled ? [{
       key: 'customerLoans',
       header: 'Préstamos vigentes',
@@ -1740,8 +1740,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     }))
     : [{ title: 'Cartera pendiente', value: formatConvertedAmount(totalDue, baseCurrency) }];
   const columnOptions = [
-    { key: 'code', label: 'Código' },
     { key: 'name', label: 'Nombre' },
+    { key: 'code', label: 'Código' },
     { key: 'taxId', label: 'Cédula' },
     { key: 'ruc', label: 'RUC' },
     { key: 'type', label: 'Tipo' },
@@ -1750,10 +1750,10 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     { key: 'email', label: 'Correo' },
     { key: 'phone', label: 'Teléfono' },
     { key: 'department', label: 'Departamento' },
-    { key: 'creditLimit', label: 'Límite de crédito' },
-    { key: 'creditDays', label: 'Plazo crédito' },
     { key: 'balance', label: 'Saldos del cliente' },
     { key: 'unsupportedBalance', label: 'Saldo por soportar' },
+    { key: 'creditLimit', label: 'Límite de crédito' },
+    { key: 'creditDays', label: 'Plazo crédito' },
     ...(customerLoansEnabled ? [{ key: 'customerLoans', label: 'Préstamos vigentes' }] : []),
     { key: 'createdAt', label: 'Fecha de ingreso' },
     { key: 'status', label: 'Estado' },

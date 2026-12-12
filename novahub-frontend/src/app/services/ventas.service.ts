@@ -157,6 +157,7 @@ export interface PaymentKpiSummaryGroup {
 export interface PaymentKpiSummary {
   all: PaymentKpiSummaryGroup;
   documented: PaymentKpiSummaryGroup;
+  unapplied?: { count: number; baseTotal: number };
 }
 
 export interface CustomerMovement {

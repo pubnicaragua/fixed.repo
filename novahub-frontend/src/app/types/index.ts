@@ -706,7 +706,7 @@ export interface CustomerCreditInstallment {
   allocations?: Array<{ id: string; principalAmount: number | string; interestAmount: number | string }>;
 }
 
-export type PaymentSourceFilter = 'ALL' | 'DOCUMENT' | 'INVOICE' | 'CREDIT' | 'LOAN' | 'GENERAL_BALANCE' | 'ADVANCE';
+export type PaymentSourceFilter = 'ALL' | 'DOCUMENT' | 'INVOICE' | 'CREDIT' | 'LOAN' | 'GENERAL_BALANCE' | 'ADVANCE' | 'UNAPPLIED' | 'METHOD_TRANSFER' | 'METHOD_CHECK' | 'METHOD_CARD' | 'METHOD_CASH';
 
 export interface PaymentReceived {
   id: string;

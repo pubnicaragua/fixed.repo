@@ -4,6 +4,7 @@ import { Layers } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { Combobox } from '../ui/Combobox';
 import { DateField } from '../ui/DateField';
 import { BankAccountSelect } from '../ui/BankAccountSelect';
 import { NativeSelect } from '../organizacion/OrgBits';
@@ -63,6 +64,12 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const [restDate, setRestDate] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Cada vez que se abre el pago empieza limpio: no arrastra la referencia, el cliente ni los montos del anterior.
+  useEffect(() => {
+    if (!open) return;
+    setCustomerId(''); setReference(''); setRestDate(''); setAmounts({}); setTotal(''); setTotalTyped(false); setInvoiceSearch(''); setDate(today());
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   useEffect(() => {
     if (!open || !customerId) { setInvoices([]); return; }
     let live = true;
@@ -141,6 +148,8 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
           exchangeRate: crossCurrency ? rateNum : Number(invoice.exchangeRate || 1), method, bankAccountId: bankMethod ? bankAccountId : undefined,
           reference: reference.trim() || undefined, notes: `Pago a varias facturas ${note}`,
           dueDate: partial && restDate ? new Date(`${restDate}T12:00:00`).toISOString() : undefined,
+          // Si el usuario eligió la fecha del saldo restante, esa decisión confirma el aplazamiento del plazo pactado.
+          ...(partial && restDate ? { creditTermOverrideConfirmed: true } : {}),
         };
       });
       if (advanceAmount > 0) {
@@ -154,6 +163,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
       // Un solo envío: o se registran todos los cobros del recibo o no queda ninguno.
       await paymentsService.createBatch(lines);
       toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? "" : "s"}${advanceAmount > 0 ? " y anticipo por el sobrante" : ""}.` : "Anticipo registrado como saldo a favor del cliente.");
+      setReference(''); setRestDate(''); setAmounts({}); setTotal(''); setTotalTyped(false);
       onDone(); onOpenChange(false);
     } catch (error: any) {
       onDone();
@@ -171,7 +181,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
         </DialogHeader>
         <div className="grid gap-3 md:grid-cols-3">
           <label className="text-xs font-semibold md:col-span-2">Cliente
-            <NativeSelect value={customerId} onChange={(event) => setCustomerId(event.target.value)} className="mt-1 h-9"><option value="">Elija el cliente…</option>{customerGroups.map((group) => <option key={group.key} value={group.key}>{group.name}{group.members.length > 1 ? ` (${group.members.length} sucursales)` : ''}</option>)}</NativeSelect>
+            <Combobox value={customerId} onChange={setCustomerId} placeholder="Elija el cliente…" searchPlaceholder="Buscar cliente por nombre o RUC…" ariaLabel="Cliente" className="mt-1 h-9" options={customerGroups.map((group) => ({ value: group.key, label: `${group.name}${group.members.length > 1 ? ` (${group.members.length} sucursales)` : ''}` }))} />
           </label>
           <label className="text-xs font-semibold">Fecha del pago<DateField value={date} onChange={setDate} className="mt-1 h-9" /></label>
         </div>

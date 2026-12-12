@@ -20,6 +20,15 @@ import { CONCEPT_TEMPLATE_KEY, FavoriteSettingsBar, FormSettingsHistory, loadRem
 
 /** Los números de factura de un concepto: lo que sigue a «FACTURA» o «FACTURAS» (25963 o 25963, 25970). */
 const invoiceList = (text: string) => /FACTURAS?\s+([\dA-Z][\dA-Z-]*(?:,\s*[\dA-Z][\dA-Z-]*)*)/i.exec(String(text || ''))?.[1] || '';
+const LAST_RECEIPT_KEY = 'nh-dinico-last-receipt';
+/** Siguiente número del talonario: conserva los ceros a la izquierda (0031930 → 0031931). */
+function nextReceiptNumber(last: string) {
+  const text = String(last || '').trim();
+  const match = /^(.*?)(\d+)$/.exec(text);
+  if (!match) return '';
+  return `${match[1]}${String(Number(match[2]) + 1).padStart(match[2].length, '0')}`;
+}
+
 /** Cambia el número de factura del concepto por {factura} para poder reutilizarlo en otros recibos. */
 function toConceptTemplate(typed: string, baseConcept: string) {
   const list = invoiceList(baseConcept);
@@ -179,8 +188,22 @@ export function DinicoFormButton(props: Props) {
     }).catch(() => undefined);
     return () => { live = false; };
   }, [missingBank, bankIds]);
+  // Último recibo de caja impreso: el siguiente se propone solo (0031930 → 0031931) y se puede cambiar antes de imprimir.
+  const [lastReceipt, setLastReceipt] = useState<string>(() => {
+    try { return localStorage.getItem(LAST_RECEIPT_KEY) || ''; } catch { return ''; }
+  });
+  useEffect(() => {
+    if (props.kind !== 'receipt') return;
+    let live = true;
+    void loadRemoteSetting<{ last?: string }>('receipt-last').then((remote) => {
+      if (live && remote?.last) { setLastReceipt(remote.last); try { localStorage.setItem(LAST_RECEIPT_KEY, remote.last); } catch { /* sin almacenamiento */ } }
+    });
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.kind]);
+  const proposedReceiptNumber = nextReceiptNumber(lastReceipt) || (props.kind === 'receipt' ? props.data.number : '');
   const receiptBase = (props.kind === 'receipt'
-    ? { ...props.data, bankName: props.data.bankName || resolvedBank, concept: applyConceptTemplate(conceptTemplate, props.data.concept) }
+    ? { ...props.data, number: proposedReceiptNumber, bankName: props.data.bankName || resolvedBank, concept: applyConceptTemplate(conceptTemplate, props.data.concept) }
     : null) as ReceiptFormData;
   const editsKey = `nh-dinico-receipt-edits:${props.data.number}`;
   useEffect(() => {
@@ -285,6 +308,16 @@ export function DinicoFormButton(props: Props) {
       const current = remember ? settings : readSettings(props.kind);
       if (!remember) setSettings(current);
       printHtml(await buildHtml(current));
+      if (props.kind === 'receipt') {
+        // El número usado queda como último impreso y se conserva para reimprimir este mismo recibo.
+        const used = String({ ...receiptBase, ...edits }.number || '').trim();
+        if (used) {
+          saveEdits({ ...edits, number: used });
+          setLastReceipt(used);
+          try { localStorage.setItem(LAST_RECEIPT_KEY, used); } catch { /* sin almacenamiento */ }
+          saveRemoteSetting('receipt-last', { last: used });
+        }
+      }
       props.onPrinted?.();
       setOpen(false);
     } catch (error) {
@@ -327,6 +360,7 @@ export function DinicoFormButton(props: Props) {
               <div className="space-y-2 rounded-xl border border-border/60 p-3" data-testid="receipt-edits">
                 <p className="text-xs font-bold">Datos del recibo (solo para esta impresión)</p>
                 <div className="grid grid-cols-2 gap-2">
+                  <label className="col-span-2 block text-xs font-semibold">N.º de recibo (siguiente del talonario; puedes cambiarlo)<Input value={current.number} onChange={(event) => saveEdits({ ...edits, number: event.target.value })} className="mt-1 h-9" data-testid="receipt-number" /></label>
                   <label className="col-span-2 block text-xs font-semibold">Recibí de<Input value={current.customer} onChange={(event) => saveEdits({ ...edits, customer: event.target.value })} className="mt-1 h-9" /></label>
                   <label className="col-span-2 block text-xs font-semibold">En concepto de<Input value={current.concept} onChange={(event) => { saveEdits({ ...edits, concept: event.target.value }); saveConceptTemplate(event.target.value); }} className="mt-1 h-9" /></label>
                   <label className="block text-xs font-semibold">Monto<Input type="number" step="0.01" value={current.amount} onChange={(event) => saveEdits({ ...edits, amount: Number(event.target.value) })} className="mt-1 h-9"  currencyPrecision/></label>

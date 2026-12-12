@@ -1,13 +1,13 @@
 import ExcelJS from 'exceljs';
 import { toast } from '@/app/services/toast';
-import { invoicesService } from '../services/ventas.service';
+import { invoicesService, paymentsService } from '../services/ventas.service';
 import type { Invoice } from '../types';
 import { formatCurrencyAmount, getCurrencySymbol } from './currency';
 
 const OPEN = new Set(['PENDING', 'PARTIAL', 'OVERDUE', 'CREDIT', 'ISSUED', 'SENT', 'UNPAID']);
 const DAY = 86_400_000;
 
-export type StatementRow = { id: string; date: string; number: string; order: string; terms: number; due: string; total: number; paid: number; balance: number; late: number; currency: string };
+export type StatementRow = { id: string; date: string; number: string; order: string; terms: number; due: string; total: number; paid: number; balance: number; late: number; currency: string; receipts?: string[] };
 
 const dayOnly = (value?: string | null) => String(value || '').slice(0, 10);
 export const shortDate = (value: string) => { const [y, m, d] = value.split('-'); return d && m && y ? `${d}/${m}/${y}` : value; };
@@ -23,6 +23,21 @@ export async function loadCustomerStatementRows(customerId: string): Promise<Sta
     all.push(...batch);
     if (batch.length < 200) break;
   }
+  // Recibos oficiales de caja aplicados a cada factura, con su fecha.
+  const receiptsByInvoice = new Map<string, string[]>();
+  try {
+    for (let page = 1; page <= 20; page += 1) {
+      const res: any = await paymentsService.getAll({ customerId, page, pageSize: 200 } as any);
+      const batch: any[] = res?.data || [];
+      for (const payment of batch) {
+        const invoiceId = payment.invoiceId || payment.invoice?.id;
+        if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
+        const text = `RC ${String(payment.number || '').replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}`;
+        receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
+      }
+      if (batch.length < 200) break;
+    }
+  } catch { /* el estado de cuenta se muestra aunque no carguen los recibos */ }
   const today = Date.now();
   return all
     .filter((invoice: any) => Number(invoice.balance) > 0.01 && OPEN.has(String(invoice.status).toUpperCase()))
@@ -31,7 +46,7 @@ export async function loadCustomerStatementRows(customerId: string): Promise<Sta
       const terms = Math.max(0, Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY));
       const late = Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY));
       const total = Number(invoice.total || 0); const balance = Number(invoice.balance || 0);
-      return { id: invoice.id, date, number: String(invoice.number || ''), order: String(invoice.salesOrder?.number || invoice.orderNumber || '0'), terms, due, total, paid: Math.max(0, total - balance), balance, late, currency: String(invoice.currency || 'NIO') };
+      return { receipts: receiptsByInvoice.get(invoice.id) || [], id: invoice.id, date, number: String(invoice.number || ''), order: String(invoice.salesOrder?.number || invoice.orderNumber || '0'), terms, due, total, paid: Math.max(0, total - balance), balance, late, currency: String(invoice.currency || 'NIO') };
     })
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }

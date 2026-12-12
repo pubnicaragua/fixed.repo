@@ -214,6 +214,9 @@ const paymentSources: Array<{ value: PaymentSourceFilter; label: string }> = [
   { value: 'INVOICE', label: 'Facturas' }, { value: 'CREDIT', label: 'Créditos' },
   { value: 'LOAN', label: 'Préstamos' }, { value: 'GENERAL_BALANCE', label: 'Saldo general' },
   { value: 'ADVANCE', label: 'Anticipos' },
+  { value: 'UNAPPLIED', label: 'Pendientes por aplicar' },
+  { value: 'METHOD_TRANSFER', label: 'Solo transferencias' }, { value: 'METHOD_CHECK', label: 'Solo cheques (CK)' },
+  { value: 'METHOD_CARD', label: 'Solo tarjeta' }, { value: 'METHOD_CASH', label: 'Solo efectivo' },
 ];
 
 const isLoanPayment = (payment: PaymentReceived) => payment.sourceType === 'LOAN'
@@ -571,7 +574,10 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
 
   const handleUpdate = async (id: string | number, updates: Partial<PaymentReceived>) => {
     try {
-      await paymentsService.update(id.toString(), updates);
+      // El editor de fecha devuelve AAAA-MM-DD; se guarda al mediodía para que la zona horaria no la corra de día.
+      const normalized: any = { ...updates };
+      if (typeof normalized.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(normalized.date)) normalized.date = new Date(`${normalized.date}T12:00:00`).toISOString();
+      await paymentsService.update(id.toString(), normalized);
       onRefresh();
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'Error al actualizar');
@@ -962,7 +968,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const columns: ColumnDef<PaymentReceived>[] = [
     { key: 'number', header: 'N° Pago', width: '120px', render: (val, row) => <EditableDocumentNumber kind="payments" id={row.id} number={String(val || '')} onSaved={() => onRefresh()}><span className="text-[11px] font-black font-mono text-muted-foreground/60">{val}</span></EditableDocumentNumber> },
     { key: 'customer', header: 'Cliente', headerExtra: <ColumnFilterMenu label="Cliente" options={distinctCustomers} selected={colFilters.state.customer?.values || []} onSelect={(values) => colFilters.setValues('customer', values)} sort={colFilters.state.customer?.sort || null} onSort={(sort) => colFilters.setSort('customer', sort)} />, render: (_, row) => <span className="text-[13px] font-bold text-foreground">{row.customer?.name || 'Cliente'}</span> },
-    { key: 'date', header: 'Fecha', headerExtra: <ColumnFilterMenu label="Fecha" sort={colFilters.state.date?.sort || null} onSort={(sort) => colFilters.setSort('date', sort)} sortOptions={[{ value: 'desc', label: 'Más recientes' }, { value: 'asc', label: 'Más antiguas' }]} />, render: (val, row) => {
+    { key: 'date', header: 'Fecha', type: 'date', editable: (row: any) => canPerform('SALES_PAYMENTS', 'edit') && row.isActive !== false && Number(row.amount || 0) > 0 && !['CANCELLED', 'VOIDED'].includes(String(row.status || '').toUpperCase()), headerExtra: <ColumnFilterMenu label="Fecha" sort={colFilters.state.date?.sort || null} onSort={(sort) => colFilters.setSort('date', sort)} sortOptions={[{ value: 'desc', label: 'Más recientes' }, { value: 'asc', label: 'Más antiguas' }]} />, render: (val, row) => {
       if (!val) return <span className="text-xs text-muted-foreground">Sin fecha</span>;
       return <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">{formatCivilDateTime(val, row.createdAt)}</span>;
     } },
@@ -1299,6 +1305,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         <SalesKpiCard title="Pagos" value={summaryAvailable ? hasColumnValueFilters ? fallbackFilteredSummaryRows.length : Number(activeSummary?.count || 0) : '—'} icon={CheckCircle2} color="text-primary" bg="bg-primary/10" />
         <SalesKpiCard title="Con documento" value={summaryAvailable ? hasColumnValueFilters ? fallbackFilteredSummaryRows.filter(p => p.invoiceId || p.creditNoteId).length : Number(summaryData?.documented.count || 0) : '—'} icon={Clock} color="text-primary" bg="bg-primary/10" active={paymentSource === 'DOCUMENT'} onClick={() => onPaymentSourceChange(paymentSource === 'DOCUMENT' ? 'ALL' : 'DOCUMENT')} />
         <SalesKpiCard title="Método Principal" value={summaryAvailable ? mainMethod : '—'} icon={Wallet} color="text-primary" bg="bg-primary/10" />
+        </div>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5" data-testid="payment-method-counts">
+          {([['UNAPPLIED', 'Pendientes por aplicar', null], ['METHOD_TRANSFER', 'Transferencias', 'TRANSFER'], ['METHOD_CHECK', 'Cheques (CK)', 'CHECK'], ['METHOD_CARD', 'Tarjeta', 'CARD'], ['METHOD_CASH', 'Efectivo', 'CASH']] as const).map(([source, title, method]) => {
+            const count = !summaryAvailable ? '—' : method ? Number(paymentMethodCounts[method] || 0) : hasColumnValueFilters ? fallbackFilteredSummaryRows.filter((payment) => !payment.invoiceId && !payment.creditNoteId).length : Number(summaryData?.unapplied?.count || 0);
+            return <SalesKpiCard key={source} title={title} value={count} sub={method ? 'pagos' : 'sin factura ni crédito'} icon={method ? Wallet : Clock} color="text-primary" bg="bg-primary/10" active={paymentSource === source} onClick={() => onPaymentSourceChange(paymentSource === source ? 'ALL' : source)} />;
+          })}
         </div>
       </div>
       <div className="flex flex-col gap-4">
