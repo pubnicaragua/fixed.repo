@@ -149,6 +149,15 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; onPr
     .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01);
   if (!invoices.length) return false;
   const today = Date.now();
+  // Anticipos sin aplicar por cliente: se muestran aparte y se restan en «Saldo neto».
+  input.onProgress?.('Leyendo anticipos…');
+  const advances = new Map<string, number>();
+  for (const payment of await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200 } as any))) {
+    if (!payment.isCustomerAdvance || payment.invoiceId || payment.invoice?.id || payment.isActive === false || /^ANULADA/i.test(String(payment.number || ''))) continue;
+    const key = normalizeName(String(payment.customer?.name || payment.customerName || ''));
+    const free = Math.max(0, Number(payment.baseAmount ?? payment.amount ?? 0) - Number(payment.advanceAppliedAmount || 0));
+    if (key && free > 0) advances.set(key, (advances.get(key) || 0) + free);
+  }
   type Row = { name: string; buckets: number[] };
   const byCurrency = new Map<string, Map<string, Row>>();
   for (const invoice of invoices) {
@@ -183,7 +192,7 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; onPr
   };
   let first = true;
   for (const [currency, rowsMap] of byCurrency) {
-    const rows = [...rowsMap.values()].map((row) => ({ ...row, total: row.buckets.reduce((a, b) => a + b, 0) })).sort((a, b) => b.total - a.total);
+    const rows = [...rowsMap.entries()].map(([key, row]) => ({ ...row, total: row.buckets.reduce((a, b) => a + b, 0), advance: currency === 'NIO' ? advances.get(key) || 0 : 0 })).sort((a, b) => b.total - a.total);
     const grand = rows.reduce((a, row) => a + row.total, 0) || 1;
     const sums = [0, 0, 0, 0, 0];
     rows.forEach((row) => row.buckets.forEach((value, i) => { sums[i] += value; }));
@@ -193,15 +202,15 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; onPr
     band(currency, rows.length);
     autoTable(doc, {
       startY: 27, margin: { left: M, right: M, top: 27, bottom: 12 },
-      head: [['Cliente', 'Part. %', 'Saldo', 'Corriente', '1 - 5', '6 - 10', '11 - 15', 'Más de 15', 'Saldo vencido']],
+      head: [['Cliente', 'Part. %', 'Saldo', 'Corriente', '1 - 5', '6 - 10', '11 - 15', 'Más de 15', 'Saldo vencido', 'Anticipos sin aplicar', 'Saldo neto']],
       body: [
-        ...rows.map((row) => [row.name, `${((row.total / grand) * 100).toFixed(2)}`, money(row.total), ...row.buckets.map(money), money(row.total - row.buckets[0])]),
-        ['TOTAL', '100.00', money(grand === 1 && !rows.length ? 0 : rows.reduce((a, row) => a + row.total, 0)), ...sums.map(money), money(sums.slice(1).reduce((a, b) => a + b, 0))],
+        ...rows.map((row) => [row.name, `${((row.total / grand) * 100).toFixed(2)}`, money(row.total), ...row.buckets.map(money), money(row.total - row.buckets[0]), money(row.advance), money(row.total - row.advance)]),
+        ['TOTAL', '100.00', money(grand === 1 && !rows.length ? 0 : rows.reduce((a, row) => a + row.total, 0)), ...sums.map(money), money(sums.slice(1).reduce((a, b) => a + b, 0)), money(rows.reduce((a, row) => a + row.advance, 0)), money(rows.reduce((a, row) => a + row.total - row.advance, 0))],
       ],
       styles: { fontSize: 7.5, cellPadding: 1.3, textColor: [30, 41, 59] },
       headStyles: { fillColor: GREEN, textColor: 255, fontStyle: 'bold' },
       alternateRowStyles: { fillColor: [244, 248, 245] },
-      columnStyles: { 0: { cellWidth: 78 }, 1: { halign: 'right', cellWidth: 16 }, 2: { halign: 'right', fontStyle: 'bold' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right', fontStyle: 'bold' } },
+      columnStyles: { 9: { halign: 'right' }, 10: { halign: 'right', fontStyle: 'bold' }, 0: { cellWidth: 62 }, 1: { halign: 'right', cellWidth: 13 }, 2: { halign: 'right', fontStyle: 'bold' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right', fontStyle: 'bold' } },
       didParseCell: (data: any) => { if (data.section === 'body' && data.row.index === rows.length) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [226, 238, 229]; } },
     });
   }

@@ -610,6 +610,8 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
 
   // Con «fijar numeración», al enviar la orden a factura se pide el número de la factura impresa.
   const typeInvoiceNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
+  // DINICO: la factura nace sin número definitivo y se asigna al tomarla en Facturas.
+  const numberAssignedLater = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
   const [numberPrompt, setNumberPrompt] = useState<{ orderNumber?: string } | null>(null);
   const numberPromptResolver = useRef<((value: string | null) => void) | null>(null);
   const askInvoiceNumber = (orderNumber?: string) => new Promise<string | null>((resolve) => {
@@ -624,7 +626,7 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
 
   const handleGenerateInvoice = async (order: SalesOrder) => {
     let typedNumber: string | undefined;
-    if (typeInvoiceNumber) {
+    if (typeInvoiceNumber && !numberAssignedLater) {
       const answer = await askInvoiceNumber((order as any).number);
       if (!answer) return;
       typedNumber = answer;

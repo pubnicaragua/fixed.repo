@@ -1142,6 +1142,24 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       setAllReceivablesBusy(false);
     }
   };
+  const [allStatementsBusy, setAllStatementsBusy] = useState(false);
+  /** Estados de cuenta de todos los clientes en un solo archivo. */
+  const downloadAllStatements = async (format: 'pdf' | 'xlsx') => {
+    if (allStatementsBusy) return;
+    setAllStatementsBusy(true);
+    const toastId = toast.loading('Preparando los estados de cuenta de todos los clientes…');
+    try {
+      const tools = await import('../../utils/allStatementsReport');
+      const run = format === 'pdf' ? tools.downloadAllStatementsPdf : tools.downloadAllStatementsExcel;
+      const done = await run({ tenantName: user?.tenantName || 'Mi Empresa', onProgress: (message) => toast.loading(message, { id: toastId }) });
+      if (!done) toast.info('No hay facturas con saldo pendiente.');
+    } catch {
+      toast.error('No se pudieron generar los estados de cuenta.');
+    } finally {
+      toast.dismiss(toastId);
+      setAllStatementsBusy(false);
+    }
+  };
   const [agingBusy, setAgingBusy] = useState(false);
   /** Un solo PDF con la antigüedad de saldos de todos los clientes. */
   const downloadAgingAll = async () => {
@@ -1878,6 +1896,12 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-1rem)]">
                 <DropdownMenuLabel className="px-3 text-[10px] uppercase tracking-widest text-muted-foreground">Opciones de clientes</DropdownMenuLabel>
+                <DropdownMenuItem disabled={allStatementsBusy} onSelect={() => void downloadAllStatements('pdf')}>
+                  <Download className="size-4" /> Estados de cuenta de todos (PDF)
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={allStatementsBusy} onSelect={() => void downloadAllStatements('xlsx')}>
+                  <Download className="size-4" /> Estados de cuenta de todos (Excel)
+                </DropdownMenuItem>
                 <DropdownMenuItem disabled={allReceivablesBusy} onSelect={() => void downloadAllReceivables()}>
                   <Download className="size-4" /> Cuentas por cobrar de todos (PDF 16:9)
                 </DropdownMenuItem>
