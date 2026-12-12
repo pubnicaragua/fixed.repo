@@ -1,7 +1,8 @@
 import { createElement, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNotifications } from './useNotifications';
-import { playNotificationSound } from '../utils/notificationSound';
+import { playNotificationSound, setSpokenCompany } from '../utils/notificationSound';
+import { useEnabledTenantFeatures } from './useEnabledTenantFeatures';
 import { useAuth } from '../contexts/AuthContext';
 import { getNotificationActorId, subscribeToNotificationEvents } from '../services/notifications.service';
 import { waitForNotificationActionBarrier } from '../services/notification-action-coordinator';
@@ -22,6 +23,10 @@ import type { Notification } from '../types';
 export function useIncomingNotificationAlert() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const speaksDinico = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
+  useEffect(() => {
+    setSpokenCompany(speaksDinico ? 'Dinico' : '');
+  }, [speaksDinico]);
   const { notifications, isFetched, markAsRead } = useNotifications();
   const authUser = user as (typeof user & { clientTenantId?: string; tenantId?: string }) | null | undefined;
   const tenantId = authUser?.clientTenantId || authUser?.tenantId || 'current';
@@ -196,7 +201,7 @@ async function presentNotificationGroup(
   const claimedEvent = await claimNotificationPresentation(identity, `event:${latestId}`);
   if (!claimedEvent) return;
   const shouldSound = await claimNotificationPresentation(identity, `sound:${groupId}`);
-  if (shouldSound) playNotificationSound();
+  if (shouldSound) playNotificationSound(group.title);
 
   const navigation = getNotificationNavigation(group);
   const metadata = notificationMetadata(group);

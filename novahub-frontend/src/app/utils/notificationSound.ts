@@ -41,8 +41,49 @@ const CHIME: Array<{ frequency: number; offset: number; duration: number }> = [
   { frequency: 2093, offset: 0.38, duration: 0.42 },
 ];
 
-/** Reproduce un aviso sonoro fuerte sin requerir un archivo de audio. */
-export function playNotificationSound() {
+/** El orden importa: lo más específico primero. */
+const SPOKEN_DOCUMENTS: Array<[RegExp, string]> = [
+  [/orden(es)? de venta/i, 'Orden de venta'],
+  [/orden(es)? de compra/i, 'Orden de compra'],
+  [/orden(es)? de consumo/i, 'Orden de consumo'],
+  [/cotizaci[oó]n/i, 'Cotización'],
+  [/nota de cr[eé]dito|^cr[eé]dito /i, 'Nota de crédito'],
+  [/nota de d[eé]bito/i, 'Nota de débito'],
+  [/recibo/i, 'Recibo'],
+  [/factura/i, 'Factura'],
+];
+
+let spokenCompany = '';
+
+/** Empresa que se nombra en voz alta junto al tipo de documento; vacío deja solo la campana. */
+export function setSpokenCompany(name: string) {
+  spokenCompany = name;
+}
+
+export function spokenDocumentLabel(title: string, company: string): string {
+  const found = SPOKEN_DOCUMENTS.find(([pattern]) => pattern.test(String(title || '')));
+  return found && company ? `${found[1]} ${company}` : '';
+}
+
+function speak(text: string) {
+  if (!text || typeof window === 'undefined' || !window.speechSynthesis) return;
+  try {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'es-ES';
+    const voice = window.speechSynthesis.getVoices().find((item) => item.lang.toLowerCase().startsWith('es'));
+    if (voice) utterance.voice = voice;
+    utterance.volume = 1;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // Sin voz disponible queda la campana.
+  }
+}
+
+/** Reproduce un aviso sonoro fuerte sin requerir un archivo de audio; si es de un documento, además lo dice. */
+export function playNotificationSound(title = '') {
+  const spoken = spokenDocumentLabel(title, spokenCompany);
+  // La voz entra cuando la campana ya sonó.
+  if (spoken) window.setTimeout(() => speak(spoken), 800);
   const ctx = getAudioContext();
   if (!ctx) return;
   installUnlockListeners();
