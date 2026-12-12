@@ -45,7 +45,7 @@ function applyConceptTemplate(template: string, baseConcept: string) {
 
 export const DINICO_FORMS_FEATURE = 'SALES_DINICO_CASH_FORMS';
 
-type Props = { className?: string; onPrinted?: () => void } & ({ kind: 'invoice'; data: InvoiceFormData } | { kind: 'receipt'; data: ReceiptFormData } | { kind: 'note'; data: NoteFormData });
+type Props = { className?: string; onPrinted?: () => void; /** Número definitivo que se asigna justo al imprimir (factura sin número todavía). */ resolveNumber?: () => Promise<string> } & ({ kind: 'invoice'; data: InvoiceFormData } | { kind: 'receipt'; data: ReceiptFormData } | { kind: 'note'; data: NoteFormData });
 
 const storageKey = (kind: string) => `nh-dinico-form4:${kind}`;
 /** Guarda en el navegador y en el servidor de la empresa. */
@@ -264,12 +264,12 @@ export function DinicoFormButton(props: Props) {
     </label>
   );
 
-  const buildHtml = async (settingsToPrint: FormSettings = settings) => {
+  const buildHtml = async (settingsToPrint: FormSettings = settings, assignedNumber = '') => {
     const settings = settingsToPrint;
     const full = settings.mode === 'FULL';
     const logo = full ? await asDataUrl(logoUrl) : '';
-    const pages = props.kind === 'invoice' ? buildInvoicePages(props.data, full, settings, logo) : props.kind === 'receipt' ? buildReceiptPages({ ...receiptBase, ...edits }, full, settings, logo) : buildNotePages(props.data, full, settings, logo);
-    return buildPrintDocument(pages, settings, `${title} ${props.data.number}`);
+    const pages = props.kind === 'invoice' ? buildInvoicePages(assignedNumber ? { ...props.data, number: assignedNumber } : props.data, full, settings, logo) : props.kind === 'receipt' ? buildReceiptPages({ ...receiptBase, ...edits }, full, settings, logo) : buildNotePages(props.data, full, settings, logo);
+    return buildPrintDocument(pages, settings, `${title} ${assignedNumber || props.data.number}`);
   };
   const printTest = () => printHtml(buildPrintDocument([buildTestSheet(settings.widthMm, settings.heightMm)], settings, 'Hoja de prueba', { width: settings.widthMm, height: settings.heightMm }));
   const showPreview = async () => {
@@ -307,7 +307,8 @@ export function DinicoFormButton(props: Props) {
       if (remember) persistSettings(props.kind, settings);
       const current = remember ? settings : readSettings(props.kind);
       if (!remember) setSettings(current);
-      printHtml(await buildHtml(current));
+      const assigned = props.resolveNumber ? await props.resolveNumber() : '';
+      printHtml(await buildHtml(current, assigned));
       if (props.kind === 'receipt') {
         // El número usado queda como último impreso y se conserva para reimprimir este mismo recibo.
         const used = String({ ...receiptBase, ...edits }.number || '').trim();

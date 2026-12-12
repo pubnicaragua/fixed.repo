@@ -3844,8 +3844,13 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         formatDate={formatDateSafe}
         formatDateTime={formatDateTimeSafe}
         extraActions={detailInvoice ? <>
-          {canPerform('SALES_INVOICES', 'create') && String(detailInvoice.number).startsWith('PEND-') && <Button type="button" onClick={() => { void invoicesService.assignNumber(detailInvoice.id).then((result) => { setDetailInvoice({ ...detailInvoice, number: result.number }); toast.success(`Número asignado: ${result.number}`); void onRefresh(); }).catch((error: any) => toast.error(error?.response?.data?.message || error?.message || 'No se pudo asignar el número.')); }}>Asignar número</Button>}
-          {canPerform('SALES_INVOICES', 'export') && String(detailInvoice.status).toUpperCase() !== 'DRAFT' && !String(detailInvoice.number).startsWith('PEND-') && <DinicoFormButton kind="invoice" data={invoiceFormData(detailInvoice, detailInvoice.customCustomerName || detailInvoice.customer?.name || customers.find((customer) => customer.id === detailInvoice.customerId)?.name || '')} onPrinted={() => { if (!detailInvoice.printedAt) void api.post(`/sales/invoices/${detailInvoice.id}/mark-printed`, {}).then(() => onRefresh()).catch(() => undefined); }} />}
+          {canPerform('SALES_INVOICES', 'export') && String(detailInvoice.status).toUpperCase() !== 'DRAFT' && <DinicoFormButton kind="invoice" resolveNumber={String(detailInvoice.number).startsWith('PEND-') ? async () => {
+            const result = await invoicesService.assignNumber(detailInvoice.id);
+            setDetailInvoice({ ...detailInvoice, number: result.number });
+            toast.success(`Factura ${result.number}`);
+            void onRefresh();
+            return result.number;
+          } : undefined} data={invoiceFormData(detailInvoice, detailInvoice.customCustomerName || detailInvoice.customer?.name || customers.find((customer) => customer.id === detailInvoice.customerId)?.name || '')} onPrinted={() => { if (!detailInvoice.printedAt) void api.post(`/sales/invoices/${detailInvoice.id}/mark-printed`, {}).then(() => onRefresh()).catch(() => undefined); }} />}
           {canPerform('SALES_INVOICES', 'export') && String(detailInvoice.status).toUpperCase() !== 'DRAFT' && <DebitNoteButton invoice={detailInvoice as any} customer={{ ...(customers.find((customer) => customer.id === detailInvoice.customerId) || {}), ...(detailInvoice.customer || {}), name: detailInvoice.customCustomerName || detailInvoice.customer?.name || customers.find((customer) => customer.id === detailInvoice.customerId)?.name || '' } as any} />}
           <WhatsAppActionButton
             phone={resolveCustomerPhone(detailInvoice.customerId, detailInvoice.customer, customers, detailInvoice.customCustomerPhone)}
