@@ -1,7 +1,7 @@
 import { Table } from "@/app/components/ui/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, CircleAlert, Loader2, Plus, Search, Ban, Play, Save } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Download, FileSpreadsheet, Loader2, Plus, RotateCcw, Search, Ban, Play, Save } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Combobox } from '../ui/Combobox';
 import { Input } from '../ui/input';
@@ -132,8 +132,25 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
     timers.current.set(key, setTimeout(() => { timers.current.delete(key); void saveRow(key); }, delay));
   };
 
+  /** Equipos y conductores ya escritos (en cualquier orden), para sugerirlos y completar la pareja habitual. */
+  const equipmentList = useMemo(() => [...new Set(rows.map((row) => row.equipment.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [rows]);
+  const driverList = useMemo(() => [...new Set(rows.map((row) => row.driverName.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [rows]);
+  /** Último conductor usado con ese equipo (o último equipo del conductor), si es una coincidencia exacta. */
+  const usualPartner = (field: 'equipment' | 'driverName', value: string) => {
+    const wanted = normalize(value); if (!wanted) return '';
+    const other = field === 'equipment' ? 'driverName' : 'equipment';
+    const match = [...latest.current].reverse().find((row) => normalize(row[field]) === wanted && row[other].trim());
+    return match ? match[other] : '';
+  };
   const edit = (key: string, field: Field, value: string) => {
     const current = latest.current.find((row) => row.key === key);
+    if ((field === 'equipment' || field === 'driverName') && current && current.status !== 'CANCELLED') {
+      const other = field === 'equipment' ? 'driverName' : 'equipment';
+      if (!current[other].trim()) {
+        const partner = usualPartner(field, value);
+        if (partner) { patch(key, { [field]: value, [other]: partner, ...(current.status === 'PROCESSED' ? { dirty: true } : { save: 'idle' }) } as Partial<Row>); if (current.status !== 'PROCESSED') schedule(key); return; }
+      }
+    }
     if (current?.status === 'PROCESSED') { patch(key, { [field]: value, dirty: true } as Partial<Row>); return; }
     patch(key, { [field]: value, save: 'idle' } as Partial<Row>);
     schedule(key);
@@ -193,6 +210,31 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
     catch (error: any) { toast.error(error?.response?.data?.message || error?.message || 'No se pudo cancelar.'); }
   };
 
+  const restoreRow = async (row: Row) => {
+    if (!row.id) return;
+    try { await api.post(`/inventory/consumption-orders/${row.id}/restore`, {}); patch(row.key, { status: 'PENDING', save: 'saved' }); toast.success(`Orden ${row.number} recuperada: ya puede editarla.`); }
+    catch (error: any) { toast.error(error?.response?.data?.message || error?.message || 'No se pudo recuperar.'); }
+  };
+
+  const [exporting, setExporting] = useState(false);
+  /** Exporta todo lo ingresado (las filas con número) con el logo y el formato de DINICO. */
+  const exportOrders = async (format: 'xlsx' | 'pdf') => {
+    const entered = rows.filter((row) => row.number.trim());
+    if (!entered.length) { toast.info('Todavía no hay órdenes ingresadas para exportar.'); return; }
+    setExporting(true);
+    try {
+      const data = entered.map((row) => ({
+        number: row.number, date: row.date, equipment: row.equipment, driverName: row.driverName,
+        warehouse: warehouseOptions.find((w) => w.id === row.warehouseId)?.name || '', product: products.find((p) => p.id === row.productId)?.name || '',
+        quantity: row.quantity, notes: row.description, status: row.status,
+      }));
+      const tools = await import('../../utils/consumptionOrdersExport');
+      if (format === 'xlsx') await tools.exportConsumptionOrdersExcel(data); else await tools.exportConsumptionOrdersPdf(data);
+    } catch (error: any) {
+      toast.error(error?.message || 'No se pudo exportar.');
+    } finally { setExporting(false); }
+  };
+
   const saveCorrection = async () => {
     if (!correcting) return false;
     setSavingCorrection(true);
@@ -246,6 +288,8 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
       onKeyDown={(event) => move(event, row.key, field)}
       className={`h-9 w-full border-0 bg-transparent px-2 ${field === 'quantity' ? 'pr-9' : ''} text-sm outline-none focus:bg-primary/5 focus:ring-1 focus:ring-primary disabled:text-muted-foreground disabled:line-through ${className}`}
       aria-label={field}
+      list={field === 'equipment' ? 'consumption-equipment-list' : field === 'driverName' ? 'consumption-driver-list' : undefined}
+      autoComplete={field === 'equipment' || field === 'driverName' ? 'off' : undefined}
     />
   );
   const select = (row: Row, field: 'warehouseId' | 'productId', options: Array<{ id: string; name: string }>) => field === 'productId' ? (
@@ -324,16 +368,20 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
             : <span className="flex items-center gap-1 text-emerald-700"><CheckCircle2 className="size-3.5" />{savedCount} guardadas</span>}
           <div className="relative"><Search className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar orden, equipo o conductor" className="h-9 w-64 pl-8" /></div>
           <Button type="button" size="sm" variant="outline" disabled={!readyToProcess.length || pending > 0} onClick={() => setProcessOpen(true)}><Play className="mr-1 size-4" />Procesar {readyToProcess.length || ''}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={exporting} onClick={() => void exportOrders('xlsx')}><FileSpreadsheet className="mr-1 size-4" />Excel</Button>
+          <Button type="button" size="sm" variant="outline" disabled={exporting} onClick={() => void exportOrders('pdf')}><Download className="mr-1 size-4" />PDF</Button>
           <Button type="button" size="sm" onClick={() => addRows(10)}><Plus className="mr-1 size-4" />Agregar 10 filas</Button>
         </div>
       </div>
+      <datalist id="consumption-equipment-list">{equipmentList.map((value) => <option key={value} value={value} />)}</datalist>
+      <datalist id="consumption-driver-list">{driverList.map((value) => <option key={value} value={value} />)}</datalist>
       <div className="overflow-auto rounded-xl border bg-background" style={{ maxHeight: 'calc(100dvh - 15rem)' }}>
         <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[1100px] border-collapse text-sm">
           <thead className="sticky top-0 z-10 bg-muted/80 text-left text-[11px] font-bold uppercase tracking-wide backdrop-blur">
             <tr>
               <th className="w-10 px-2 py-2">#</th><th className="w-28 px-2">N.° orden</th><th className="w-32 px-2">Fecha</th><th className="w-32 px-2">Equipo</th>
               <th className="w-52 px-2">Conductor</th><th className="w-48 px-2">Bodega</th><th className="w-48 px-2">Producto</th><th className="w-28 px-2">Cantidad</th>
-              <th className="px-2">Descripción</th><th className="w-24 px-2">Estado</th><th className="w-10" />
+              <th className="px-2">Observaciones</th><th className="w-24 px-2">Estado</th><th className="w-10" />
             </tr>
           </thead>
           <tbody>
@@ -357,7 +405,7 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
                     : row.id ? <span className="flex items-center gap-1 font-semibold text-emerald-700"><CheckCircle2 className="size-3.5" />Guardada</span>
                     : (row.date || row.equipment || row.driverName || row.quantity) && !row.number.trim() ? <span className="font-semibold text-amber-700">Falta N.°</span> : null}
                 </td>
-                <td className="px-1">{row.status === 'PROCESSED' && row.dirty ? <button type="button" title="Guardar corrección (pide motivo)" className="text-emerald-700 hover:text-emerald-900" onClick={() => { setCorrectionReason(''); setCorrecting(row); }}><Save className="size-4" /></button> : row.status === 'PENDING' && (row.id || row.number) ? <button type="button" title="Cancelar orden" className="text-muted-foreground hover:text-rose-600" onClick={() => void cancelRow(row)}><Ban className="size-4" /></button> : null}</td>
+                <td className="px-1">{row.status === 'PROCESSED' && row.dirty ? <button type="button" title="Guardar corrección (pide motivo)" className="text-emerald-700 hover:text-emerald-900" onClick={() => { setCorrectionReason(''); setCorrecting(row); }}><Save className="size-4" /></button> : row.status === 'CANCELLED' && row.id ? <button type="button" title="Recuperar orden (vuelve a pendiente)" className="text-emerald-700 hover:text-emerald-900" onClick={() => void restoreRow(row)}><RotateCcw className="size-4" /></button> : row.status === 'PENDING' && (row.id || row.number) ? <button type="button" title="Cancelar orden" className="text-muted-foreground hover:text-rose-600" onClick={() => void cancelRow(row)}><Ban className="size-4" /></button> : null}</td>
               </tr>
             ))}
           </tbody>

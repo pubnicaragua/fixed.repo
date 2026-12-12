@@ -134,3 +134,83 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; onP
   downloadPdfBlob(doc.output('blob'), fileName);
   return true;
 }
+
+/**
+ * Antigüedad de saldos de TODOS los clientes en un solo PDF: una fila por cliente con su saldo repartido por días de atraso
+ * (corriente, 1-5, 6-10, 11-15 y más de 15), el porcentaje de participación y el total vencido. Una sección por moneda.
+ */
+export async function downloadAgingBalancesPdf(input: { tenantName: string; onProgress?: (message: string) => void }) {
+  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }, { getNovaHubLogoPng }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'), import('./novahubBrand'),
+  ]);
+  const autoTable: any = (autoTableModule as any).default || autoTableModule;
+  input.onProgress?.('Leyendo facturas…');
+  const invoices = (await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any)))
+    .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01);
+  if (!invoices.length) return false;
+  const today = Date.now();
+  type Row = { name: string; buckets: number[] };
+  const byCurrency = new Map<string, Map<string, Row>>();
+  for (const invoice of invoices) {
+    const currency = String(invoice.currency || 'NIO');
+    const name = String(invoice.customer?.name || invoice.customerName || 'Sin cliente');
+    const key = normalizeName(name);
+    const rows = byCurrency.get(currency) || new Map<string, Row>();
+    const row = rows.get(key) || { name, buckets: [0, 0, 0, 0, 0] };
+    const due = dayOnly(invoice.dueDate) || dayOnly(invoice.date);
+    const late = Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY);
+    const index = late <= 0 ? 0 : late <= 5 ? 1 : late <= 10 ? 2 : late <= 15 ? 3 : 4;
+    row.buckets[index] += Number(invoice.balance || 0);
+    rows.set(key, row); byCurrency.set(currency, rows);
+  }
+  input.onProgress?.('Armando el PDF…');
+  const W = 320; const H = 180; const M = 10;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [W, H] });
+  let logo = '';
+  try { logo = await getNovaHubLogoPng(); } catch { logo = ''; }
+  const generated = new Date();
+  const stamp = `${shortDate(generated.toISOString().slice(0, 10))} ${generated.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}`;
+  const band = (currency: string, count: number) => {
+    doc.setFillColor(...GREEN); doc.rect(0, 0, W, 20, 'F');
+    doc.setFillColor(...ACCENT); doc.rect(0, 20, W, 1.2, 'F');
+    if (logo) { try { doc.addImage(logo, 'PNG', M, 3.5, 13, 13); } catch { /* sin logo */ } }
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+    doc.text(`Antigüedad de saldos al ${shortDate(generated.toISOString().slice(0, 10))}`, M + 17, 10);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    doc.text(`${count} clientes · Moneda: ${currency === 'NIO' ? 'Córdobas' : currency}`, M + 17, 15.5);
+    doc.text(`Generado ${stamp}`, W - M, 10, { align: 'right' });
+    doc.text(input.tenantName, W - M, 15.5, { align: 'right' });
+  };
+  let first = true;
+  for (const [currency, rowsMap] of byCurrency) {
+    const rows = [...rowsMap.values()].map((row) => ({ ...row, total: row.buckets.reduce((a, b) => a + b, 0) })).sort((a, b) => b.total - a.total);
+    const grand = rows.reduce((a, row) => a + row.total, 0) || 1;
+    const sums = [0, 0, 0, 0, 0];
+    rows.forEach((row) => row.buckets.forEach((value, i) => { sums[i] += value; }));
+    const money = (value: number) => (Math.abs(value) < 0.005 ? '0.00' : statementMoney(value, currency));
+    if (!first) doc.addPage([W, H], 'landscape');
+    first = false;
+    band(currency, rows.length);
+    autoTable(doc, {
+      startY: 27, margin: { left: M, right: M, top: 27, bottom: 12 },
+      head: [['Cliente', 'Part. %', 'Saldo', 'Corriente', '1 - 5', '6 - 10', '11 - 15', 'Más de 15', 'Saldo vencido']],
+      body: [
+        ...rows.map((row) => [row.name, `${((row.total / grand) * 100).toFixed(2)}`, money(row.total), ...row.buckets.map(money), money(row.total - row.buckets[0])]),
+        ['TOTAL', '100.00', money(grand === 1 && !rows.length ? 0 : rows.reduce((a, row) => a + row.total, 0)), ...sums.map(money), money(sums.slice(1).reduce((a, b) => a + b, 0))],
+      ],
+      styles: { fontSize: 7.5, cellPadding: 1.3, textColor: [30, 41, 59] },
+      headStyles: { fillColor: GREEN, textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [244, 248, 245] },
+      columnStyles: { 0: { cellWidth: 78 }, 1: { halign: 'right', cellWidth: 16 }, 2: { halign: 'right', fontStyle: 'bold' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right', fontStyle: 'bold' } },
+      didParseCell: (data: any) => { if (data.section === 'body' && data.row.index === rows.length) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [226, 238, 229]; } },
+    });
+  }
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page); doc.setFontSize(7.5); doc.setTextColor(100, 116, 139); doc.setFont('helvetica', 'normal');
+    doc.text(`Página ${page} de ${pages}`, W - M, H - 5, { align: 'right' });
+    doc.text('Atraso medido contra la fecha de vencimiento de cada factura · Generado con NovaHub', M, H - 5);
+  }
+  downloadPdfBlob(doc.output('blob'), buildDatedDownloadFileName(['antiguedad_de_saldos', 'todos_los_clientes'], 'pdf'));
+  return true;
+}

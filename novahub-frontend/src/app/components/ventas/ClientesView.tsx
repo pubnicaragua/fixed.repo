@@ -1142,6 +1142,23 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       setAllReceivablesBusy(false);
     }
   };
+  const [agingBusy, setAgingBusy] = useState(false);
+  /** Un solo PDF con la antigüedad de saldos de todos los clientes. */
+  const downloadAgingAll = async () => {
+    if (agingBusy) return;
+    setAgingBusy(true);
+    const toastId = toast.loading('Preparando la antigüedad de saldos…');
+    try {
+      const { downloadAgingBalancesPdf } = await import('../../utils/receivablesLandscapePdf');
+      const done = await downloadAgingBalancesPdf({ tenantName: user?.tenantName || 'Mi Empresa', onProgress: (message) => toast.loading(message, { id: toastId }) });
+      if (!done) toast.info('No hay facturas con saldo pendiente.');
+    } catch {
+      toast.error('No se pudo generar la antigüedad de saldos.');
+    } finally {
+      toast.dismiss(toastId);
+      setAgingBusy(false);
+    }
+  };
   const [statementBusyId, setStatementBusyId] = useState<string | null>(null);
   /** Cuentas por cobrar en PDF (facturado, pagado, pendiente, factura y remisión) de uno o varios clientes. */
   const downloadCustomerReceivables = async (customerIds: string[]) => {
@@ -1863,6 +1880,9 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
                 <DropdownMenuLabel className="px-3 text-[10px] uppercase tracking-widest text-muted-foreground">Opciones de clientes</DropdownMenuLabel>
                 <DropdownMenuItem disabled={allReceivablesBusy} onSelect={() => void downloadAllReceivables()}>
                   <Download className="size-4" /> Cuentas por cobrar de todos (PDF 16:9)
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={agingBusy} onSelect={() => void downloadAgingAll()}>
+                  <Download className="size-4" /> Antigüedad de saldos de todos (PDF)
                 </DropdownMenuItem>
                 {canPerform('SALES_CLIENTS', 'import') && <>
                   <DropdownMenuItem onSelect={() => { setBalanceImportCustomerIds([]); setBalanceImportOpen(true); }}>

@@ -1313,6 +1313,26 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           })}
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2" data-testid="payment-quick-dates">
+        {(() => {
+          const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+          const now = new Date();
+          const startOfWeek = new Date(now); startOfWeek.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+          const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+          const ranges: Array<[string, string, string]> = [
+            ['Hoy', iso(now), iso(now)],
+            ['Ayer', iso(yesterday), iso(yesterday)],
+            ['Esta semana', iso(startOfWeek), iso(now)],
+            ['Este mes', iso(new Date(now.getFullYear(), now.getMonth(), 1)), iso(now)],
+            ['Mes anterior', iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), iso(new Date(now.getFullYear(), now.getMonth(), 0))],
+          ];
+          return ranges.map(([label, from, to]) => {
+            const active = dateFrom === from && dateTo === to;
+            return <button key={label} type="button" onClick={() => (onDateRangeChange || (() => undefined))(active ? '' : from, active ? '' : to)} className={`h-9 rounded-xl border px-3 text-[11px] font-black uppercase tracking-widest transition-colors ${active ? 'border-primary bg-primary text-primary-foreground' : 'border-border/50 bg-background/60 text-muted-foreground hover:bg-muted'}`}>{label}</button>;
+          });
+        })()}
+        <div className="ml-1"><SalesDateRangeFilter dateFrom={dateFrom} dateTo={dateTo} onChange={onDateRangeChange || (() => undefined)} /></div>
+      </div>
       <div className="flex flex-col gap-4">
         <SalesListToolbar
           searchPlaceholder="Buscar pago..."
