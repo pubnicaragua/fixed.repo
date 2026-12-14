@@ -1,0 +1,35 @@
+import { api } from '../../services/api';
+
+export type NumberState = 'USED' | 'CANCELLED' | 'FREED' | 'UNUSED';
+export type CensusFilter = 'AVAILABLE' | 'CANCELLED' | 'ALL';
+
+export interface Census {
+  label: string;
+  editable: boolean;
+  prefix: string;
+  prefixes: Array<{ prefix: string; documents: number }>;
+  summary: { highest: string; lowest: string; used: number; available: number; cancelled: number; unrecognized: number } | null;
+  rows: Array<{ state: NumberState; from: number; count: number; number: string; numberTo: string | null; documents: Array<{ id: string; number: string; status: string | null; date: string | null }> }>;
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface FoundDocument { id: string; number: string; status?: string; date: string }
+
+export const DOCUMENT_TYPES = [
+  { id: 'INVOICE', label: 'Facturas', editable: true },
+  { id: 'ESTIMATE', label: 'Cotizaciones', editable: true },
+  { id: 'SALES_ORDER', label: 'Órdenes de venta', editable: true },
+  { id: 'REMISSION', label: 'Remisiones', editable: false },
+  { id: 'PAYMENT_RECEIVED', label: 'Pagos recibidos', editable: true },
+  { id: 'CREDIT_NOTE', label: 'Créditos', editable: true },
+  { id: 'SALES_RETURN', label: 'Notas de crédito', editable: true },
+];
+
+export const numberingService = {
+  census: (params: { type: string; prefix?: string; filter: CensusFilter; search?: string; page: number }) => api.get<Census>('/sales/numbering/census', { params }),
+  documents: (type: string, q: string) => api.get<FoundDocument[]>('/sales/numbering/documents', { params: { type, q } }),
+  correct: (data: { type: string; id: string; expectedNumber: string; number: string; reason: string; confirmed: boolean }, key: string) =>
+    api.idempotentPost<{ number: string; previousNumber: string }>('/sales/numbering/correct', data, key),
+};

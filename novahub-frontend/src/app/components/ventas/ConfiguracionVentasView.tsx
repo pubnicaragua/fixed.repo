@@ -4,6 +4,8 @@ import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
+import { ConsecutivosView } from './ConsecutivosView';
+import { CorregirDocumentosView } from './CorregirDocumentosView';
 import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 
@@ -23,7 +25,11 @@ function SettingRow({ id, title, description, checked, disabled, onChange }: {
   );
 }
 
+const TABS = [{ id: 'numeracion', label: 'Numeración' }, { id: 'consecutivos', label: 'Consecutivos' }, { id: 'corregir', label: 'Corregir documentos' }] as const;
+
 export function ConfiguracionVentasView() {
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('numeracion');
+  const [correction, setCorrection] = useState<{ type: string; number: string }>();
   const [settings, setSettings] = useState<SalesNumberingSettings | null>(null);
   const [policies, setPolicies] = useState<Policies>([]);
   const [prefixes, setPrefixes] = useState<string[]>([]);
@@ -70,8 +76,13 @@ export function ConfiguracionVentasView() {
   });
 
   return (
-    <div className="min-w-0 max-w-3xl space-y-5">
-      <Card className="border-border/50 shadow-sm">
+    <div className="min-w-0 space-y-4">
+      <div className="flex flex-wrap gap-2">
+        {TABS.map((item) => <Button key={item.id} size="sm" variant={tab === item.id ? 'default' : 'outline'} aria-pressed={tab === item.id} onClick={() => { setTab(item.id); setCorrection(undefined); }}>{item.label}</Button>)}
+      </div>
+      {tab === 'consecutivos' && <ConsecutivosView onCorrect={(type, number) => { setCorrection({ type, number }); setTab('corregir'); }} />}
+      {tab === 'corregir' && <CorregirDocumentosView initial={correction} />}
+      {tab === 'numeracion' && <Card className="max-w-3xl border-border/50 shadow-sm">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg"><Settings2 className="size-5 shrink-0 text-primary" /> Numeración de documentos</CardTitle>
           <p className="text-sm text-muted-foreground">Cada cambio se guarda al momento y aplica a los documentos nuevos; los ya numerados conservan su número.</p>
@@ -104,7 +115,7 @@ export function ConfiguracionVentasView() {
             </div>
           )}
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 }
