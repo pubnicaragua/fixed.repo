@@ -1,5 +1,6 @@
 /** Historial completo de un cliente: cada factura (cargo) y cada recibo (abono), con saldo corrido por moneda. */
-export type LedgerLine = { date: string; number: string; detail: string; charge: number; credit: number; balance: number };
+export type LedgerLine = { date: string; number: string; detail: string; charge: number; credit: number; balance: number; invoice?: string; settled?: number };
+export type ClosingDetail = { pending: { date: string; number: string; total: number; paid: number; open: number }[]; invoices: number; advances: number; balance: number };
 export type LedgerGroup = { currency: string; lines: LedgerLine[]; charged: number; credited: number; balance: number };
 
 const day = (value?: string | null) => String(value || '').slice(0, 10);
@@ -16,8 +17,11 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
   type Move = Omit<LedgerLine, 'balance'> & { currency: string; kind: number };
   const moves: Move[] = valid.map((invoice) => ({
     currency: String(invoice.currency || 'NIO'), kind: 0, date: day(invoice.date), number: String(invoice.number || ''),
-    detail: 'Factura', charge: Number(invoice.total || 0), credit: 0,
+    detail: 'Factura', charge: Number(invoice.total || 0), credit: 0, invoice: String(invoice.number || ''),
   }));
+  // Anticipo aplicado: el dinero cuenta en la fecha del anticipo; la aplicación solo salda la factura.
+  const known = new Map<string, string>(payments.filter((payment) => payment.isCustomerAdvance && !/^ANULADA/i.test(String(payment.number || ''))).map((payment) => [payment.id, day(payment.date)]));
+  const used = new Map<string, Map<string, number>>();
 
   for (const payment of payments) {
     const number = String(payment.number || '');
@@ -33,11 +37,30 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
       const rate = Number(payment.exchangeRate) || 1;
       const amount = round(paymentCurrency === currency ? Number(payment.amount) : currency === 'NIO' ? Number(payment.amount) * rate : Number(payment.amount) / rate);
       applied.set(invoice.id, (applied.get(invoice.id) || 0) + amount);
-      moves.push({ currency, kind: 1, date: day(payment.date), number: receipt, detail: `Abono a ${invoice.number}${reference}`, charge: 0, credit: amount });
+      const key = String(invoice.number || '');
+      const sources: any[] = Array.isArray(payment.advanceAllocations) ? payment.advanceAllocations.filter((item: any) => known.has(item.paymentId)) : [];
+      const weight = sources.reduce((acc, item) => acc + Number(item.amount || 0), 0);
+      if (weight > 0) {
+        for (const item of sources) {
+          const byCurrency = used.get(item.paymentId) || new Map<string, number>();
+          byCurrency.set(currency, (byCurrency.get(currency) || 0) + amount * (Number(item.amount) / weight));
+          used.set(item.paymentId, byCurrency);
+        }
+        // Cuenta desde que existieron los dos (factura y anticipo), no desde el día en que se registró la aplicación.
+        const since = [day(invoice.date), sources.map((item) => known.get(item.paymentId)!).sort()[0]].sort()[1];
+        moves.push({ currency, kind: 2, date: since, number: receipt, detail: `Anticipo aplicado a ${key}`, charge: 0, credit: 0, invoice: key, settled: amount });
+      } else {
+        moves.push({ currency, kind: 1, date: day(payment.date), number: receipt, detail: `Abono a ${key}${reference}`, charge: 0, credit: amount, invoice: key, settled: amount });
+      }
     } else if (!invoiceId && payment.isCustomerAdvance) {
-      // Lo ya aplicado aparece como abono de cada factura; aquí solo queda el saldo a favor sin usar.
       const free = round(Number(payment.amount) - Number(payment.advanceAppliedAmount || 0));
       if (free > 0) moves.push({ currency: paymentCurrency, kind: 1, date: day(payment.date), number: receipt, detail: `Anticipo sin aplicar${reference}`, charge: 0, credit: free });
+    }
+  }
+
+  for (const payment of payments) {
+    for (const [currency, amount] of used.get(payment.id) || []) {
+      moves.push({ currency, kind: 1, date: day(payment.date), number: `RC ${String(payment.number || '').replace(/^0+/, '')}`, detail: `Anticipo recibido${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` · ref. ${payment.reference}` : ''}`, charge: 0, credit: round(amount) });
     }
   }
 
@@ -45,7 +68,7 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
   for (const invoice of valid) {
     const rest = round(Number(invoice.total || 0) - Number(invoice.balance || 0) - (applied.get(invoice.id) || 0));
     if (Math.abs(rest) < 0.01) continue;
-    moves.push({ currency: String(invoice.currency || 'NIO'), kind: 2, date: day(invoice.date), number: String(invoice.number || ''), detail: 'Nota de crédito o ajuste', charge: rest < 0 ? -rest : 0, credit: rest > 0 ? rest : 0 });
+    moves.push({ currency: String(invoice.currency || 'NIO'), kind: 2, date: day(invoice.date), number: String(invoice.number || ''), detail: 'Nota de crédito o ajuste', charge: rest < 0 ? -rest : 0, credit: rest > 0 ? rest : 0, invoice: String(invoice.number || ''), settled: rest > 0 ? rest : 0 });
   }
 
   moves.sort((a, b) => a.date.localeCompare(b.date) || a.kind - b.kind || a.number.localeCompare(b.number, 'es', { numeric: true }));
@@ -76,4 +99,22 @@ export function filterLedger(groups: LedgerGroup[], from = '', to = ''): LedgerG
       balance: lines.length ? lines[lines.length - 1].balance : 0,
     };
   }).filter((group) => group.lines.length);
+}
+
+/** Cierre a una fecha: qué facturas seguían pendientes, cuánto había a favor y el saldo neto. */
+export function closingDetail(group: LedgerGroup, to: string): ClosingDetail {
+  const lines = group.lines.filter((line) => line.date <= to);
+  const open = new Map<string, ClosingDetail['pending'][number]>();
+  for (const line of lines) {
+    if (!line.invoice) continue;
+    const item = open.get(line.invoice) || { date: line.date, number: line.invoice, total: 0, paid: 0, open: 0 };
+    item.total = round(item.total + line.charge);
+    item.paid = round(item.paid + (line.settled || 0));
+    item.open = round(item.total - item.paid);
+    open.set(line.invoice, item);
+  }
+  const pending = [...open.values()].filter((item) => item.open > 0.005);
+  const invoices = round(pending.reduce((acc, item) => acc + item.open, 0));
+  const balance = lines.length ? lines[lines.length - 1].balance : 0;
+  return { pending, invoices, advances: round(invoices - balance), balance };
 }

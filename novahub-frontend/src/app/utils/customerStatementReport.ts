@@ -3,7 +3,7 @@ import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import type { Invoice } from '../types';
 import { formatCurrencyAmount, getCurrencySymbol } from './currency';
-import { buildCustomerLedger, paymentBank, type LedgerGroup } from './customerLedger';
+import { buildCustomerLedger, paymentBank, type ClosingDetail, type LedgerGroup } from './customerLedger';
 
 const OPEN = new Set(['PENDING', 'PARTIAL', 'OVERDUE', 'CREDIT', 'ISSUED', 'SENT', 'UNPAID']);
 const DAY = 86_400_000;
@@ -221,7 +221,10 @@ const LEDGER_HEAD = ['Fecha', 'Documento', 'Detalle', 'Cargo', 'Abono', 'Saldo']
 
 export const ledgerPeriod = (from: string, to: string) => from && to ? `Del ${shortDate(from)} al ${shortDate(to)}` : from ? `Desde el ${shortDate(from)}` : `Corte al ${shortDate(to || new Date().toISOString().slice(0, 10))}`;
 
-export async function downloadLedgerExcel(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', '')) {
+export type Closing = ClosingDetail & { currency: string; to: string };
+const closingTitle = (to: string) => `Cierre al ${shortDate(to)}`;
+
+export async function downloadLedgerExcel(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', ''), closings: Closing[] = []) {
   try {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Historial');
@@ -242,6 +245,18 @@ export async function downloadLedgerExcel(customerName: string, customerDoc: str
       totals.font = { bold: true, name: 'Arial' };
       for (let r = first; r <= totals.number; r += 1) [4, 5, 6].forEach((c) => { sheet.getRow(r).getCell(c).numFmt = '#,##0.00'; });
     });
+    closings.forEach((closing) => {
+      sheet.addRow([]);
+      sheet.addRow([`${closingTitle(closing.to)} · ${currencyName(closing.currency)}`]).font = { bold: true, name: 'Arial' };
+      sheet.addRow(['Fecha', 'Factura', '', 'Total', 'Abonado', 'Pendiente']).font = { bold: true, name: 'Arial' };
+      const first = sheet.rowCount + 1;
+      closing.pending.forEach((item) => { const r = sheet.rowCount + 1; sheet.addRow([shortDate(item.date), item.number, '', item.total, item.paid, { formula: `D${r}-E${r}` }]); });
+      const last = sheet.rowCount;
+      const totals = sheet.addRow(['', '', 'Facturas pendientes', '', '', closing.pending.length ? { formula: `SUM(F${first}:F${last})` } : 0]).number;
+      sheet.addRow(['', '', 'Menos saldo a favor (anticipos)', '', '', closing.advances]);
+      sheet.addRow(['', '', 'Saldo al cierre', '', '', { formula: `F${totals}-F${totals + 1}` }]).font = { bold: true, name: 'Arial' };
+      for (let r = first; r <= totals + 2; r += 1) [4, 5, 6].forEach((c) => { sheet.getRow(r).getCell(c).numFmt = '#,##0.00'; });
+    });
     sheet.columns = [{ width: 12 }, { width: 18 }, { width: 46 }, { width: 16 }, { width: 16 }, { width: 16 }];
     const url = URL.createObjectURL(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const link = document.createElement('a');
@@ -251,7 +266,7 @@ export async function downloadLedgerExcel(customerName: string, customerDoc: str
   } catch { toast.error('No se pudo generar el Excel.'); }
 }
 
-export function printLedgerPdf(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', '')) {
+export function printLedgerPdf(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', ''), closings: Closing[] = []) {
   const esc = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const title = esc(statementTitle(customerName, customerDoc));
   const body = groups.map((group) => {
@@ -259,7 +274,13 @@ export function printLedgerPdf(customerName: string, customerDoc: string | null 
     const rows = group.lines.map((line) => `<tr><td>${shortDate(line.date)}</td><td>${esc(line.number)}</td><td>${esc(line.detail)}</td><td class="n">${line.charge ? money(line.charge) : ''}</td><td class="n">${line.credit ? money(line.credit) : ''}</td><td class="n">${money(line.balance)}</td></tr>`).join('');
     return `<h3>${esc(currencyName(group.currency))}</h3><table><thead><tr>${LEDGER_HEAD.map((h, i) => `<th${i > 2 ? ' class="n"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows}<tr class="t"><td colspan="3">Totales y saldo</td><td class="n">${money(group.charged)}</td><td class="n">${money(group.credited)}</td><td class="n">${money(group.balance)}</td></tr></tbody></table>`;
   }).join('');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estado de cuenta</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:3px 6px;text-align:left}thead{display:table-header-group}.n{text-align:right}.t td{font-weight:bold;border-top:1px solid #000}</style></head><body><h2>${title}</h2><p>Estado de cuenta · ${period}</p>${body}</body></html>`;
+  const closingHtml = closings.map((closing) => {
+    const money = (value: number) => esc(statementMoney(value, closing.currency));
+    const rows = closing.pending.map((item) => `<tr><td>${shortDate(item.date)}</td><td>${esc(item.number)}</td><td class="n">${money(item.total)}</td><td class="n">${money(item.paid)}</td><td class="n">${money(item.open)}</td></tr>`).join('');
+    const total = (label: string, value: number) => `<tr class="t"><td colspan="4">${label}</td><td class="n">${money(value)}</td></tr>`;
+    return `<h3>${closingTitle(closing.to)} · ${esc(currencyName(closing.currency))}</h3><table><thead><tr><th>Fecha</th><th>Factura</th><th class="n">Total</th><th class="n">Abonado</th><th class="n">Pendiente</th></tr></thead><tbody>${rows}${total('Facturas pendientes', closing.invoices)}${total('Menos saldo a favor (anticipos)', closing.advances)}${total('Saldo al cierre', closing.balance)}</tbody></table>`;
+  }).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estado de cuenta</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:3px 6px;text-align:left}thead{display:table-header-group}.n{text-align:right}.t td{font-weight:bold;border-top:1px solid #000}</style></head><body><h2>${title}</h2><p>Estado de cuenta · ${period}</p>${body}${closingHtml}</body></html>`;
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
   document.body.appendChild(frame);

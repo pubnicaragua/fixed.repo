@@ -4,7 +4,7 @@ import { Download, Loader2, Printer } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row, loadCustomerLedger, downloadLedgerExcel, printLedgerPdf, ledgerPeriod } from '../../utils/customerStatementReport';
-import { filterLedger, type LedgerGroup } from '../../utils/customerLedger';
+import { closingDetail, filterLedger, type LedgerGroup } from '../../utils/customerLedger';
 
 /** Hasta esta fecha el saldo viene de la carga de saldos del sistema anterior; después, de facturas registradas en el ERP. */
 const BALANCE_LOAD_CUTOFF = '2026-11-30';
@@ -42,10 +42,11 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc }: 
   const groups = useMemo(() => groupStatementByCurrency(rows || []), [rows]);
 
   const shown = useMemo(() => filterLedger(ledger || [], from, to), [ledger, from, to]);
+  const closings = useMemo(() => (to ? (ledger || []).map((group) => ({ currency: group.currency, to, ...closingDetail(group, to) })).filter((closing) => closing.pending.length || closing.advances) : []), [ledger, to]);
   const sum = (list: Row[], key: 'total' | 'paid' | 'balance') => list.reduce((acc, row) => acc + row[key], 0);
 
-  const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, ledgerPeriod(from, to)) : downloadStatementExcel(customerName, customerDoc, rows || []);
-  const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, ledgerPeriod(from, to)) : printStatementPdf(customerName, customerDoc, rows || []);
+  const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, ledgerPeriod(from, to), closings) : downloadStatementExcel(customerName, customerDoc, rows || []);
+  const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, ledgerPeriod(from, to), closings) : printStatementPdf(customerName, customerDoc, rows || []);
   const canExport = full ? !!shown.length : !!rows?.length;
 
   return (
@@ -99,6 +100,32 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc }: 
                 <td colSpan={3} className="px-2 py-1.5 text-right">Totales y saldo</td>
                 <td className="px-2 py-1.5 text-right">{money(group.charged, group.currency)}</td><td className="px-2 py-1.5 text-right">{money(group.credited, group.currency)}</td><td className="px-2 py-1.5 text-right">{money(group.balance, group.currency)}</td>
               </tr>
+            </tfoot>
+          </Table>
+        </div>
+      ))}
+      {full && closings.map((closing) => (
+        <div key={`cierre-${closing.currency}`} className="mb-5 overflow-x-auto rounded-xl border border-border p-3">
+          <p className="mb-1 text-sm font-black">Cierre al {shortDate(closing.to)} · {currencyName(closing.currency)}</p>
+          <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[560px] border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-foreground/70 text-left font-black">
+                <th className="px-2 py-1.5">Fecha</th><th className="px-2 py-1.5">Factura</th>
+                <th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Abonado</th><th className="px-2 py-1.5 text-right">Pendiente</th>
+              </tr>
+            </thead>
+            <tbody>
+              {closing.pending.map((item) => (
+                <tr key={item.number} className="border-b border-border/40 tabular-nums">
+                  <td className="px-2 py-1.5">{shortDate(item.date)}</td><td className="px-2 py-1.5 font-semibold">{item.number}</td>
+                  <td className="px-2 py-1.5 text-right">{money(item.total, closing.currency)}</td><td className="px-2 py-1.5 text-right">{money(item.paid, closing.currency)}</td><td className="px-2 py-1.5 text-right font-bold">{money(item.open, closing.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="font-black tabular-nums">
+              <tr className="border-t border-foreground/70"><td colSpan={4} className="px-2 py-1 text-right">Facturas pendientes</td><td className="px-2 py-1 text-right">{money(closing.invoices, closing.currency)}</td></tr>
+              <tr><td colSpan={4} className="px-2 py-1 text-right">Menos saldo a favor (anticipos)</td><td className="px-2 py-1 text-right">{money(closing.advances, closing.currency)}</td></tr>
+              <tr><td colSpan={4} className="px-2 py-1 text-right">Saldo al cierre</td><td className="px-2 py-1 text-right">{money(closing.balance, closing.currency)}</td></tr>
             </tfoot>
           </Table>
         </div>
