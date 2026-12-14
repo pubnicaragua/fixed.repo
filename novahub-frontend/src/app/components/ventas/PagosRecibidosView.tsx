@@ -147,7 +147,9 @@ function groupReceivedPayments(
   const stamp = (row: PaymentReceived) => new Date(row.createdAt || row.date).getTime() || 0;
   const registrationOf = new Map<string, number>();
   const byInvoice = new Map<string, PaymentReceived[]>();
-  rows.forEach((row) => { if (row.invoiceId && !receiptKeyOf(row)) byInvoice.set(row.invoiceId, [...(byInvoice.get(row.invoiceId) || []), row]); });
+  // Los recibos cargados del sistema anterior entraron todos en el mismo instante: cada uno es un recibo aparte.
+  const isHistorical = (row: PaymentReceived) => /carga hist[oó]rica/i.test(String(row.notes || ''));
+  rows.forEach((row) => { if (row.invoiceId && !receiptKeyOf(row) && !isHistorical(row)) byInvoice.set(row.invoiceId, [...(byInvoice.get(row.invoiceId) || []), row]); });
   byInvoice.forEach((list) => {
     let cluster = 0;
     [...list].sort((a, b) => stamp(a) - stamp(b)).forEach((row, index, ordered) => {
@@ -156,7 +158,7 @@ function groupReceivedPayments(
     });
   });
   rows.forEach((row) => {
-    const key = receiptKeyOf(row) || (row.invoiceId ? `invoice:${row.invoiceId}:${registrationOf.get(row.id) ?? 0}` : row.creditNoteId ? `credit:${row.creditNoteId}` : `payment:${row.id}`);
+    const key = receiptKeyOf(row) || (row.invoiceId && !isHistorical(row) ? `invoice:${row.invoiceId}:${registrationOf.get(row.id) ?? 0}` : row.creditNoteId ? `credit:${row.creditNoteId}` : `payment:${row.id}`);
     groups.set(key, [...(groups.get(key) || []), row]);
   });
 
