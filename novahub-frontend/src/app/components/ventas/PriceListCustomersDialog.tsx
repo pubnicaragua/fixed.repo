@@ -44,7 +44,7 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
   const query = useTenantQuery(
     ['sales', 'price-lists', 'customers', debounced, listId, page],
     (signal) => priceListCustomersService.search({ search: debounced, priceListId: listId === ALL ? '' : listId, page, pageSize: PAGE_SIZE }, signal),
-    { enabled: open, placeholderData: keepPreviousData },
+    { enabled: open && !destinationCustomer, placeholderData: keepPreviousData },
   );
   const result = query.data;
   const totalPages = Math.max(1, Math.ceil((result?.total || 0) / PAGE_SIZE));
@@ -72,28 +72,32 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
   return <Dialog open={open} onOpenChange={(next) => { if (!next) setDestinationCustomer(null); onOpenChange(next); }}>
     <DialogContent className="max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-6xl sm:max-w-6xl overflow-y-auto p-4 sm:p-6">
       <DialogHeader>
-        <DialogTitle>Precios por cliente</DialogTitle>
-        <DialogDescription>Cada fila es un cliente y cada columna un producto, con el precio de su lista asignada.</DialogDescription>
+        <DialogTitle>{destinationCustomer ? `Variantes de precio · ${destinationCustomer.name}` : 'Precios por cliente'}</DialogTitle>
+        <DialogDescription>{destinationCustomer
+          ? 'Configura para este cliente los productos y los nombres y precios de sus variantes.'
+          : 'Cada fila es un cliente y cada columna un producto, con el precio de su lista asignada.'}</DialogDescription>
       </DialogHeader>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input className="h-11 pl-9" placeholder="Buscar cliente por nombre o código" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+      {!destinationCustomer && <>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input className="h-11 pl-9" placeholder="Buscar cliente por nombre o código" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          </div>
+          <Input className="h-11 sm:w-56" placeholder="Filtrar productos" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} />
+          <Select value={listId} onValueChange={(value) => { setListId(value); setPage(1); }}>
+            <SelectTrigger className="h-11 sm:w-64"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Todas las listas</SelectItem>
+              {lists.map((list) => <SelectItem key={list.id} value={list.id}>{list.name} ({countOf(list.id)})</SelectItem>)}
+              <SelectItem value={NONE}>Sin lista asignada ({countOf(null)})</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-        <Input className="h-11 sm:w-56" placeholder="Filtrar productos" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} />
-        <Select value={listId} onValueChange={(value) => { setListId(value); setPage(1); }}>
-          <SelectTrigger className="h-11 sm:w-64"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Todas las listas</SelectItem>
-            {lists.map((list) => <SelectItem key={list.id} value={list.id}>{list.name} ({countOf(list.id)})</SelectItem>)}
-            <SelectItem value={NONE}>Sin lista asignada ({countOf(null)})</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      </>}
       {featureEnabled && destinationCustomer && (
         <DestinationPriceEditor key={destinationCustomer.id + (destinationCustomer.productId || '')} customer={destinationCustomer} initialProductId={destinationCustomer.productId} products={products} onClose={() => setDestinationCustomer(null)} />
       )}
-      <div className="max-h-[55vh] min-h-32 overflow-auto rounded-xl border">
+      {!destinationCustomer && <div className="max-h-[55vh] min-h-32 overflow-auto rounded-xl border">
         {query.isLoading ? <p className="p-6 text-center text-sm text-muted-foreground">Cargando clientes…</p>
           : query.isError ? <p className="p-6 text-center text-sm text-destructive">No se pudieron cargar los clientes. Intenta de nuevo.</p>
           : !result?.data.length ? (
@@ -147,15 +151,15 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
               </tr>)}
             </tbody>
           </Table>}
-      </div>
-      <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+      </div>}
+      {!destinationCustomer && <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>{formatQuantityNumber(result?.total ?? 0)} clientes{matching.length > columns.length ? ` · ${formatQuantityNumber(columns.length)} de ${formatQuantityNumber(matching.length)} productos (use el filtro)` : ''}</span>
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" size="icon" aria-label="Página anterior" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}><ChevronLeft className="size-4" /></Button>
           <span>Página {page} de {totalPages}</span>
           <Button type="button" variant="outline" size="icon" aria-label="Página siguiente" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}><ChevronRight className="size-4" /></Button>
         </div>
-      </div>
+      </div>}
     </DialogContent>
   </Dialog>;
 }
@@ -197,8 +201,8 @@ function DestinationPriceEditor({ customer, products, initialProductId = '', onC
   return (
     <section aria-label="Variantes de precio" className="grid gap-3 rounded-xl border p-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="min-w-0 text-sm font-semibold">Variantes de precio · {customer.name}</h3>
-        <Button type="button" size="sm" variant="ghost" onClick={onClose}>Cerrar</Button>
+        <h3 className="min-w-0 text-sm font-semibold">Productos y tarifas del cliente</h3>
+        <Button type="button" size="sm" variant="ghost" onClick={onClose}>Volver a clientes</Button>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         <Combobox ariaLabel="Producto" className="min-w-0 w-full" value={productId}
@@ -228,7 +232,7 @@ function DestinationPriceEditor({ customer, products, initialProductId = '', onC
           </ul>
           {canPerform('SALES_PRICE_LISTS', 'edit') && (
             <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); if (destination.trim() && Number(price) > 0 && !save.isPending) save.mutate(); }}>
-              <Input aria-label="Concepto interno" placeholder="Concepto interno" value={destination} maxLength={120} required disabled={save.isPending}
+              <Input aria-label="Nombre de la variante de precio" placeholder="Nombre de la variante" value={destination} maxLength={120} required disabled={save.isPending}
                 className="min-w-32 flex-1" onChange={(event) => setDestination(event.target.value)} />
               <Input aria-label={'Importe en ' + query.data.currency} placeholder={query.data.currency} value={price} type="number" min="0.01" step="0.01" required
                 className="w-32" disabled={save.isPending} onChange={(event) => setPrice(event.target.value)} />
