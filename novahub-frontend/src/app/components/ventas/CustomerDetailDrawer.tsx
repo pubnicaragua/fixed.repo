@@ -1005,12 +1005,22 @@ export function CustomerDetailDrawer({
                     <div className="mt-4 min-w-0 divide-y divide-border/40 rounded-xl border border-border/50">
                       {visibleMovements.slice(0, 100).map((transaction) => (
                         <Fragment key={`${transaction.kind}-${transaction.id}`}>
-                          <button type="button" aria-expanded={selectedInvoiceId === transaction.id || selectedMovement?.id === transaction.id} className="flex w-full min-w-0 items-start justify-between gap-3 p-3 text-left transition-colors hover:bg-primary/[0.04] focus-visible:bg-primary/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50" onClick={() => openMovementDetail(transaction)}>
-                            <div className="flex min-w-0 flex-1 items-start gap-3">
-                              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/40 text-muted-foreground"><FileText className="size-4" /></div>
-                              <div className="min-w-0 flex-1"><p className="break-words text-xs font-bold text-foreground">{transaction.kind}</p><p className="whitespace-normal break-words font-mono text-[10px] leading-relaxed text-muted-foreground">{transaction.number || 'Sin número'}{transaction.description ? ` · ${transaction.description}` : ''}</p></div>
+                          <button type="button" aria-expanded={selectedInvoiceId === transaction.id || selectedMovement?.id === transaction.id} className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-3 text-left transition-colors hover:bg-primary/[0.04] focus-visible:bg-primary/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)_auto]" onClick={() => openMovementDetail(transaction)}>
+                            <div className="col-start-1 row-start-1 flex size-8 items-center justify-center self-start rounded-lg bg-muted/40 text-muted-foreground"><FileText className="size-4" /></div>
+                            <div className="col-start-2 row-start-1 min-w-0">
+                              <p className="text-xs font-bold text-muted-foreground">{transaction.kind}</p>
+                              <p className="text-base font-bold leading-snug text-foreground [overflow-wrap:anywhere] sm:text-lg">{transaction.number || 'Sin número'}</p>
+                              {transaction.description && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{transaction.description}</p>}
                             </div>
-                            <div className="flex min-w-0 items-start gap-2 pl-2 text-right"><div className="min-w-0"><p className="whitespace-nowrap text-[10px] font-bold text-muted-foreground">{transaction.date ? formatCivilDateTime(transaction.date, transaction.createdAt) : '—'}</p><p className={`text-[10px] font-black text-foreground ${transaction.amount !== undefined ? 'whitespace-nowrap' : 'whitespace-normal break-words [overflow-wrap:anywhere]'}`}>{transaction.amount !== undefined ? formatConvertedAmount(transaction.amount, transaction.currency || 'NIO', transaction.exchangeRate) : getTransactionStatus(transaction.status)}</p></div><ChevronRight className={`mt-0.5 size-4 shrink-0 text-primary transition-transform ${selectedInvoiceId === transaction.id || selectedMovement?.id === transaction.id ? 'rotate-90' : ''}`} /></div>
+                            <div className="col-start-2 row-start-2 min-w-0 sm:col-start-3 sm:row-start-1 sm:text-right">
+                              <p className="text-xs text-muted-foreground">{transaction.date ? formatCivilDateTime(transaction.date, transaction.createdAt) : '—'}</p>
+                              {transaction.amount !== undefined ? (
+                                <p className="text-lg font-black leading-snug tabular-nums text-foreground [overflow-wrap:anywhere] sm:text-xl">{formatConvertedAmount(transaction.amount, transaction.currency || 'NIO', transaction.exchangeRate)}</p>
+                              ) : (
+                                <p className="text-xs font-bold text-foreground [overflow-wrap:anywhere]">{getTransactionStatus(transaction.status)}</p>
+                              )}
+                            </div>
+                            <ChevronRight className={`col-start-3 row-start-1 size-4 text-primary transition-transform sm:col-start-4 ${selectedInvoiceId === transaction.id || selectedMovement?.id === transaction.id ? 'rotate-90' : ''}`} />
                           </button>
                           {selectedInvoiceId === transaction.id && (selectedDocumentQuery.isFetching ? <div className="flex items-center gap-2 p-4 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Cargando factura…</div> : selectedDocumentQuery.isError ? <div className="flex items-center justify-between gap-3 p-4 text-xs text-destructive"><span>No se pudo cargar la factura.</span><Button type="button" variant="outline" size="sm" onClick={() => selectedDocumentQuery.refetch()}>Reintentar</Button></div> : selectedInvoice ? <InvoiceInlineDetail invoice={selectedInvoice} onClose={() => setSelectedInvoiceId(null)} formatAmount={formatConvertedAmount} tenantName={user?.tenantName || 'Empresa'} tenantLogo={themeConfig?.logo} /> : null)}
                           {selectedMovement?.id === transaction.id && transaction.kind === 'Saldo importado' ? (
