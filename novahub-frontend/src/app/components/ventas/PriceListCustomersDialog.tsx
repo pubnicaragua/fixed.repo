@@ -96,7 +96,20 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
       <div className="max-h-[55vh] min-h-32 overflow-auto rounded-xl border">
         {query.isLoading ? <p className="p-6 text-center text-sm text-muted-foreground">Cargando clientes…</p>
           : query.isError ? <p className="p-6 text-center text-sm text-destructive">No se pudieron cargar los clientes. Intenta de nuevo.</p>
-          : !result?.data.length ? <p className="p-6 text-center text-sm text-muted-foreground">No hay clientes con ese filtro.</p>
+          : !result?.data.length ? (
+            <div className="flex min-h-32 flex-col items-center justify-center gap-2 p-6 text-center">
+              <p className="text-sm text-muted-foreground">
+                {listId !== ALL && listId !== NONE && countOf(listId) === 0
+                  ? 'Esta lista no tiene clientes asignados. Busca entre todas las listas para elegir un cliente.'
+                  : 'No hay clientes con ese filtro.'}
+              </p>
+              {featureEnabled && listId !== ALL && listId !== NONE && countOf(listId) === 0 && (
+                <Button type="button" variant="outline" size="sm" onClick={() => { setListId(ALL); setPage(1); }}>
+                  Ver clientes de todas las listas
+                </Button>
+              )}
+            </div>
+          )
           : <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-max border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-muted">
               <tr>
