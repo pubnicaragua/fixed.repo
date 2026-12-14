@@ -6,6 +6,9 @@ const day = (value?: string | null) => String(value || '').slice(0, 10);
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const HIDDEN = new Set(['VOIDED', 'CANCELLED', 'DRAFT']);
 
+/** Banco o caja donde entró el dinero, según la cuenta del recibo («Banpro Cordobas» → «Banpro»). */
+export const paymentBank = (payment: any) => String(payment?.account?.name || '').replace(/\s+(c[oó]rdobas|d[oó]lares)\s*$/i, '').trim();
+
 export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGroup[] {
   const valid = invoices.filter((invoice) => !HIDDEN.has(String(invoice.status).toUpperCase()));
   const byId = new Map<string, any>(valid.map((invoice) => [invoice.id, invoice]));
@@ -22,7 +25,8 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
     const invoiceId = payment.invoiceId || payment.invoice?.id;
     const invoice = invoiceId ? byId.get(invoiceId) : undefined;
     const receipt = `RC ${number.replace(/^0+/, '')}`;
-    const reference = payment.reference ? ` · ref. ${payment.reference}` : '';
+    const bank = paymentBank(payment);
+    const reference = `${bank ? ` · ${bank}` : ''}${payment.reference ? ` · ref. ${payment.reference}` : ''}`;
     const paymentCurrency = String(payment.currency || 'NIO');
     if (invoice) {
       const currency = String(invoice.currency || 'NIO');

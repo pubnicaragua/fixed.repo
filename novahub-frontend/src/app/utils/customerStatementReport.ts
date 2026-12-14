@@ -3,7 +3,7 @@ import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import type { Invoice } from '../types';
 import { formatCurrencyAmount, getCurrencySymbol } from './currency';
-import { buildCustomerLedger, type LedgerGroup } from './customerLedger';
+import { buildCustomerLedger, paymentBank, type LedgerGroup } from './customerLedger';
 
 const OPEN = new Set(['PENDING', 'PARTIAL', 'OVERDUE', 'CREDIT', 'ISSUED', 'SENT', 'UNPAID']);
 const DAY = 86_400_000;
@@ -28,12 +28,12 @@ export async function loadCustomerStatementRows(customerId: string): Promise<Sta
   const receiptsByInvoice = new Map<string, string[]>();
   try {
     for (let page = 1; page <= 20; page += 1) {
-      const res: any = await paymentsService.getAll({ customerId, page, pageSize: 200 } as any);
+      const res: any = await paymentsService.getAll({ customerId, page, pageSize: 200, light: true } as any);
       const batch: any[] = res?.data || [];
       for (const payment of batch) {
         const invoiceId = payment.invoiceId || payment.invoice?.id;
         if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
-        const text = `RC ${String(payment.number || '').replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}`;
+        const text = `RC ${String(payment.number || '').replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
         receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
       }
       if (batch.length < 200) break;
@@ -212,7 +212,7 @@ export async function loadCustomerLedger(customerId: string): Promise<LedgerGrou
   };
   const [invoices, payments] = await Promise.all([
     fetchAll((page) => invoicesService.getAll({ customerId, page, pageSize: 200 } as any)),
-    fetchAll((page) => paymentsService.getAll({ customerId, page, pageSize: 200 } as any)),
+    fetchAll((page) => paymentsService.getAll({ customerId, page, pageSize: 200, light: true } as any)),
   ]);
   return buildCustomerLedger(invoices, payments);
 }

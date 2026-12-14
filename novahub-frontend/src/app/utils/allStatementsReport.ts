@@ -1,5 +1,6 @@
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import { currencyName, shortDate, statementMoney } from './customerStatementReport';
+import { paymentBank } from './customerLedger';
 
 const OPEN = new Set(['PENDING', 'PARTIAL', 'OVERDUE', 'CREDIT']);
 const DAY = 86_400_000;
@@ -30,7 +31,7 @@ async function loadGroups(onProgress?: (message: string) => void): Promise<Group
   const receipts = new Map<string, string[]>();
   // Anticipos (saldo a favor) que todavía no se aplican a ninguna factura: se restan del saldo del cliente.
   const advances = new Map<string, number>();
-  for (const payment of await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200 } as any))) {
+  for (const payment of await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200, light: true } as any))) {
     if (payment.isCustomerAdvance && !(payment.invoiceId || payment.invoice?.id) && payment.isActive !== false && !/^ANULADA/i.test(String(payment.number || ''))) {
       const key = normalizeName(String(payment.customer?.name || payment.customerName || ''));
       const free = Math.max(0, Number(payment.baseAmount ?? payment.amount ?? 0) - Number(payment.advanceAppliedAmount || 0));
@@ -38,7 +39,7 @@ async function loadGroups(onProgress?: (message: string) => void): Promise<Group
     }
     const invoiceId = payment.invoiceId || payment.invoice?.id;
     if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
-    const text = `RC ${String(payment.number || '').replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}`;
+    const text = `RC ${String(payment.number || '').replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
     receipts.set(invoiceId, [...(receipts.get(invoiceId) || []), text]);
   }
   const today = Date.now();
