@@ -58,6 +58,7 @@ export interface PriceListMatrixProduct {
 }
 
 export interface PriceListMatrix {
+  tariffProducts?: Array<{ priceListId: string; productId: string }>;
   lists: PriceList[];
   products: PriceListMatrixProduct[];
   items: PriceListItem[];
@@ -157,6 +158,7 @@ export const priceListsService = {
 };
 
 export interface PriceListCustomerRow {
+  tariffProductIds?: string[];
   id: string;
   code: string;
   name: string;

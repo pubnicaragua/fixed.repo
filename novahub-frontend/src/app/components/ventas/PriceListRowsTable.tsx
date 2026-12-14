@@ -1,6 +1,6 @@
 import { Table } from "@/app/components/ui/table";
 import { useState } from 'react';
-import { History, Loader2, Search } from 'lucide-react';
+import { History, Loader2, Search, Tags } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { toast } from '@/app/services/toast';
@@ -15,19 +15,23 @@ interface Props {
   baseCurrency: string;
   onSaved: () => Promise<unknown>;
   onHistory: (list: PriceList) => void;
+  tariffProducts?: Array<{ priceListId: string; productId: string }>;
+  onVariants?: (listId: string, productId: string) => void;
 }
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const symbol = (currency: string) => (currency === 'USD' ? '$' : 'C$');
 
 /** Una fila por lista (cliente) y una columna por producto. El precio se edita tocando la celda. */
-export function PriceListRowsTable({ lists, products, items, canEdit, baseCurrency, onSaved, onHistory }: Props) {
+export function PriceListRowsTable({ lists, products, items, canEdit, baseCurrency, onSaved, onHistory, tariffProducts = [], onVariants }: Props) {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<{ listId: string; productId: string; value: string } | null>(null);
   const [saving, setSaving] = useState('');
 
   // El precio del producto (sin variante) es el de la fila.
   const prices = new Map(items.filter((item) => !item.variantId).map((item) => [`${item.priceListId}:${item.productId}`, item]));
+  const variantPrices = new Set(items.filter((item) => item.variantId).map((item) => item.priceListId + ":" + item.productId));
+  for (const tariff of tariffProducts) variantPrices.add(tariff.priceListId + ":" + tariff.productId);
   const columns = [...products].sort((a, b) => String(a.code).localeCompare(String(b.code), 'es', { numeric: true }));
   const term = plain(search.trim());
   const rows = lists.filter((list) => !term || plain(list.name).includes(term));
@@ -84,6 +88,7 @@ export function PriceListRowsTable({ lists, products, items, canEdit, baseCurren
               const shown = item ? `${symbol(item.currency)} ${formatSalesAmount(item.price)}` : '—';
               const active = editing?.listId === list.id && editing.productId === product.id;
               return <td key={product.id} className="border-r px-1 py-0.5 text-right tabular-nums">
+                <div className="flex items-center justify-end">
                 {active ? <span className="flex items-center justify-end gap-1">
                   {saving === key && <Loader2 className="size-4 animate-spin" />}
                   <Input autoFocus inputMode="decimal" className="h-8 w-28 text-right" aria-label={`Precio de ${product.name} para ${list.name}`} value={editing.value} disabled={saving === key}
@@ -95,6 +100,12 @@ export function PriceListRowsTable({ lists, products, items, canEdit, baseCurren
                   ? <button type="button" className="w-full rounded-md px-2 py-1.5 text-right hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Cambiar precio de ${product.name} para ${list.name}: ${shown}`}
                     onClick={() => { if (!saving) setEditing({ listId: list.id, productId: product.id, value: item ? String(Number(item.price)) : '' }); }}>{shown}</button>
                   : <span className="block px-2 py-1.5">{shown}</span>}
+                {onVariants && !active && (product.variants?.length || variantPrices.has(key)) ? (
+                  <Button type="button" size="icon" variant="ghost" className="size-7 shrink-0"
+                    title="Abrir variantes de precio" aria-label={'Variantes de precio de ' + product.name + ' para ' + list.name}
+                    onClick={() => onVariants(list.id, product.id)}><Tags className="size-4" aria-hidden="true" /></Button>
+                ) : null}
+                </div>
               </td>;
             })}
           </tr>)}

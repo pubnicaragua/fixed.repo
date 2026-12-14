@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useAuth } from '../../contexts/AuthContext';
 import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, Tags } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Combobox } from '../ui/Combobox';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
@@ -24,18 +25,19 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   lists: PriceList[];
   initialListId?: string;
+  initialProductId?: string;
   products: PriceListMatrixProduct[];
   items: PriceListItem[];
 }
 
 /** Precios de cada cliente en una sola tabla (cliente × producto), según la lista que tiene asignada. */
-export function PriceListCustomersDialog({ open, onOpenChange, lists, initialListId, products, items }: Props) {
+export function PriceListCustomersDialog({ open, onOpenChange, lists, initialListId, initialProductId, products, items }: Props) {
   const featureEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
-  const [destinationCustomer, setDestinationCustomer] = useState<{ id: string; name: string } | null>(null);
+  const [destinationCustomer, setDestinationCustomer] = useState<{ id: string; name: string; productId?: string } | null>(null);
   const [search, setSearch] = useState('');
   const [listId, setListId] = useState(initialListId || ALL);
   const [page, setPage] = useState(1);
-  const [productSearch, setProductSearch] = useState('');
+  const [productSearch, setProductSearch] = useState(() => products.find((product) => product.id === initialProductId)?.code || '');
   const debounced = useDebouncedValue(search, 300);
 
 
@@ -55,8 +57,11 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
     if (!item.variantId || !priced.has(key)) priced.set(key, item);
   });
   const withPrice = new Set(items.map((item) => item.productId));
+  if (featureEnabled) for (const customer of result?.data || []) {
+    for (const productId of customer.tariffProductIds || []) withPrice.add(productId);
+  }
   const term = productSearch.trim().toLowerCase();
-  const matching = products.filter((product) => withPrice.has(product.id)
+  const matching = products.filter((product) => (withPrice.has(product.id) || (featureEnabled && Boolean(product.variants?.length)))
     && (!term || `${product.name} ${product.code}`.toLowerCase().includes(term)));
   const columns = matching.slice(0, MAX_COLUMNS);
   const priceOf = (priceListId: string | undefined, productId: string) => {
@@ -86,7 +91,7 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
         </Select>
       </div>
       {featureEnabled && destinationCustomer && (
-        <DestinationPriceEditor key={destinationCustomer.id} customer={destinationCustomer} products={products} onClose={() => setDestinationCustomer(null)} />
+        <DestinationPriceEditor key={destinationCustomer.id + (destinationCustomer.productId || '')} customer={destinationCustomer} initialProductId={destinationCustomer.productId} products={products} onClose={() => setDestinationCustomer(null)} />
       )}
       <div className="max-h-[55vh] min-h-32 overflow-auto rounded-xl border">
         {query.isLoading ? <p className="p-6 text-center text-sm text-muted-foreground">Cargando clientes…</p>
@@ -106,12 +111,26 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
                   {getCustomerDisplaySubtitle(customer) && <p className="truncate text-xs text-muted-foreground">{getCustomerDisplaySubtitle(customer)}</p>}
                   <p className="truncate text-xs text-muted-foreground">{customer.priceList ? customer.priceList.name : 'Sin lista asignada'}</p>
                   {featureEnabled && customer.priceList?.id && (
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setDestinationCustomer({ id: customer.id, name: getCustomerDisplayName(customer) })}>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setDestinationCustomer({ id: customer.id, name: getCustomerDisplayName(customer), productId: initialProductId })}>
                       Variantes de precio
                     </Button>
                   )}
                 </td>
-                {columns.map((product) => <td key={product.id} className="whitespace-nowrap border-l px-3 py-1.5 text-right tabular-nums">{priceOf(customer.priceList?.id, product.id)}</td>)}
+                {columns.map((product) => {
+                  const hasVariants = customer.tariffProductIds?.includes(product.id) || Boolean(product.variants?.length);
+                  return <td key={product.id} className="whitespace-nowrap border-l px-3 py-1.5 text-right tabular-nums">
+                    <span className="inline-flex items-center gap-2">
+                      {priceOf(customer.priceList?.id, product.id)}
+                      {featureEnabled && customer.priceList?.id && hasVariants && (
+                        <Button type="button" size="icon" variant="ghost" className="size-7"
+                          title="Abrir variantes de precio" aria-label={'Variantes de precio de ' + product.name + ' para ' + getCustomerDisplayName(customer)}
+                          onClick={() => setDestinationCustomer({ id: customer.id, name: getCustomerDisplayName(customer), productId: product.id })}>
+                          <Tags className="size-4" aria-hidden="true" />
+                        </Button>
+                      )}
+                    </span>
+                  </td>;
+                })}
               </tr>)}
             </tbody>
           </Table>}
@@ -129,14 +148,15 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, initialLis
 }
 
 
-function DestinationPriceEditor({ customer, products, onClose }: {
+function DestinationPriceEditor({ customer, products, initialProductId = '', onClose }: {
   customer: { id: string; name: string };
+  initialProductId?: string;
   products: PriceListMatrixProduct[];
   onClose: () => void;
 }) {
   const { user, canPerform } = useAuth();
   const queryClient = useQueryClient();
-  const [productId, setProductId] = useState('');
+  const [productId, setProductId] = useState(initialProductId);
   const [variantId, setVariantId] = useState('');
   const [destination, setDestination] = useState('');
   const [editingId, setEditingId] = useState<string>();
@@ -156,6 +176,8 @@ function DestinationPriceEditor({ customer, products, onClose }: {
       setDestination('');
       setPrice('');
       void query.refetch();
+      void queryClient.invalidateQueries({ queryKey: ['sales', 'price-lists', 'matrix', user?.tenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['tenant-module', user?.tenantId, 'sales', 'price-lists', 'customers'] });
       void queryClient.invalidateQueries({ queryKey: ['sales', 'price-lists', 'destinations', user?.tenantId, customer.id] });
     },
   });
@@ -166,12 +188,11 @@ function DestinationPriceEditor({ customer, products, onClose }: {
         <Button type="button" size="sm" variant="ghost" onClick={onClose}>Cerrar</Button>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <select aria-label="Producto" className="min-w-0 rounded-md border bg-background px-2 py-2 text-sm" value={productId}
+        <Combobox ariaLabel="Producto" className="min-w-0 w-full" value={productId}
+          placeholder="Seleccionar producto" searchPlaceholder="Buscar por nombre o código"
+          options={products.map((row) => ({ label: row.name, value: row.id, description: row.code }))}
           disabled={save.isPending}
-          onChange={(event) => { setProductId(event.target.value); setVariantId(''); setEditingId(undefined); setDestination(''); setPrice(''); save.reset(); }}>
-          <option value="">Seleccionar producto</option>
-          {products.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.code}</option>)}
-        </select>
+          onChange={(value) => { setProductId(value); setVariantId(''); setEditingId(undefined); setDestination(''); setPrice(''); save.reset(); }} />
         {!!variants.length && (
           <select aria-label="Variante del producto" className="min-w-0 rounded-md border bg-background px-2 py-2 text-sm" value={variantId}
             disabled={save.isPending}

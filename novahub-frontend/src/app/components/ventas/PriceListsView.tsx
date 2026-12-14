@@ -1,3 +1,4 @@
+import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
@@ -236,6 +237,13 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
   const tenantKey = user?.tenantId || 'anonymous';
   const [activeItemType, setActiveItemType] = useState<'PRODUCT' | 'SERVICE'>('PRODUCT');
   const [customersDialogOpen, setCustomersDialogOpen] = useState(false);
+  const [variantCell, setVariantCell] = useState<{ listId: string; productId: string }>();
+  const priceVariantsEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
+
+  const openVariantCell = (listId: string, productId: string) => {
+    setVariantCell({ listId, productId });
+    setCustomersDialogOpen(true);
+  };
   const matrixQuery = useQuery({
     queryKey: ['sales', 'price-lists', 'matrix', tenantKey],
     queryFn: ({ signal }) => priceListsService.getMatrix(signal),
@@ -1218,7 +1226,7 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
   );
 
   return <div className="space-y-5">
-    <PriceListCustomersDialog open={customersDialogOpen} onOpenChange={setCustomersDialogOpen} lists={lists} products={matrixQuery.data?.products || []} items={matrixQuery.data?.items || []} />
+    <PriceListCustomersDialog key={variantCell?.listId ? variantCell.listId + variantCell.productId : 'customers'} open={customersDialogOpen} onOpenChange={(open) => { if (!open) setVariantCell(undefined); setCustomersDialogOpen(open); }} initialListId={variantCell?.listId} initialProductId={variantCell?.productId} lists={lists} products={matrixQuery.data?.products || []} items={matrixQuery.data?.items || []} />
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-2"><h2 className="nh-module-title" data-tour="price-lists-title">Listas de Precios</h2><Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-muted-foreground" onClick={() => setShowTutorial(true)} aria-label="Cómo actualizar precios" title="Cómo actualizar precios"><CircleHelp className="size-4" /></Button></div>
       <div className="flex flex-wrap gap-2"><Button variant="outline" className="rounded-xl" onClick={() => setCustomersDialogOpen(true)}><Users className="mr-2 size-4" /> Precios por cliente</Button>{canCreatePriceList && <Button variant="outline" className="rounded-xl" onClick={() => setNewListOpen(true)} data-tour="price-lists-new"><Plus className="mr-2 size-4" /> Nueva lista</Button>}{canExportPriceLists && <Button variant="outline" className="rounded-xl" onClick={() => openDownload(rowsView ? catalogProducts.map((product) => product.id) : [...selectedProductIds])} disabled={rowsView ? !catalogProducts.length : !selectedCount} data-tour="price-lists-template"><Download className="mr-2 size-4" /> Plantilla ({rowsView ? catalogProducts.length : selectedCount})</Button>}{canImportPriceLists && <Button className="rounded-xl" onClick={() => openImport([...selectedProductIds])} disabled={!catalogProducts.length || !importLists.length} data-tour="price-lists-import"><Upload className="mr-2 size-4" /> Importar precios</Button>}</div>
@@ -1250,7 +1258,7 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
 
     {/* Con muchas listas (una por cliente) las columnas por lista no se leen: se muestran como filas. */}
     {rowsView
-      ? <PriceListRowsTable lists={lists} products={catalogProducts} items={matrixItems} canEdit={canEditPriceList} baseCurrency={baseCurrency} onSaved={refreshMatrix} onHistory={setAuditHistoryList} />
+      ? <PriceListRowsTable lists={lists} products={catalogProducts} items={matrixItems} canEdit={canEditPriceList} baseCurrency={baseCurrency} onSaved={refreshMatrix} onHistory={setAuditHistoryList} tariffProducts={matrixQuery.data?.tariffProducts} onVariants={priceVariantsEnabled ? openVariantCell : undefined} />
       : <>
     <div className="flex min-w-0 flex-col gap-3" data-tour="price-lists-filters">
       <div className="relative w-full min-w-0 sm:w-80" data-tour="price-lists-search"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={productSearch} onChange={(event) => { setProductSearch(event.target.value); setPage(1); }} placeholder={`Buscar ${itemLabelSingular}, código o SKU...`} aria-label={`Buscar ${itemLabelSingular}, código o SKU`} className="h-10 w-full rounded-xl pl-9 pr-9" />{productSearch && <button type="button" onClick={() => { setProductSearch(''); setPage(1); }} className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label="Limpiar búsqueda"><X className="size-4" /></button>}</div>
