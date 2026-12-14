@@ -9,14 +9,21 @@ export interface Census {
   prefix: string;
   nextNumber: string | null;
   prefixes: Array<{ prefix: string; documents: number }>;
-  summary: { highest: string; lowest: string; used: number; available: number; cancelled: number; unrecognized: number } | null;
-  rows: Array<{ state: NumberState; from: number; count: number; number: string; numberTo: string | null; documents: Array<{ id: string; number: string; status: string | null; date: string | null }> }>;
+  summary: { highest: string; lowest: string; lowestFree: string | null; used: number; available: number; cancelled: number; unrecognized: number } | null;
+  rows: Array<{ state: NumberState; from: number; count: number; number: string; numberTo: string | null; documents: Array<{ id: string; number: string; status: string | null; date: string | null; documentType?: string }> }>;
   total: number;
   page: number;
   pageSize: number;
 }
 
 export interface FoundDocument { id: string; number: string; status?: string; date: string }
+
+export type OpenDocument = (type: string, id: string, number: string) => void;
+
+export const DOCUMENT_NAME: Record<string, string> = {
+  INVOICE: 'una factura', ESTIMATE: 'una cotización', SALES_ORDER: 'una orden de venta',
+  PAYMENT_RECEIVED: 'un pago recibido', CREDIT_NOTE: 'un crédito', SALES_RETURN: 'una nota de crédito',
+};
 
 export const DOCUMENT_TYPES = [
   { id: 'INVOICE', label: 'Facturas', editable: true },

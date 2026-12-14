@@ -4,7 +4,7 @@ import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
 import { Input } from '../ui/input';
 import { getApiErrorMessage } from '../../services/api';
-import { DOCUMENT_TYPES, numberingService, type Census, type CensusFilter, type NumberState } from './configuracion-numeracion';
+import { DOCUMENT_NAME, DOCUMENT_TYPES, numberingService, type Census, type CensusFilter, type NumberState, type OpenDocument } from './configuracion-numeracion';
 
 const STATE_LABEL: Record<NumberState, string> = {
   UNUSED: 'Sin usar',
@@ -14,7 +14,7 @@ const STATE_LABEL: Record<NumberState, string> = {
 };
 const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 
-export function ConsecutivosView({ onCorrect }: { onCorrect: (type: string, number: string) => void }) {
+export function ConsecutivosView({ onCorrect, onOpenDocument }: { onCorrect: (type: string, number: string) => void; onOpenDocument: OpenDocument }) {
   const [type, setType] = useState('INVOICE');
   const [prefix, setPrefix] = useState<string | undefined>();
   const [filter, setFilter] = useState<CensusFilter>('AVAILABLE');
@@ -73,7 +73,7 @@ export function ConsecutivosView({ onCorrect }: { onCorrect: (type: string, numb
             )}
             {data.summary && (
               <p className="text-sm text-muted-foreground">
-                Más alto: <strong className="text-foreground">{data.summary.highest}</strong> · Desde {data.summary.lowest} · Usados: {data.summary.used} · Sin utilizar: <strong className="text-foreground">{data.summary.available}</strong> · Anulados: {data.summary.cancelled}
+                Más alto: <strong className="text-foreground">{data.summary.highest}</strong> · Más bajo: <strong className="text-foreground">{data.summary.lowest}</strong>{data.summary.lowestFree ? <> · Libre más bajo: <strong className="text-foreground">{data.summary.lowestFree}</strong></> : null} · Usados: {data.summary.used} · Sin utilizar: <strong className="text-foreground">{data.summary.available}</strong> · Anulados: {data.summary.cancelled}
                 {data.summary.unrecognized ? ` · Con otro formato: ${data.summary.unrecognized}` : ''}
               </p>
             )}
@@ -84,8 +84,19 @@ export function ConsecutivosView({ onCorrect }: { onCorrect: (type: string, numb
                   <Badge variant={row.state === 'USED' ? 'secondary' : 'outline'}>{STATE_LABEL[row.state]}</Badge>
                   {row.count > 1 && <span className="text-muted-foreground">{row.count} números</span>}
                   {row.documents[0]?.date && <span className="text-muted-foreground">{new Date(row.documents[0].date).toLocaleDateString('es')}</span>}
-                  {editable && row.state === 'USED' && (
-                    <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onCorrect(type, row.number)}>Corregir</Button>
+                  {row.documents.length > 0 && (
+                    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                      {row.documents.map((document) => {
+                        const documentType = document.documentType || type;
+                        return (
+                          <span key={document.id} className="flex items-center gap-1">
+                            {search && <span className="text-muted-foreground">Es {DOCUMENT_NAME[documentType]}{document.number !== row.number ? ` (${document.number})` : ''}</span>}
+                            <Button variant="outline" size="sm" onClick={() => onOpenDocument(documentType, document.id, document.number)}>Ver detalle</Button>
+                          </span>
+                        );
+                      })}
+                      {editable && row.state === 'USED' && <Button variant="ghost" size="sm" onClick={() => onCorrect(type, row.number)}>Corregir</Button>}
+                    </div>
                   )}
                 </li>
               ))}

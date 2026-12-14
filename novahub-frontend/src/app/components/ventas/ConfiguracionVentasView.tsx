@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
 import { ConsecutivosView } from './ConsecutivosView';
 import { CorregirDocumentosView } from './CorregirDocumentosView';
+import type { OpenDocument } from './configuracion-numeracion';
 import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 
@@ -27,7 +28,7 @@ function SettingRow({ id, title, description, checked, disabled, onChange }: {
 
 const TABS = [{ id: 'numeracion', label: 'Numeración' }, { id: 'consecutivos', label: 'Consecutivos' }, { id: 'corregir', label: 'Corregir documentos' }] as const;
 
-export function ConfiguracionVentasView() {
+export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: OpenDocument }) {
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('numeracion');
   const [correction, setCorrection] = useState<{ type: string; number: string }>();
   const [settings, setSettings] = useState<SalesNumberingSettings | null>(null);
@@ -80,7 +81,7 @@ export function ConfiguracionVentasView() {
       <div className="flex flex-wrap gap-2">
         {TABS.map((item) => <Button key={item.id} size="sm" variant={tab === item.id ? 'default' : 'outline'} aria-pressed={tab === item.id} onClick={() => { setTab(item.id); setCorrection(undefined); }}>{item.label}</Button>)}
       </div>
-      {tab === 'consecutivos' && <ConsecutivosView onCorrect={(type, number) => { setCorrection({ type, number }); setTab('corregir'); }} />}
+      {tab === 'consecutivos' && <ConsecutivosView onOpenDocument={onOpenDocument} onCorrect={(type, number) => { setCorrection({ type, number }); setTab('corregir'); }} />}
       {tab === 'corregir' && <CorregirDocumentosView initial={correction} />}
       {tab === 'numeracion' && <Card className="max-w-3xl border-border/50 shadow-sm">
         <CardHeader>
