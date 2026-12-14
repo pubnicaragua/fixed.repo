@@ -1,3 +1,5 @@
+import { resolvePdfLogo } from './export-utils';
+import { freeAdvanceBase } from './advances';
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import { shortDate, statementMoney } from './customerStatementReport';
 
@@ -19,6 +21,17 @@ async function fetchAll(loader: (page: number) => Promise<any>, max = 60) {
   return all;
 }
 
+/** Logo de la empresa sobre un recuadro blanco, sin deformarlo. */
+function drawCompanyLogo(doc: any, logo: string, x: number) {
+  if (!logo) return;
+  try {
+    const size = doc.getImageProperties(logo);
+    const scale = Math.min(13 / size.width, 13 / size.height);
+    doc.setFillColor(255, 255, 255); doc.roundedRect(x, 3.5, 13, 13, 1.5, 1.5, 'F');
+    doc.addImage(logo, size.fileType, x + (13 - size.width * scale) / 2, 3.5 + (13 - size.height * scale) / 2, size.width * scale, size.height * scale);
+  } catch { /* logo ilegible: queda el nombre de la empresa */ }
+}
+
 type Line = { date: string; number: string; remision: string; due: string; late: number; total: number; paid: number; balance: number; currency: string; receipts: string };
 type Group = { name: string; doc: string; lines: Line[] };
 
@@ -26,9 +39,9 @@ type Group = { name: string; doc: string; lines: Line[] };
  * Cuentas por cobrar de TODOS los clientes en un solo PDF 16:9: por cliente, cada factura con su remisión,
  * lo abonado, el saldo y los recibos que se le aplicaron.
  */
-export async function downloadAllReceivablesPdf(input: { tenantName: string; onProgress?: (message: string) => void }) {
-  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }, { getNovaHubLogoPng }] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'), import('./novahubBrand'),
+export async function downloadAllReceivablesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void }) {
+  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'),
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
@@ -74,13 +87,13 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; onP
   const W = 320; const H = 180; const M = 10;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [W, H] });
   let logo = '';
-  try { logo = await getNovaHubLogoPng(); } catch { logo = ''; }
+  try { logo = await resolvePdfLogo(input.tenantLogo); } catch { logo = ''; }
   const generated = new Date();
   const stamp = `${shortDate(generated.toISOString().slice(0, 10))} ${generated.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}`;
   const band = (title: string, subtitle: string) => {
     doc.setFillColor(...GREEN); doc.rect(0, 0, W, 20, 'F');
     doc.setFillColor(...ACCENT); doc.rect(0, 20, W, 1.2, 'F');
-    if (logo) { try { doc.addImage(logo, 'PNG', M, 3.5, 13, 13); } catch { /* sin logo */ } }
+    drawCompanyLogo(doc, logo, M);
     doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
     doc.text(title, M + 17, 10);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
@@ -139,9 +152,9 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; onP
  * Antigüedad de saldos de TODOS los clientes en un solo PDF: una fila por cliente con su saldo repartido por días de atraso
  * (corriente, 1-5, 6-10, 11-15 y más de 15), el porcentaje de participación y el total vencido. Una sección por moneda.
  */
-export async function downloadAgingBalancesPdf(input: { tenantName: string; onProgress?: (message: string) => void }) {
-  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }, { getNovaHubLogoPng }] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'), import('./novahubBrand'),
+export async function downloadAgingBalancesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void }) {
+  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'),
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
@@ -155,7 +168,7 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; onPr
   for (const payment of await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200 } as any))) {
     if (!payment.isCustomerAdvance || payment.invoiceId || payment.invoice?.id || payment.isActive === false || /^ANULADA/i.test(String(payment.number || ''))) continue;
     const key = normalizeName(String(payment.customer?.name || payment.customerName || ''));
-    const free = Math.max(0, Number(payment.baseAmount ?? payment.amount ?? 0) - Number(payment.advanceAppliedAmount || 0));
+    const free = freeAdvanceBase(payment);
     if (key && free > 0) advances.set(key, (advances.get(key) || 0) + free);
   }
   type Row = { name: string; buckets: number[] };
@@ -176,13 +189,13 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; onPr
   const W = 320; const H = 180; const M = 10;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [W, H] });
   let logo = '';
-  try { logo = await getNovaHubLogoPng(); } catch { logo = ''; }
+  try { logo = await resolvePdfLogo(input.tenantLogo); } catch { logo = ''; }
   const generated = new Date();
   const stamp = `${shortDate(generated.toISOString().slice(0, 10))} ${generated.toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' })}`;
   const band = (currency: string, count: number) => {
     doc.setFillColor(...GREEN); doc.rect(0, 0, W, 20, 'F');
     doc.setFillColor(...ACCENT); doc.rect(0, 20, W, 1.2, 'F');
-    if (logo) { try { doc.addImage(logo, 'PNG', M, 3.5, 13, 13); } catch { /* sin logo */ } }
+    drawCompanyLogo(doc, logo, M);
     doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
     doc.text(`Antigüedad de saldos al ${shortDate(generated.toISOString().slice(0, 10))}`, M + 17, 10);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
