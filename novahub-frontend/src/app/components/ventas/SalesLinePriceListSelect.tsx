@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { priceListsService, type PriceList } from '../../services/price-lists.service';
+import { formatCurrencyAmount } from '../../utils/currency';
 import { cn } from '../ui/utils';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
@@ -11,6 +12,10 @@ import { getCatalogUnitPrice, getSalesLinePriceListId, getSalesUnitPrice, hasCon
 
 
 interface SalesLinePriceListSelectProps {
+  customerId?: string | null;
+  destinationPriceId?: string | null;
+  destinationSnapshot?: string | null;
+  agreedUnitPrice?: number;
   productId?: string | null;
   variantId?: string | null;
   productCode?: string | null;
@@ -27,18 +32,29 @@ interface SalesLinePriceListSelectProps {
   labelLayout?: 'inline' | 'stacked';
   labelText?: string;
   /** Líneas del documento para impedir repetir producto+lista desde cualquier orden de selección. */
-  lineItems?: Array<{ productId?: string | null; variantId?: string | null; priceListId?: string | null; itemType?: string | null }>;
+  lineItems?: Array<{ productId?: string | null; variantId?: string | null; priceListId?: string | null; destinationPriceId?: string | null; itemType?: string | null }>;
   lineIndex?: number;
   /** Documentos nuevos de venta: permite fijar la lista del cliente cuando la empresa lo tiene activo. */
   lockToCustomerList?: boolean;
-  onChange: (priceListId: string, result: { unitPrice?: number; priceMissing: boolean }, source?: 'initial' | 'user') => void;
+  onChange: (priceListId: string, result: { unitPrice?: number; priceMissing: boolean; destinationPriceId?: string | null; destinationSnapshot?: string | null }, source?: 'initial' | 'user') => void;
 }
 
 /** Selector compacto para elegir la tarifa comercial de una línea y devolver su precio bloqueado. */
-export function SalesLinePriceListSelect({ productId, variantId, productCode, productName, itemType, value, defaultPriceListId, fallbackPrice, currency = 'NIO', exchangeRate = 1, disabled, lineItems = [], lineIndex = -1, lockToCustomerList = false, className, labelLayout = 'inline', labelText = 'Tipo de precio', onChange }: SalesLinePriceListSelectProps) {
+export function SalesLinePriceListSelect({ customerId, destinationPriceId, destinationSnapshot, agreedUnitPrice, productId, variantId, productCode, productName, itemType, value, defaultPriceListId, fallbackPrice, currency = 'NIO', exchangeRate = 1, disabled, lineItems = [], lineIndex = -1, lockToCustomerList = false, className, labelLayout = 'inline', labelText = 'Tipo de precio', onChange }: SalesLinePriceListSelectProps) {
   const { user, canPerform } = useAuth();
   const lockFeature = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const isService = String(itemType || '').toUpperCase() === 'SERVICE';
+  const destinationQuery = useQuery({
+    queryKey: ['sales', 'price-lists', 'destinations', user?.tenantId, customerId, productId, variantId || ''],
+    queryFn: ({ signal }) => priceListsService.getDestinationPrices({
+      customerId: String(customerId), productId: String(productId), variantId: variantId || undefined,
+    }, signal),
+    enabled: Boolean(user?.tenantId && lockFeature && lockToCustomerList && customerId && productId && !isService
+      && !disabled && canPerform('SALES_PRICE_LISTS', 'view')),
+  });
+  const destinationOptions = destinationQuery.data?.prices || [];
+  const destinationListId = destinationQuery.data?.priceListId;
+
   const query = useQuery({
     queryKey: ['sales', 'price-lists', 'matrix', user?.tenantId || 'anonymous'],
     queryFn: ({ signal }) => priceListsService.getMatrix(signal),
@@ -85,6 +101,7 @@ export function SalesLinePriceListSelect({ productId, variantId, productCode, pr
   const blockedPriceListIds = useMemo(() => new Set(
     lineItems
       .filter((line, index) => index !== lineIndex
+        && !line.destinationPriceId
         && String(line?.itemType || '').toUpperCase() !== 'SERVICE'
         && sameSalesId(line?.productId, productId)
         && String(line?.variantId || '') === String(variantId || ''))
@@ -106,13 +123,14 @@ export function SalesLinePriceListSelect({ productId, variantId, productCode, pr
     && !blockedPriceListIds.has(String(value)),
   );
   // Lista fija del cliente: solo si tiene precio para el producto y no repite una línea.
-  const lockedListId = lockFeature && lockToCustomerList && !disabled && defaultPriceListId
+  const offeredDestinationListId = lockFeature && !disabled && destinationOptions.length ? destinationListId : null;
+  const lockedListId = offeredDestinationListId || (lockFeature && lockToCustomerList && !disabled && defaultPriceListId
     && lists.some((list: any) => sameSalesId(list.id, defaultPriceListId))
     && !blockedPriceListIds.has(String(defaultPriceListId))
     && hasConfiguredSalesPriceListPrice(matrixItems, String(defaultPriceListId), [productId, matrixProduct?.id], variantId)
     ? String(defaultPriceListId)
-    : '';
-  const resolvedListId = lockedListId ? lockedListId : keepsExistingValue
+    : '');
+  const resolvedListId = destinationPriceId && value ? value : lockedListId ? lockedListId : keepsExistingValue
     ? String(value)
     : !blockedPriceListIds.has(String(preferredListId))
       ? preferredListId
@@ -174,7 +192,7 @@ export function SalesLinePriceListSelect({ productId, variantId, productCode, pr
 
   useEffect(() => {
     const isPriceQuerySuccess = isService ? serviceQuery.isSuccess : query.isSuccess;
-    if (!isPriceQuerySuccess || !lists.length || !productId || !resolvedListId) return;
+    if (destinationPriceId || !isPriceQuerySuccess || !lists.length || !productId || !resolvedListId) return;
     if (!hasConfiguredListPrice(resolvedListId)) return;
 
     const configuredEntry = matrixItems.find((item: any) => {
@@ -183,21 +201,41 @@ export function SalesLinePriceListSelect({ productId, variantId, productCode, pr
         && (sameSalesId(item.productId ?? item.product?.id, productId) || sameSalesId(item.productId ?? item.product?.id, matrixProduct?.id))
         && (sameSalesId(itemVariantId, variantId) || itemVariantId === null || itemVariantId === undefined || itemVariantId === '');
     });
-    const key = `${productId}_${variantId || ''}_${resolvedListId}_${currency}_${Math.round((exchangeRate || 1) * 10000)}_${configuredEntry?.price ?? ''}_${configuredEntry?.basePrice ?? ''}_${matrixProduct?.salePrice ?? ''}`;
+    const key = `${customerId || ''}_${productId}_${variantId || ''}_${resolvedListId}_${currency}_${Math.round((exchangeRate || 1) * 10000)}_${configuredEntry?.price ?? ''}_${configuredEntry?.basePrice ?? ''}_${matrixProduct?.salePrice ?? ''}`;
     if (initialAppliedRef.current === key) return;
     initialAppliedRef.current = key;
 
     const result = calcPrice(resolvedListId, productId);
     latestOnChange.current(resolvedListId, result, 'initial');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query.isSuccess, serviceQuery.isSuccess, lists.length, matrix, matrixItems, matrixProduct, serviceMatrix, productId, variantId, resolvedListId, currency, exchangeRate, isService]);
+  }, [query.isSuccess, serviceQuery.isSuccess, lists.length, matrix, matrixItems, matrixProduct, serviceMatrix, productId, variantId, resolvedListId, currency, exchangeRate, isService, destinationPriceId, customerId]);
 
   /** Cuando el usuario elige explícitamente un tipo de precio */
   const handleUserSelect = (priceListId: string) => {
     if (!hasConfiguredListPrice(priceListId)) return;
     if (hasSalesProductPriceListConflict(lineItems, productId, priceListId, lineIndex, inheritedPriceListId, variantId)) return;
     const result = calcPrice(priceListId, productId);
-    latestOnChange.current(priceListId, result, 'user');
+    latestOnChange.current(priceListId, { ...result, destinationPriceId: null, destinationSnapshot: null }, 'user');
+  };
+
+  const destinationUnitPrice = (price: { price: number | string; currency: string }) => {
+    const amount = Number(price.price);
+    if (price.currency === currency) return amount;
+    const rate = Number(exchangeRate) > 0 ? Number(exchangeRate) : 1;
+    return Math.round((currency === 'USD' ? amount / rate : amount * rate) * 100) / 100;
+  };
+  const handleDestinationSelect = (id: string) => {
+    if (!destinationListId) return;
+    if (id === 'regular') {
+      handleUserSelect(destinationListId);
+      return;
+    }
+    const price = destinationOptions.find((option) => option.id === id);
+    if (!price || hasSalesProductPriceListConflict(lineItems, productId, destinationListId, lineIndex, inheritedPriceListId, variantId, id)) return;
+    latestOnChange.current(destinationListId, {
+      unitPrice: destinationUnitPrice(price), priceMissing: false,
+      destinationPriceId: id, destinationSnapshot: price.destination,
+    }, 'user');
   };
 
   const isStacked = labelLayout === 'stacked';
@@ -218,7 +256,30 @@ export function SalesLinePriceListSelect({ productId, variantId, productCode, pr
           })}
         </SelectContent>
       </Select>
-      {productId && resolvedListId && !selectedListHasConfiguredPrice && <span role="status" className="block max-w-full break-words text-[9px] leading-3 text-muted-foreground">Sin precio configurado en esta lista</span>}
+      {lockFeature && lockToCustomerList && destinationOptions.length > 0 && (
+        <Select value={destinationPriceId || 'regular'} onValueChange={handleDestinationSelect} disabled={disabled}>
+          <SelectTrigger className="h-8 w-full min-w-0 truncate px-2 text-xs" aria-label="Variante de precio">
+            <SelectValue placeholder="Variante de precio" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="regular" disabled={blockedPriceListIds.has(String(destinationListId)) || !selectedListHasConfiguredPrice}>
+              Precio habitual
+            </SelectItem>
+            {destinationPriceId && !destinationOptions.some((option) => option.id === destinationPriceId) && (
+              <SelectItem value={destinationPriceId} disabled>{destinationSnapshot || 'Precio acordado'}</SelectItem>
+            )}
+            {destinationOptions.map((price) => (
+              <SelectItem key={price.id} value={price.id} disabled={hasSalesProductPriceListConflict(lineItems, productId, destinationListId, lineIndex, inheritedPriceListId, variantId, price.id)}>
+                {price.id === destinationPriceId ? destinationSnapshot || price.destination : price.destination} · {formatCurrencyAmount(price.id === destinationPriceId && agreedUnitPrice !== undefined ? agreedUnitPrice : destinationUnitPrice(price), currency)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      {lockFeature && destinationPriceId && destinationSnapshot && !destinationOptions.length && (
+        <span className="block break-words text-xs text-muted-foreground">{destinationSnapshot}</span>
+      )}
+      {!destinationPriceId && productId && resolvedListId && !selectedListHasConfiguredPrice && <span role="status" className="block max-w-full break-words text-[9px] leading-3 text-muted-foreground">Sin precio configurado en esta lista</span>}
     </div>
   );
 }

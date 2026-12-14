@@ -69,7 +69,31 @@ export interface ServicePriceListMatrix {
   items: PriceListItem[];
 }
 
+export interface DestinationPriceSelection {
+  customerId: string;
+  productId: string;
+  variantId?: string;
+}
+
+export interface DestinationPrice {
+  id: string;
+  destination: string;
+  price: number | string;
+  currency: string;
+}
+
 export const priceListsService = {
+  getDestinationPrices: (selection: DestinationPriceSelection, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ customerId: selection.customerId, productId: selection.productId });
+    if (selection.variantId) params.set('variantId', selection.variantId);
+    return api.get<{ prices: DestinationPrice[]; currency: string; priceListId: string | null }>(
+      '/sales/price-lists/destination-prices?' + params.toString(), { signal },
+    );
+  },
+
+  saveDestinationPrice: (data: DestinationPriceSelection & { id?: string; destination: string; price: number }) =>
+    api.put<DestinationPrice>('/sales/price-lists/destination-prices', data),
+
   getAll: (signal?: AbortSignal) => api.get<PriceList[]>('/sales/price-lists', { signal }),
 
   getPermissionCatalog: (signal?: AbortSignal) =>

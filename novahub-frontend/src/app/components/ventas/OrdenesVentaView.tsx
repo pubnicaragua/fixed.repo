@@ -130,6 +130,7 @@ const getOrderWorkflowIssues = (order: SalesOrder | null | undefined): string[] 
 };
 
 export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, onGenerateInvoice, targetOrderId, onClearTargetOrderId, customers = [], products = [], productsLoading = false, productsError = false, warehouses = [], employees = [], pagination, onSearchChange, dateFrom = '', dateTo = '', onDateRangeChange, selectedBranchId = '', statusFilter: controlledStatusFilter, onStatusFilterChange, salesAlert }: OrdenesVentaViewProps) {
+  const destinationPricingEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount, formatAmount } = useCurrency();
   const { user, canPerform } = useAuth();
   const hideSeller = useEnabledTenantFeatures().has('SALES_ORDER_HIDE_SELLER');
@@ -1047,8 +1048,8 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                       const customer = customers.find((entry) => entry.id === val);
                       const priceListId = customer?.priceListId || null;
                       const items = (localDoc?.items || []).map((item: any) => item.productId
-                        ? { ...item, priceListId, unitPrice: 0, total: 0, priceMissing: false }
-                        : { ...item, priceListId });
+                        ? { ...item, priceListId, destinationPriceId: null, destinationSnapshot: null, unitPrice: 0, total: 0, priceMissing: false }
+                        : { ...item, priceListId, destinationPriceId: null, destinationSnapshot: null });
                       if (hasSalesProductPriceListConflicts(items, priceListId)) {
                         toast.error('No se puede aplicar esta lista: hay productos repetidos con la misma lista de precios.');
                         return;
@@ -1286,11 +1287,13 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                             const selectedProd = getLineProductCatalog(item).find(p => p.id === val);
                             const selectedVariant = resolveItemType(item) === 'SERVICE' ? null : pickedVariant || getSingleSalesVariant(selectedProd);
                             const effectivePriceListId = newItems[idx].priceListId || localDoc.priceListId || null;
-                            if (val && hasSalesProductPriceListConflict(newItems, val, effectivePriceListId, idx, localDoc.priceListId || null)) {
+                            if (val && !destinationPricingEnabled && hasSalesProductPriceListConflict(newItems, val, effectivePriceListId, idx, localDoc.priceListId || null)) {
                               toast.error('Este producto ya está agregado con la misma lista de precios.');
                               return;
                             }
                             newItems[idx].productId = val;
+                            newItems[idx].destinationPriceId = null;
+                            newItems[idx].destinationSnapshot = null;
                             newItems[idx].variantId = selectedVariant?.id || null;
                             newItems[idx].variantSku = selectedVariant?.sku || null;
                             newItems[idx].variantName = selectedVariant?.name || null;
@@ -1312,7 +1315,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                             const tAmount = calculateGlobalTaxAmount(newItems, localRates.dRate, localRates.tRate);
                             const newTotal = base + tAmount + additionalChargesTotal();
                             setLocalDoc({ ...localDoc, items: newItems, subtotal: newSubtotal, discountAmount: dAmount, taxAmount: tAmount, total: newTotal } as any);
-                            void handleUpdate(localDoc!.id, { items: newItems, subtotal: newSubtotal, discountAmount: dAmount, taxAmount: tAmount, total: newTotal } as any);
+                            if (!hasSalesProductPriceListConflicts(newItems, localDoc.priceListId)) void handleUpdate(localDoc!.id, { items: newItems, subtotal: newSubtotal, discountAmount: dAmount, taxAmount: tAmount, total: newTotal } as any);
                           }}
                           placeholder={resolveItemType(item) === 'SERVICE' ? 'Seleccionar servicio...' : 'Seleccionar producto...'}
                         />
@@ -1330,7 +1333,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                           onChange={(variantId, variant) => setLocalDoc({
                             ...localDoc,
                             items: (localDoc.items || []).map((line: any, lineIndex: number) => lineIndex === idx
-                              ? { ...line, variantId, variantSku: variant?.sku || null, variantName: variant?.name || null, variantAttributes: variant?.attributes || null }
+                              ? { ...line, variantId, destinationPriceId: null, destinationSnapshot: null, variantSku: variant?.sku || null, variantName: variant?.name || null, variantAttributes: variant?.attributes || null }
                               : line),
                           } as any)}
                         />
@@ -1344,6 +1347,10 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                           variantId={item.variantId}
                           productCode={(productCatalog.find((product) => product.id === item.productId) || productCatalog.find((product) => String(product.name).trim() === String(item.description || '').trim()))?.code || item.code}
                           itemType={item.itemType}
+                          customerId={localDoc?.customerId ? String(localDoc.customerId) : null}
+                          destinationPriceId={item.destinationPriceId}
+                          destinationSnapshot={item.destinationSnapshot}
+                          agreedUnitPrice={Number(item.unitPrice)}
                           value={item.priceListId}
                           defaultPriceListId={localDoc?.priceListId}
                           lineItems={localDoc?.items || []}
@@ -1356,6 +1363,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                             if (
                               currentItem &&
                               currentItem.priceListId === priceListId &&
+                              (currentItem.destinationPriceId || null) === (result.destinationPriceId || null) &&
                               Math.abs(Number(currentItem.unitPrice || 0) - Number(result.unitPrice || 0)) < 0.01 &&
                               !!currentItem.priceMissing === !!result.priceMissing
                             ) return;
@@ -1364,6 +1372,8 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                               ...nextItems[idx],
                               productId: (productCatalog.find((product) => product.id === item.productId) || productCatalog.find((product) => String(product.name).trim() === String(item.description || '').trim()))?.id || nextItems[idx].productId,
                               priceListId,
+                              destinationPriceId: result.destinationPriceId ?? null,
+                              destinationSnapshot: result.destinationSnapshot ?? null,
                               unitPrice: result.unitPrice ?? 0,
                               total: Number(nextItems[idx].quantity || 1) * Number(result.unitPrice ?? 0),
                               priceMissing: result.priceMissing

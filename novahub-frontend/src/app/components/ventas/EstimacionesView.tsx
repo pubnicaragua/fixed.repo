@@ -1,3 +1,4 @@
+import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { Table } from "@/app/components/ui/table";
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -115,6 +116,7 @@ const actionButtonClass = 'text-muted-foreground hover:bg-muted/40 hover:text-mu
 const actionIconClass = 'size-4 text-muted-foreground';
 
 export function EstimacionesView({ data, summaryData, summaryLoading, summaryError, loading: _loading, onRefresh, onConvertedToOrder, onConvertedToInvoice, customers = [], products = [], productsLoading = false, productsError = false, warehouses = [], pagination, onSearchChange, dateFrom = '', dateTo = '', onDateRangeChange, selectedBranchId = '', salesAlert }: EstimacionesViewProps) {
+  const destinationPricingEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const { user, canPerform } = useAuth();
   const { themeConfig } = useTheme();
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount } = useCurrency();
@@ -1022,8 +1024,8 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                       const customer = customers.find((entry) => entry.id === val);
                       const priceListId = customer?.priceListId || null;
                       const items = (localDoc?.items || []).map((item: any) => item.productId
-                        ? { ...item, priceListId, unitPrice: 0, total: 0, priceMissing: false }
-                        : { ...item, priceListId });
+                        ? { ...item, priceListId, destinationPriceId: null, destinationSnapshot: null, unitPrice: 0, total: 0, priceMissing: false }
+                        : { ...item, priceListId, destinationPriceId: null, destinationSnapshot: null });
                       if (hasSalesProductPriceListConflicts(items, priceListId)) {
                         toast.error('No se puede aplicar esta lista: hay productos repetidos con la misma lista de precios.');
                         return;
@@ -1232,11 +1234,13 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                         const selectedProd = (resolveItemType(item) === 'SERVICE' ? serviceCatalog : productCatalog).find(p => p.id === val);
                         const selectedVariant = resolveItemType(item) === 'SERVICE' ? null : pickedVariant || getSingleSalesVariant(selectedProd);
                         const effectivePriceListId = (item as any).priceListId || (localDoc as any).priceListId || null;
-                        if (val && hasSalesProductPriceListConflict(newItems, val, effectivePriceListId, idx, (localDoc as any).priceListId || null)) {
+                        if (val && !destinationPricingEnabled && hasSalesProductPriceListConflict(newItems, val, effectivePriceListId, idx, (localDoc as any).priceListId || null)) {
                           toast.error('Este producto ya está agregado con la misma lista de precios.');
                           return;
                         }
                         newItems[idx].productId = val;
+                        newItems[idx].destinationPriceId = null;
+                        newItems[idx].destinationSnapshot = null;
                         newItems[idx].variantId = selectedVariant?.id || null;
                         newItems[idx].variantSku = selectedVariant?.sku || null;
                         newItems[idx].variantName = selectedVariant?.name || null;
@@ -1260,7 +1264,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                         const newTotal = base + tAmount + additionalChargesTotal();
                         const nextDoc = { ...localDoc, items: newItems, subtotal: newSubtotal, discountAmount: dAmount, taxAmount: tAmount, total: newTotal } as any;
                          commitLocalDoc(nextDoc);
-                        void handleUpdate(localDoc!.id, {
+                        if (!hasSalesProductPriceListConflicts(newItems, localDoc.priceListId)) void handleUpdate(localDoc!.id, {
                           items: newItems,
                           subtotal: newSubtotal,
                           discountAmount: dAmount,
@@ -1292,6 +1296,8 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                              nextItems[idx] = {
                                ...nextItems[idx],
                                variantId,
+                               destinationPriceId: null,
+                               destinationSnapshot: null,
                                variantSku: variant?.sku || null,
                                variantName: variant?.name || null,
                                variantAttributes: variant?.attributes || null,
@@ -1310,6 +1316,10 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                       productCode={(products.find((product) => product.id === item.productId) || products.find((product) => String(product.name).trim().toLowerCase() === String(item.description || '').trim().toLowerCase()))?.code || item.productCode || item.code}
                       productName={item.description}
                       itemType={item.itemType}
+                      customerId={localDoc?.customerId ? String(localDoc.customerId) : null}
+                      destinationPriceId={item.destinationPriceId}
+                      destinationSnapshot={item.destinationSnapshot}
+                      agreedUnitPrice={Number(item.unitPrice)}
                       value={item.priceListId}
                       defaultPriceListId={localDoc?.priceListId}
                       lineItems={localDoc?.items || []}
@@ -1320,7 +1330,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                       const nextItems = [...(localDoc.items || [])] as any[];
                       const matchedProduct = products.find((product) => product.id === nextItems[idx].productId)
                         || products.find((product) => String(product.name).trim().toLowerCase() === String(nextItems[idx].description || '').trim().toLowerCase());
-                      nextItems[idx] = { ...nextItems[idx], productId: matchedProduct?.id || nextItems[idx].productId, productCode: matchedProduct?.code || nextItems[idx].productCode || nextItems[idx].code, priceListId, unitPrice: result.unitPrice ?? 0, priceMissing: result.priceMissing };
+                      nextItems[idx] = { ...nextItems[idx], productId: matchedProduct?.id || nextItems[idx].productId, productCode: matchedProduct?.code || nextItems[idx].productCode || nextItems[idx].code, priceListId, destinationPriceId: result.destinationPriceId ?? null, destinationSnapshot: result.destinationSnapshot ?? null, unitPrice: result.unitPrice ?? 0, priceMissing: result.priceMissing };
                       const calculated = pricingMode === 'individual' ? recalcIndividualTotals(nextItems) : recalcGlobalTotals(nextItems, localRates.dRate, localRates.tRate, localRates.irRate);
                        commitLocalDoc({ ...localDoc, ...calculated, priceListId } as Estimate);
                       if (source !== 'initial') void handleUpdate(localDoc!.id, { ...calculated, priceListId, items: calculated.items } as any);

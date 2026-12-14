@@ -422,6 +422,8 @@ export interface Estimate {
 }
 
 export interface EstimateItem {
+  destinationPriceId?: string | null;
+  destinationSnapshot?: string | null;
   id: string;
   estimateId: string;
   productId?: string;
@@ -497,6 +499,8 @@ export interface SalesOrder {
 }
 
 export interface SalesOrderItem {
+  destinationPriceId?: string | null;
+  destinationSnapshot?: string | null;
   id: string;
   salesOrderId: string;
   productId?: string;
@@ -602,6 +606,8 @@ export interface Invoice {
 }
 
 export interface InvoiceItem {
+  destinationPriceId?: string | null;
+  destinationSnapshot?: string | null;
   id: string;
   invoiceId: string;
   productId?: string;

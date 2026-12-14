@@ -79,6 +79,7 @@ export function hasSalesProductPriceListConflict(
   excludeIndex = -1,
   fallbackPriceListId?: string | null,
   variantId?: unknown,
+  destinationPriceId?: string | null,
 ): boolean {
   if (!productId || !priceListId) return false;
   return items.some((item, index) =>
@@ -86,6 +87,7 @@ export function hasSalesProductPriceListConflict(
     && String(item?.itemType || '').toUpperCase() !== 'SERVICE'
     && sameSalesId(item?.productId, productId)
     && String(item?.variantId || '') === String(variantId || '')
+    && (item.destinationPriceId || null) === (destinationPriceId || null)
     && sameSalesId(getSalesLinePriceListId(item, fallbackPriceListId), priceListId),
   );
 }
@@ -101,7 +103,7 @@ export function hasSalesProductPriceListConflicts(
     if (!item?.productId || String(item?.itemType || '').toUpperCase() === 'SERVICE') continue;
     const priceListId = getSalesLinePriceListId(item, fallbackPriceListId);
     if (!priceListId) continue;
-    const key = `${String(item.productId)}:${String(item?.variantId || '')}:${priceListId}`;
+    const key = `${String(item.productId)}:${String(item?.variantId || '')}:${priceListId}:${item.destinationPriceId || ''}`;
     if (seen.has(key)) return true;
     seen.add(key);
   }

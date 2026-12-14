@@ -192,6 +192,7 @@ type InvoicePaymentLine = {
 type InvoiceSaveAction = 'SAVE' | 'DRAFT' | 'PENDING' | 'PAYMENT' | 'CREDIT' | 'CASH_QUEUE';
 
 export function FacturasView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, customers = [], products = [], productsLoading = false, productsError = false, series = [], warehouses = [], employees = [], invoiceDraft, onClearInvoiceDraft, targetInvoiceId, onClearTargetInvoiceId, targetInvoiceDetailId, onClearTargetInvoiceDetailId, pagination, onSearchChange, dateFrom = '', dateTo = '', onDateRangeChange, selectedBranchId = '', salesAlert, isSidebarCollapsed = false }: FacturasViewProps) {
+  const destinationPricingEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const invoiceListStartedAt = useRef<number | null>(typeof performance === 'undefined' ? null : performance.now());
   const invoiceListSpan = useRef<ReturnType<typeof Sentry.startInactiveSpan> | null>(Sentry.startInactiveSpan({ op: 'ui.load', name: 'Sales invoices list ready' }));
   const invoiceListMeasured = useRef(false);
@@ -1690,6 +1691,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             taxRate: pricingMode === 'global' ? 0 : Number(item.taxRate || 0),
             discount: Number(item.discount || 0),
             priceListId: item.priceListId || localDoc.priceListId || undefined,
+            destinationPriceId: item.destinationPriceId || undefined,
             incomeAccountId: item.incomeAccountId || undefined,
             costCenterId: item.costCenterId || undefined,
             total: Number(item.total || 0),
@@ -3074,9 +3076,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                       const priceListId = getCustomerPriceListId(val);
                       const items = (localDoc.items || []).map((item: any) => item.productId
                         ? resolveItemType(item) === 'SERVICE'
-                          ? { ...item, itemType: 'SERVICE', priceListId, unitPrice: 0, total: 0, priceMissing: false }
-                          : { ...item, priceListId, unitPrice: 0, total: 0, priceMissing: false }
-                        : { ...item, priceListId });
+                          ? { ...item, itemType: 'SERVICE', priceListId, destinationPriceId: null, destinationSnapshot: null, unitPrice: 0, total: 0, priceMissing: false }
+                          : { ...item, priceListId, destinationPriceId: null, destinationSnapshot: null, unitPrice: 0, total: 0, priceMissing: false }
+                        : { ...item, priceListId, destinationPriceId: null, destinationSnapshot: null });
                       if (hasSalesProductPriceListConflicts(items, priceListId)) {
                         toast.error('No se puede aplicar esta lista: hay productos repetidos con la misma lista de precios.');
                         return;
@@ -3339,13 +3341,15 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                         const selectedItemType = selectedProd ? getCatalogItemType(selectedProd) : resolveItemType(item);
                         const selectedVariant = selectedItemType === 'SERVICE' ? null : pickedVariant || getSingleSalesVariant(selectedProd);
                         const effectivePriceListId = newItems[idx].priceListId || localDoc.priceListId || getCustomerPriceListId(localDoc.customerId);
-                        if (selectedItemType !== 'SERVICE' && val && hasSalesProductPriceListConflict(newItems, val, effectivePriceListId, idx, localDoc.priceListId || getCustomerPriceListId(localDoc.customerId))) {
+                        if (selectedItemType !== 'SERVICE' && val && !destinationPricingEnabled && hasSalesProductPriceListConflict(newItems, val, effectivePriceListId, idx, localDoc.priceListId || getCustomerPriceListId(localDoc.customerId))) {
                           toast.error('Este producto ya está agregado con la misma lista de precios.');
                           return;
                         }
                         newItems[idx] = {
                           ...newItems[idx],
                           productId: val,
+                          destinationPriceId: null,
+                          destinationSnapshot: null,
                           variantId: selectedVariant?.id || null,
                           variantSku: selectedVariant?.sku || null,
                           variantName: selectedVariant?.name || null,
@@ -3367,7 +3371,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                         }
                         const calc = recalcTotals(newItems, localRates.dRate, localRates.tRate);
                         setLocalDoc({ ...localDoc, items: newItems, ...calc });
-                        if (!isCreating) {
+                        if (!isCreating && !hasSalesProductPriceListConflicts(newItems, localDoc.priceListId)) {
                           handleUpdate(localDoc!.id, { items: newItems, ...calc });
                         }
                           }}
@@ -3389,6 +3393,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                           nextItems[idx] = {
                             ...nextItems[idx],
                             variantId,
+                            destinationPriceId: null,
+                            destinationSnapshot: null,
                             variantSku: variant?.sku || null,
                             variantName: variant?.name || null,
                             variantAttributes: variant?.attributes || null,
@@ -3406,6 +3412,10 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                         productCode={findProductForItem(item)?.code || (item as any).productCode || (item as any).code}
                         productName={item.description}
                         itemType={item.itemType}
+                        customerId={localDoc?.customerId ? String(localDoc.customerId) : null}
+                        destinationPriceId={item.destinationPriceId}
+                        destinationSnapshot={item.destinationSnapshot}
+                        agreedUnitPrice={Number(item.unitPrice)}
                         value={item.priceListId}
                         defaultPriceListId={localDoc?.priceListId || getCustomerPriceListId(localDoc?.customerId)}
                         lineItems={localDoc?.items || []}
@@ -3422,6 +3432,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                             productId: matchedProduct?.id || nextItems[idx].productId,
                             productCode: matchedProduct?.code || nextItems[idx].productCode || nextItems[idx].code,
                             priceListId,
+                            destinationPriceId: result.destinationPriceId ?? null,
+                            destinationSnapshot: result.destinationSnapshot ?? null,
                             unitPrice: result.unitPrice ?? 0,
                             total: Number(nextItems[idx].quantity || 1) * Number(result.unitPrice ?? 0),
                             priceMissing: result.priceMissing,
