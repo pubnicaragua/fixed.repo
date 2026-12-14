@@ -101,8 +101,8 @@ export function ConfiguracionVentasView() {
                 checked={settings.invoiceOnPayment} disabled={saving} onChange={(value) => void toggle('invoiceOnPayment', value)} />
               {prefixes.map((prefix) => (
                 <SettingRow key={prefix} id={`reuse-${prefix}`}
-                  title={prefixes.length > 1 ? `Utilizar números de facturas anuladas (serie ${prefix})` : 'Utilizar números de facturas anuladas'}
-                  description="Activado: la siguiente factura toma primero el número anulado más antiguo y la anulada queda como «número-ANUL». Verifica antes que la serie lo permita ante la DGI."
+                  title={prefixes.length > 1 ? `Utilizar números libres (sin usar y anulados) (serie ${prefix})` : 'Utilizar números libres (sin usar y anulados)'}
+                  description="Activado: la siguiente factura toma el número libre más bajo (nunca usado, liberado o de una anulada, que queda como «número-ANUL»). Desactivado: sigue la numeración normal. Verifica antes que esos números no se hayan usado en papel o en otro sistema."
                   checked={Boolean(policies.find((policy) => policy.seriesKey === `INVOICE:GLOBAL:${prefix}`)?.allowReuse)}
                   disabled={saving} onChange={(value) => void toggleReuse(prefix, value)} />
               ))}

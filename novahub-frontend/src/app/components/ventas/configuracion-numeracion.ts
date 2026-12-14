@@ -7,6 +7,7 @@ export interface Census {
   label: string;
   editable: boolean;
   prefix: string;
+  nextNumber: string | null;
   prefixes: Array<{ prefix: string; documents: number }>;
   summary: { highest: string; lowest: string; used: number; available: number; cancelled: number; unrecognized: number } | null;
   rows: Array<{ state: NumberState; from: number; count: number; number: string; numberTo: string | null; documents: Array<{ id: string; number: string; status: string | null; date: string | null }> }>;

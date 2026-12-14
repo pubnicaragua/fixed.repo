@@ -68,6 +68,9 @@ export function ConsecutivosView({ onCorrect }: { onCorrect: (type: string, numb
         {loading && <p className="text-sm text-muted-foreground">Cargando…</p>}
         {!loading && data && (
           <>
+            {data.nextNumber && (
+              <p className="text-sm">Siguiente número: <strong className="font-mono text-base text-primary">{data.nextNumber}</strong></p>
+            )}
             {data.summary && (
               <p className="text-sm text-muted-foreground">
                 Más alto: <strong className="text-foreground">{data.summary.highest}</strong> · Desde {data.summary.lowest} · Usados: {data.summary.used} · Sin utilizar: <strong className="text-foreground">{data.summary.available}</strong> · Anulados: {data.summary.cancelled}
