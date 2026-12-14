@@ -1451,7 +1451,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                           {child.bankAccount?.bankName && <span>{child.bankAccount.bankName}</span>}
                         </div>
                         {Number(child.amount || 0) > 0 && <div className="mt-2"><RequestOrderCancellationButton documentType="PAYMENT_RECEIVED" documentId={child.id} documentNumber={child.number} /></div>}
-                        {child.isActive !== false && canPerform('SALES_PAYMENTS', 'export') && <div className="mt-2"><DinicoFormButton kind="receipt" data={receiptFormData({ ...child, invoice: child.invoice || detailPayment.invoice }, detailPayment.customer?.name || customers.find((customer) => customer.id === detailPayment.customerId)?.name || '', baseCurrency)} /></div>}
+                        {child.isActive !== false && canPerform('SALES_PAYMENTS', 'export') && <div className="mt-2"><DinicoFormButton kind="receipt" data={receiptFormData({ ...child, invoice: child.invoice || detailPayment.invoice }, detailPayment.customer?.name || customers.find((customer) => customer.id === detailPayment.customerId)?.name || '', baseCurrency, data)} /></div>}
                       </div>
                     ))}
                   </div>

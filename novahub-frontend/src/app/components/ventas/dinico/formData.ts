@@ -65,16 +65,25 @@ export function shortInvoiceNumber(value?: string | null) {
   return /(\d+)$/.exec(text)?.[1] || text;
 }
 
-export function receiptConcept(payment: PaymentReceived, invoiceNumber?: string | null) {
+/** Orden de un cobro: por fecha y, el mismo día, por número de recibo. */
+const receiptOrder = (row: PaymentReceived) => `${dateOnly(row.date)}|${String(Number(String(row.number || '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0).padStart(12, '0')}`;
+const invoiceIdOf = (row: PaymentReceived) => row.invoiceId || row.invoice?.id;
+
+/**
+ * CANCELA es el cobro que dejó la factura en cero: la factura ya no debe nada y no hay otro cobro posterior.
+ * No importa si el monto es menor que la factura (el último abono también cancela).
+ */
+export function receiptConcept(payment: PaymentReceived, invoiceNumber?: string | null, history: PaymentReceived[] = []) {
   if (payment.creditNote?.number && !invoiceNumber) return `ABONA AL CRÉDITO ${payment.creditNote.number}`.toUpperCase();
   if (!invoiceNumber) return /^Anticipo/i.test(String(payment.notes || '')) ? 'ANTICIPA A CUENTA DEL CLIENTE' : 'ABONA A CUENTA';
   const invoice = payment.invoice;
-  const sameCurrency = !invoice?.currency || !payment.currency || invoice.currency === payment.currency;
-  const settles = invoice ? Number(invoice.balance) <= 0.005 && (!sameCurrency || Number(payment.amount) >= Number(invoice.total) - 0.01) : false;
+  const superseded = history.some((other) => other.id !== payment.id && other.isActive !== false && Number(other.amount) > 0
+    && invoiceIdOf(other) === invoiceIdOf(payment) && receiptOrder(other) > receiptOrder(payment));
+  const settles = invoice ? Number(invoice.balance) <= 0.005 && !superseded : false;
   return `${settles ? 'CANCELA' : 'ABONA A'} FACTURA ${shortInvoiceNumber(invoiceNumber)}`;
 }
 
-export function receiptFormData(payment: PaymentReceived, customerName: string, baseCurrency: string): ReceiptFormData {
+export function receiptFormData(payment: PaymentReceived, customerName: string, baseCurrency: string, history: PaymentReceived[] = []): ReceiptFormData {
   const invoiceNumber = payment.invoice?.number || payment.invoiceNumber;
   const rate = Number(payment.exchangeRate) || 0;
   // Un pago mixto llega agrupado: cada línea trae su método, banco y referencia.
@@ -90,7 +99,7 @@ export function receiptFormData(payment: PaymentReceived, customerName: string, 
     amount: Number(payment.amount) || 0,
     currency: payment.currency || baseCurrency,
     exchangeRate: rate > 1 ? rate : null,
-    concept: receiptConcept(payment, invoiceNumber),
+    concept: receiptConcept(payment, invoiceNumber, history),
     method: String(payment.method || ''),
     methods: rows.map((row) => String(row.method || '')),
     bankName: join(banked.map((row) => String(row.bankAccount?.bankName || ''))),
@@ -108,7 +117,7 @@ const MULTI_NOTE = /^(?:Anticipo del pago|Pago) a varias facturas \(([^)]*)\)/;
  * Con una sola factura devuelve el recibo normal.
  */
 export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceived[], customerName: string, baseCurrency: string): ReceiptFormData {
-  const single = receiptFormData(payment, customerName, baseCurrency);
+  const single = receiptFormData(payment, customerName, baseCurrency, all);
   const match = MULTI_NOTE.exec(String(payment.notes || ''));
   if (!match) return single;
   const day = dateOnly(payment.date);
@@ -119,8 +128,9 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
   const numberOf = (row: PaymentReceived) => row.invoice?.number || row.invoiceNumber || '';
   const applied = rows.filter((row) => numberOf(row));
   const advances = rows.filter((row) => !numberOf(row));
-  const settledNumbers = applied.filter((row) => receiptConcept(row, numberOf(row)).startsWith('CANCELA')).map(numberOf);
-  const partialNumbers = applied.filter((row) => !receiptConcept(row, numberOf(row)).startsWith('CANCELA')).map(numberOf);
+  const settles = (row: PaymentReceived) => receiptConcept(row, numberOf(row), all).startsWith('CANCELA');
+  const settledNumbers = applied.filter(settles).map(numberOf);
+  const partialNumbers = applied.filter((row) => !settles(row)).map(numberOf);
   const advanceTotal = Math.round(advances.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100;
   const parts = [
     settledNumbers.length ? `CANCELA FACTURA${settledNumbers.length > 1 ? 'S' : ''} ${settledNumbers.map(shortInvoiceNumber).join(', ')}` : '',

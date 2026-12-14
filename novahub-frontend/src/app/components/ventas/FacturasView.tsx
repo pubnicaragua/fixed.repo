@@ -4141,7 +4141,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             </div>
             {ticketBluetoothError && <p role="alert" className="flex w-full items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive"><AlertCircle className="mt-0.5 size-4 shrink-0" />{ticketBluetoothError}</p>}
             {paymentVoucher && <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-2 sm:ml-auto sm:w-auto sm:justify-end">
-              <DinicoFormButton kind="receipt" data={receiptFormData({ ...paymentVoucher.payment, invoice: paymentVoucher.payment.invoice || paymentVoucher.invoice } as PaymentReceived, paymentVoucher.invoice.customCustomerName || paymentVoucher.payment.customer?.name || paymentVoucher.invoice.customer?.name || '', baseCurrency)} />
+              <DinicoFormButton kind="receipt" data={receiptFormData({ ...paymentVoucher.payment, invoice: paymentVoucher.payment.invoice || paymentVoucher.invoice } as PaymentReceived, paymentVoucher.invoice.customCustomerName || paymentVoucher.payment.customer?.name || paymentVoucher.invoice.customer?.name || '', baseCurrency, ((paymentVoucher.invoice as any).payments || []).map((row: PaymentReceived) => ({ ...row, invoiceId: paymentVoucher.invoice.id })))} />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" disabled={ticketBluetoothPrinting} className="gap-2 font-black">

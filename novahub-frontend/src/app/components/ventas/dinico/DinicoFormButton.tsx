@@ -39,7 +39,8 @@ function toConceptTemplate(typed: string, baseConcept: string) {
 /** Aplica la plantilla guardada al recibo: pone el número de factura de este recibo donde dice {factura}. */
 function applyConceptTemplate(template: string, baseConcept: string) {
   const list = invoiceList(baseConcept);
-  if (!template || !template.includes('{factura}') || !list) return baseConcept;
+  // Una plantilla con CANCELA, ABONA o ANTICIPA no puede reemplazar lo que de verdad hizo este recibo.
+  if (!template || !template.includes('{factura}') || !list || /CANCEL|ABON|ANTICIP/i.test(template)) return baseConcept;
   return template.split('{factura}').join(list);
 }
 
