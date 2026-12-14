@@ -10,6 +10,39 @@ const HIDDEN = new Set(['VOIDED', 'CANCELLED', 'DRAFT']);
 /** Banco o caja donde entró el dinero, según la cuenta del recibo («Banpro Cordobas» → «Banpro»). */
 export const paymentBank = (payment: any) => String(payment?.account?.name || '').replace(/\s+(c[oó]rdobas|d[oó]lares)\s*$/i, '').trim();
 
+/**
+ * Dice qué hizo cada recibo: CANCELA (deja la factura en cero), ABONA (queda saldo) o ANTICIPO.
+ * Si un mismo depósito se repartió en varias facturas, muestra también el total depositado.
+ */
+function markReceipts(moves: { number: string; detail: string; invoice?: string; settled?: number; credit: number; kind: number }[], invoices: any[], payments: any[]) {
+  const totals = new Map<string, number>(invoices.map((invoice) => [String(invoice.number || ''), Number(invoice.total || 0)]));
+  // Lo rebajado sin recibo (notas de crédito) se descuenta primero.
+  const left = new Map(totals);
+  for (const move of moves) if (move.detail === 'Nota de crédito o ajuste' && move.invoice) left.set(move.invoice, round((left.get(move.invoice) || 0) - (move.settled || 0)));
+  const deposits = new Map<string, { total: number; parts: number; currency: string }>();
+  const depositKey = (payment: any) => payment.reference ? `${day(payment.date)}|${payment.currency || 'NIO'}|${payment.reference}` : '';
+  const keyByReceipt = new Map<string, string>();
+  for (const payment of payments) {
+    const key = depositKey(payment);
+    if (!key || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0) continue;
+    const item = deposits.get(key) || { total: 0, parts: 0, currency: String(payment.currency || 'NIO') };
+    item.total = round(item.total + Number(payment.amount));
+    item.parts += 1;
+    deposits.set(key, item);
+    keyByReceipt.set(`RC ${String(payment.number || '').replace(/^0+/, '')}`, key);
+  }
+  for (const move of moves) {
+    if (move.detail.startsWith('Anticipo')) { move.detail = move.detail.replace(/^Anticipo/, 'ANTICIPO'); }
+    else if (move.invoice && move.detail.startsWith('Abono a')) {
+      const rest = round((left.get(move.invoice) || 0) - (move.settled || 0));
+      left.set(move.invoice, rest);
+      move.detail = move.detail.replace(/^Abono a/, rest <= 0.5 ? 'CANCELA' : 'ABONA');
+    }
+    const deposit = deposits.get(keyByReceipt.get(move.number) || '');
+    if (deposit && deposit.parts > 1) move.detail += ` · parte de un depósito de ${deposit.currency === 'USD' ? 'US$' : 'C$'} ${deposit.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+}
+
 export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGroup[] {
   const valid = invoices.filter((invoice) => !HIDDEN.has(String(invoice.status).toUpperCase()));
   const byId = new Map<string, any>(valid.map((invoice) => [invoice.id, invoice]));
@@ -72,6 +105,7 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
   }
 
   moves.sort((a, b) => a.date.localeCompare(b.date) || a.kind - b.kind || a.number.localeCompare(b.number, 'es', { numeric: true }));
+  markReceipts(moves, valid, payments);
   const groups = new Map<string, LedgerGroup>();
   for (const { currency, kind: _kind, ...move } of moves) {
     const group = groups.get(currency) || { currency, lines: [], charged: 0, credited: 0, balance: 0 };
