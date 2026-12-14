@@ -374,6 +374,15 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const typeInvoiceNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
   // Al crear una factura se sugiere el siguiente número de la serie configurada (editable por quien factura).
   // El número ya no se reserva al abrir la factura: se asigna al facturar o imprimir (ver handleSaveInvoice).
+  // El que le tocaría a esta factura, solo para mostrarlo: se asigna al guardar.
+  const [suggestedNumber, setSuggestedNumber] = useState('');
+  useEffect(() => {
+    if (!isCreating || !typeInvoiceNumber) return;
+    let alive = true;
+    setSuggestedNumber('');
+    void invoicesService.getNextNumber().then((next) => { if (alive && next) setSuggestedNumber(String(next).toUpperCase()); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [isCreating, typeInvoiceNumber]);
   const needsSuggestedNumber = false as boolean;
   useEffect(() => {
     if (!needsSuggestedNumber) return;
@@ -3162,8 +3171,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     <Input
                       value={localDoc?.number || ''}
                       onChange={(event) => setLocalDoc({ ...localDoc, number: event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '') })}
-                      onFocus={(event) => { if (!localDoc?.number) { setLocalDoc({ ...localDoc, number: 'FAC-' }); requestAnimationFrame(() => event.target.setSelectionRange(4, 4)); } }}
-                      placeholder="FAC-"
+                      placeholder={suggestedNumber ? `Automático: ${suggestedNumber}` : 'Automático'}
                       maxLength={30}
                       aria-label="Número de la factura impresa"
                       className="h-9 font-mono font-bold uppercase"
