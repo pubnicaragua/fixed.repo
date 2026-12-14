@@ -1328,7 +1328,7 @@ function EstimateInlineDetail({ estimate, onClose, formatAmount, tenantName, ten
             <h3 className="text-sm font-black uppercase tracking-tight">Detalle de cotización</h3>
             <Badge variant="outline" className={`border-none text-[9px] font-black ${getSalesStatusColor(estimate.status)}`}>{getTransactionStatus(estimate.status)}</Badge>
           </div>
-          <p className="mt-1 font-mono text-xs font-bold text-muted-foreground">{estimate.number}</p>
+          <p className="mt-1 font-mono text-xs font-bold text-muted-foreground">{estimate.number || `Sin número · ${estimate.id.slice(0, 8)}`}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <PdfDownloadButton onDownload={handleDownloadPdf} includePageSizes includeRoll size="sm" className="h-8 px-2 text-[10px]" />

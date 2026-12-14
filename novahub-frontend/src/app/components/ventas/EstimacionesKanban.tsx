@@ -401,7 +401,7 @@ function KanbanCard({ estimate, column, formatConvertedAmount, onViewDetail, onD
         <div className="flex items-center gap-1.5">
           <GripVertical className="size-3.5 text-muted-foreground/30 group-hover:text-muted-foreground/60 transition-colors" />
           <span className="text-[11px] font-black font-mono tracking-tight" style={{ color: 'var(--contrast-text)' }}>
-            {estimate.number}
+            {estimate.number || `Sin número · ${estimate.id.slice(0, 8)}`}
           </span>
         </div>
         {canEdit && (

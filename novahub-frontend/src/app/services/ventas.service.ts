@@ -334,6 +334,7 @@ export const estimatesService = {
   getById: (id: string, signal?: AbortSignal) => api.get<Estimate>(`/sales/estimates/${id}`, signal ? { signal } : undefined),
   create: (data: Partial<Estimate>, idempotencyKey?: string) => api.idempotentPost<Estimate>('/sales/estimates', data, idempotencyKey),
   update: (id: string, data: Partial<Estimate>) => api.patch<Estimate>(`/sales/estimates/${id}`, data),
+  issue: (id: string) => api.post<Estimate>(`/sales/estimates/${id}/issue`, {}),
   cancel: (id: string, reason: string) => api.idempotentPatch<Estimate>(`/sales/estimates/${id}/cancel`, { reason }),
   delete: (id: string) => api.delete<void>(`/sales/estimates/${id}`),
   convertToOrder: (id: string, data?: { sellerEmployeeId?: string | null }) => api.post<SalesOrder>(`/sales/estimates/${id}/convert-to-order`, data || {}),
@@ -360,7 +361,22 @@ export const salesOrdersService = {
 };
 
 // ---- Invoices ----
+export interface SalesNumberingSettings {
+  invoiceOnPayment: boolean;
+  quoteOnIssue: boolean;
+  orderOnApproval: boolean;
+}
+
 export const invoicesService = {
+  getNumberingSettings: () => api.get<SalesNumberingSettings>('/sales/numbering-settings'),
+  saveNumberingSettings: (data: Partial<SalesNumberingSettings>) => api.put<SalesNumberingSettings>('/sales/numbering-settings', data),
+  getNumberPolicies: () => api.get<Array<{ seriesKey: string; allowReuse: boolean; reason: string | null; reviewedById: string | null; reviewedAt: string | null }>>('/sales/document-number-policy'),
+  saveNumberPolicy: (data: { seriesKey: string; allowReuse: boolean; reason?: string }) => api.put('/sales/document-number-policy', data),
+  getNumberSeries: () => api.get<Array<{ seriesKey: string; seriesType: string; prefix: string; _max: { value: number | null }; _count: { _all: number } }>>('/sales/document-number-series'),
+  getNumberEvents: (params: { seriesKey: string; number?: string; before?: number }) => api.get<{ items: Array<{ eventOrder: number; number: string; eventType: string; documentType: string; documentId: string; actorId: string | null; reason: string | null; createdAt: string }>; nextCursor: number | null }>('/sales/document-number-events', { params }),
+  searchCorrectionInvoices: (q: string) => api.get<Array<{ id: string; number: string | null; status: string; date: string; seriesPrefix: string | null }>>('/sales/document-number-invoice-search', { params: { q } }),
+  getCorrectionTargets: (id: string) => api.get<{ invoice: { id: string; number: string; status: string }; seriesKey: string; reuseAllowed: boolean; targets: Array<{ number: string; value: number }> }>(`/sales/invoices/${id}/correction-targets`),
+  correctNumber: (id: string, data: { expectedNumber: string; number: string; reason: string }, key: string) => api.idempotentPost<{ id: string; number: string; operationId: string }>(`/sales/invoices/${id}/correct-number`, data, key),
   getAll: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<Invoice>>('/sales/invoices', { params: filters as any, signal }),
   getSummary: (filters?: ApiFilters, signal?: AbortSignal) => api.get<InvoiceKpiSummary>('/sales/invoices/summary', { params: filters as any, signal }),
   getLookup: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<any>>('/sales/invoices/lookup', { params: filters as any, signal }),

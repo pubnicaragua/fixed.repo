@@ -8,6 +8,8 @@ import { Input } from '../../ui/input';
 import { Switch } from '../../ui/switch';
 import { getApiErrorMessage } from '../../../services/api';
 import { invoicesService, type InvoiceSeriesConfiguration } from '../../../services/ventas.service';
+import { useAuth } from '../../../contexts/AuthContext';
+import { SalesNumberHistory } from './SalesNumberHistory';
 
 const typeLabel: Record<string, string> = {
   SALES_INVOICE: 'Facturación normal',
@@ -15,6 +17,7 @@ const typeLabel: Record<string, string> = {
 };
 
 export function InvoiceSeriesSettings() {
+  const { user } = useAuth();
   const [configuration, setConfiguration] = useState<InvoiceSeriesConfiguration | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sharePrefix, setSharePrefix] = useState(true);
@@ -143,6 +146,7 @@ export function InvoiceSeriesSettings() {
           )}
         </CardContent>
       </Card>
+      {user?.isTenantAdmin && <SalesNumberHistory />}
     </div>
   );
 }

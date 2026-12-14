@@ -193,6 +193,7 @@ const menuItems: MenuItem[] = [
       { id: 'facturacion-caja', label: 'Facturación por caja', icon: <Calculator className="size-4" /> },
       { id: 'control-caja', label: 'Control de Caja', icon: <Coins className="size-4" /> },
       { id: 'vendedores', label: 'Vendedores', icon: <Users className="size-4" /> },
+      { id: 'ventas-configuracion', label: 'Configuración', icon: <Settings2 className="size-4" /> },
     ]
   },
   {
@@ -923,7 +924,7 @@ export function Sidebar({ activeModule, activeSubModule, onModuleChange, isOpen,
 
   const canShowSubmenuItem = (parentId: Module | 'overview', subItem: SubMenuItem) => {
     const tenantFeatureEnabled = parentId !== 'ventas' || (
-      subItem.id === 'series-facturacion' ? Boolean(user?.isTenantAdmin || user?.isPlatformAdmin)
+      subItem.id === 'series-facturacion' || subItem.id === 'ventas-configuracion' ? Boolean(user?.isTenantAdmin || user?.isPlatformAdmin)
         : subItem.id === 'leads' ? leadsEnabled
         : subItem.id === 'prestamos' ? customerLoansEnabled
           : true

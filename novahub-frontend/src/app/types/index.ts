@@ -386,7 +386,7 @@ export function normalizeEstimateImages(rawImages: unknown): {
 export interface Estimate {
   id: string;
   tenantId: string;
-  number: string;
+  number: string | null;
   customerId?: string;
   customer?: Customer;
   priceListId?: string;
@@ -447,7 +447,7 @@ export interface EstimateItem {
 export interface SalesOrder {
   id: string;
   tenantId: string;
-  number: string;
+  number: string | null;
   customerId: string;
   customer?: Customer;
   priceListId?: string;
@@ -532,7 +532,7 @@ export interface Invoice {
   } | null;
   id: string;
   tenantId: string;
-  number: string;
+  number: string | null;
   customerId: string;
   customer?: Customer;
   priceListId?: string;

@@ -1854,7 +1854,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         tenantLogo: themeConfig?.logo || user?.sessionBranding?.logo,
         title: `Plan de abonos · Factura ${creditInvoice.number}`,
         customerName: creditInvoice.customer?.name || 'Cliente',
-        contractNumber: creditInvoice.number,
+        contractNumber: creditInvoice.number || 'Sin número',
         currency: creditInvoice.currency,
         frequencyLabel: creditPlanCalculationMode === 'MANUAL' ? undefined : ({ DAILY: 'Diaria', WEEKLY: 'Semanal', BIWEEKLY: 'Cada 15 días', MONTHLY: 'Mensual' } as const)[creditFrequency],
         principalAmount: creditPlanEstimate.principalAmount,
@@ -2341,9 +2341,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         const source = getSalesInvoiceOriginBadge(row);
         return (
           <div className="flex min-w-0 flex-col items-start gap-1">
-            <EditableDocumentNumber kind="invoices" id={row.id} number={String(val || '')} onSaved={() => onRefresh()}>
+            {val ? <EditableDocumentNumber kind="invoices" id={row.id} number={String(val)} onSaved={() => onRefresh()}>
               <span className="text-xs font-black font-mono text-primary cursor-pointer hover:underline" onClick={(event) => { event.stopPropagation(); void openInvoiceDetail(row); }}>{val}</span>
-            </EditableDocumentNumber>
+            </EditableDocumentNumber> : <button type="button" className="text-xs font-black font-mono text-primary hover:underline" onClick={(event) => { event.stopPropagation(); void openInvoiceDetail(row); }}>Sin número · {row.id.slice(0, 8)}</button>}
             {purchaseLinkDetails(row).map((detail) => (
               <span key={detail.label} className="max-w-full break-words text-[10px] leading-tight text-muted-foreground">{detail.label}: {detail.value}</span>
             ))}
@@ -2982,7 +2982,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             </Button>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="nh-module-title">{isCreating ? 'Nueva Factura' : `Factura ${localDoc?.number}`}</h2>
+                <h2 className="nh-module-title">{isCreating ? 'Nueva Factura' : `Factura ${localDoc?.number || `sin número · ${localDoc?.id.slice(0, 8)}`}`}</h2>
                 {!isCreating && (() => {
                   const source = getSalesInvoiceOriginBadge(localDoc);
                   return source ? <Badge className={cn('border-none px-2 py-0.5 text-[8px] font-black', source.className)}>{source.label}</Badge> : null;
@@ -3896,7 +3896,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 }
               }}>Pasar a pendiente de cobro</Button>}
               <EditInvoiceDatesButton invoice={detailInvoice} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
-              <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
+              {detailInvoice.number && <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />}
               {canPerform('SALES_INVOICES', 'cancel') && isInvoiceCancellableFromList(detailInvoice) && <SalesActionTooltip label="Solicitar anulación a Contabilidad"><Button type="button" variant="outline" aria-label="Solicitar anulación" className="rounded-xl border-rose-500/30 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" onClick={() => { setDetailInvoice(null); setPendingCancelIds([detailInvoice.id]); setCancelReason(''); setCancelReasonAttempted(false); }}><Ban className="mr-2 size-4" />Anular</Button></SalesActionTooltip>}
           {canPerform('SALES_INVOICES', 'cancel') && String(detailInvoice.status).toUpperCase() === 'DRAFT' && <Button type="button" variant="outline" aria-label="Cancelar factura en borrador" className="rounded-xl border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => { setDetailInvoice(null); setPendingDraftCancelInvoiceId(detailInvoice.id); setDraftCancelReason(''); setDraftCancelReasonAttempted(false); }}><Ban className="mr-2 size-4" />Cancelar</Button>}
         </> : undefined}

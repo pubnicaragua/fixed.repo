@@ -11,7 +11,7 @@ import { Input } from '../ui/input';
 const day = (value?: string | null) => String(value || '').slice(0, 10);
 
 /** Emisión y fecha de pago editables, aunque queden atrasadas: el administrador o quien tenga el permiso. */
-export function EditInvoiceDatesButton({ invoice, onSaved }: { invoice: { id: string; number: string; status?: string; date?: string; dueDate?: string; creditTermDeadline?: string | null }; onSaved: () => unknown }) {
+export function EditInvoiceDatesButton({ invoice, onSaved }: { invoice: { id: string; number: string | null; status?: string; date?: string; dueDate?: string; creditTermDeadline?: string | null }; onSaved: () => unknown }) {
   const { user, canPerform } = useAuth();
   const enabled = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
   const [open, setOpen] = useState(false);

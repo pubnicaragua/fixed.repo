@@ -134,6 +134,21 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
   const [salesProductPickerItemId, setSalesProductPickerItemId] = useState<string | null>(null);
   const [detailEstimate, setDetailEstimate] = useState<Estimate | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
+  const [issuingId, setIssuingId] = useState<string | null>(null);
+  const issueEstimate = async (estimate: Estimate) => {
+    if (issuingId) return;
+    setIssuingId(estimate.id);
+    try {
+      const issued = await estimatesService.issue(estimate.id);
+      setDetailEstimate(issued);
+      toast.success(`Cotización ${issued.number || ''} emitida`);
+      await onRefresh();
+    } catch (error) {
+      toast.apiFailure(error, 'No se pudo emitir la cotización.');
+    } finally {
+      setIssuingId(null);
+    }
+  };
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const customerDetailsCacheRef = useRef(new Map<string, Customer>());
   const [localRates, setLocalRates] = useState({ dRate: 0, tRate: 0, irRate: 0, irTaxId: '' });
@@ -439,7 +454,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
   const filtered = data.filter(e => {
     const matchesStatus = statusFilter === 'ALL' || normalizeEstimateStatus(e.status) === statusFilter;
     const search = searchTerm.toLowerCase();
-    return matchesStatus && (e.number.toLowerCase().includes(search) || (e.customer?.name || '').toLowerCase().includes(search));
+    return matchesStatus && ((e.number || '').toLowerCase().includes(search) || (e.customer?.name || '').toLowerCase().includes(search));
   });
 
   const colFilters = useColumnFilters();
@@ -464,7 +479,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
   const fallbackSummaryRows = hasColumnValueFilters ? columnFilterSummaryQuery.data : undefined;
   const summarySearchRows = (fallbackSummaryRows || []).filter((estimate) => {
     const search = searchTerm.toLowerCase();
-    return estimate.number.toLowerCase().includes(search) || (estimate.customer?.name || '').toLowerCase().includes(search);
+    return (estimate.number || '').toLowerCase().includes(search) || (estimate.customer?.name || '').toLowerCase().includes(search);
   });
   const summaryRowsWithoutStatusFilter = colFilters.applyTo(summarySearchRows, filterGetters);
   const summaryFilteredData = colFilters.applyTo(summarySearchRows.filter((estimate) => statusFilter === 'ALL' || normalizeEstimateStatus(estimate.status) === statusFilter), filterGetters);
@@ -691,7 +706,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
 
   const buildEstimatePanel = (estimate: Estimate): SalesDocumentPanelData => ({
     id: estimate.id,
-    number: estimate.number,
+    number: estimate.number || `Sin número · ${estimate.id.slice(0, 8)}`,
     title: 'Cotización',
     customerName: estimate.customer?.name || customers.find((customer) => customer.id === estimate.customerId)?.name || 'Varios',
     status: normalizeEstimateStatus(estimate.status),
@@ -882,7 +897,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
           )}
           onClick={() => setDetailEstimate(row)}
         >
-          {val}
+          {val || `Sin número · ${row.id.slice(0, 8)}`}
         </span>
       )
     },
@@ -971,7 +986,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
               <ChevronLeft className="size-5" />
             </Button>
             <div className="min-w-0">
-              <h2 className="nh-module-title">{isLocalEstimate(localDoc?.id) ? 'Nueva Cotización' : `Cotización ${localDoc?.number}`}</h2>
+              <h2 className="nh-module-title">{isLocalEstimate(localDoc?.id) ? 'Nueva Cotización' : `Cotización ${localDoc?.number || `sin número · ${localDoc?.id.slice(0, 8)}`}`}</h2>
               <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">Detalle de la cotización comercial</p>
             </div>
           </div>
@@ -1715,6 +1730,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
             onSend={() => handleWhatsApp(detailEstimate)}
             showLabel
           />
+          {canPerform('SALES_QUOTES', 'edit') && !detailEstimate.number && normalizeEstimateStatus(detailEstimate.status) === 'DRAFT' && <Button type="button" variant="outline" disabled={issuingId === detailEstimate.id} onClick={() => void issueEstimate(detailEstimate)}>Emitir cotización</Button>}
           {canPerform('SALES_QUOTES', 'convert') && normalizeEstimateStatus(detailEstimate.status) === 'DRAFT' && <SalesActionTooltip label="Enviar cotización a orden de venta"><Button type="button" className="rounded-xl bg-primary text-primary-foreground" aria-label="Enviar cotización a orden de venta" disabled={convertingId === detailEstimate.id} onClick={() => { const estimate = detailEstimate; setDetailEstimate(null); void handleConvertToOrder(estimate); }}><ArrowRightCircle className="mr-2 size-4" />Crear orden</Button></SalesActionTooltip>}
           {canPerform('SALES_QUOTES', 'convert') && ['DRAFT', 'APPROVED'].includes(normalizeEstimateStatus(detailEstimate.status)) && <>
             <Button type="button" variant="outline" className="rounded-xl" disabled={convertingId === detailEstimate.id} onClick={() => { const estimate = detailEstimate; setDetailEstimate(null); void handleConvertEstimateDirect(estimate, false); }}><FileText className="mr-2 size-4" />Facturar</Button>

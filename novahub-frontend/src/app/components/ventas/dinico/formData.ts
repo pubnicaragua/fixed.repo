@@ -24,7 +24,7 @@ export function invoiceFormData(invoice: Invoice, customerName: string): Invoice
     ...(Number(invoice.deliveryAmount) ? [{ description: invoice.deliveryDescription || 'Entrega', amount: invoice.deliveryAmount }] : []),
   ].map((extra) => ({ quantity: 1, unit: '', description: extra.description || 'Cargo adicional', unitPrice: Number(extra.amount) || 0, subtotal: Number(extra.amount) || 0 }));
   return {
-    number: invoice.number,
+    number: invoice.number || 'Sin número',
     customer: customerName,
     issueDate: dateOnly(invoice.date),
     // Manda la fecha pactada; el límite de plazo del cliente solo si la factura no tiene fecha.

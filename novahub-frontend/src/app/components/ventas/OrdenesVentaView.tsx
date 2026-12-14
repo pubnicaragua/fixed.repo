@@ -277,8 +277,8 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
     if (!canPerform('SALES_ORDERS', 'approve') || approvingOrderId) return;
     setApprovingOrderId(order.id);
     try {
-      await salesOrdersService.update(order.id, { status: 'APPROVED' } as Partial<SalesOrder>);
-      toast.success(`Orden ${order.number} aprobada`);
+      const approved = await salesOrdersService.update(order.id, { status: 'APPROVED' } as Partial<SalesOrder>);
+      toast.success(`Orden ${approved.number || order.id.slice(0, 8)} aprobada`);
       setDetailOrder(null);
       await onRefresh();
     } catch (error) {
@@ -449,7 +449,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
 
   const buildOrderPanel = (order: SalesOrder): SalesDocumentPanelData => ({
     id: order.id,
-    number: order.number,
+    number: order.number || `Sin número · ${order.id.slice(0, 8)}`,
     title: 'Orden de venta',
     customerName: order.customer?.name || customers.find((customer) => customer.id === order.customerId)?.name || 'Varios',
     status: String(order.status || ''),
@@ -870,7 +870,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
             )} 
             onClick={() => setDetailOrder(row)}
           >
-            {val}
+            {val || `Sin número · ${row.id.slice(0, 8)}`}
           </span>
           {purchaseLinkDetails(row).map((detail) => (
             <span key={detail.label} className="max-w-full break-words text-[10px] leading-tight text-muted-foreground">{detail.label}: {detail.value}</span>
@@ -998,7 +998,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
               <ChevronLeft className="size-5" />
             </Button>
             <div className="min-w-0">
-              <h2 className="nh-module-title">{String(localDoc?.id).startsWith('local-') ? 'Nueva Orden' : `Orden ${localDoc?.number}`}</h2>
+              <h2 className="nh-module-title">{String(localDoc?.id).startsWith('local-') ? 'Nueva Orden' : `Orden ${localDoc?.number || `sin número · ${localDoc?.id.slice(0, 8)}`}`}</h2>
               <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">Detalle de la orden de venta</p>
             </div>
           </div>
@@ -1676,14 +1676,14 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                   documentLabel="orden de venta"
                   onSend={() => handleWhatsApp(row)}
                 />
-                {canPerform('SALES_ORDERS', 'approve') && normalizeOrderStatus(row.status) === 'DRAFT' && <SalesActionTooltip label="Aprobar orden de venta"><Button type="button" aria-label={`Aprobar orden ${row.number}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-emerald-600 hover:bg-emerald-500/10" disabled={approvingOrderId === row.id} onClick={(event) => { event.stopPropagation(); void handleApproveOrder(row); }}><Check className="size-4" /></Button></SalesActionTooltip>}
-                <SalesActionTooltip label="Abrir orden de venta"><Button type="button" aria-label={`Ver orden ${row.number}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-muted/40 hover:text-muted-foreground transition-colors" onClick={() => setDetailOrder(row)}><Eye className="size-4 text-muted-foreground" /></Button></SalesActionTooltip>
+                {canPerform('SALES_ORDERS', 'approve') && normalizeOrderStatus(row.status) === 'DRAFT' && <SalesActionTooltip label="Aprobar orden de venta"><Button type="button" aria-label={`Aprobar orden ${row.number || row.id.slice(0, 8)}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-emerald-600 hover:bg-emerald-500/10" disabled={approvingOrderId === row.id} onClick={(event) => { event.stopPropagation(); void handleApproveOrder(row); }}><Check className="size-4" /></Button></SalesActionTooltip>}
+                <SalesActionTooltip label="Abrir orden de venta"><Button type="button" aria-label={`Ver orden ${row.number || row.id.slice(0, 8)}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-muted/40 hover:text-muted-foreground transition-colors" onClick={() => setDetailOrder(row)}><Eye className="size-4 text-muted-foreground" /></Button></SalesActionTooltip>
                 {canPerform('SALES_ORDERS', 'cancel') &&
                   normalizeOrderStatus(row.status) === 'DRAFT' &&
                   !row.invoiceId && !row.invoiceNumber && (
                   <SalesActionTooltip label="Anular orden de venta"><Button
                     type="button"
-                    aria-label={`Anular orden ${row.number}`}
+                    aria-label={`Anular orden ${row.number || row.id.slice(0, 8)}`}
                     variant="ghost"
                     size="icon"
                     className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-muted/40 hover:text-muted-foreground transition-colors"
@@ -1725,7 +1725,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
           {canPerform('SALES_ORDERS', 'convert') && (canPerform('SALES_ORDERS', 'approve') ? ['DRAFT', 'APPROVED'] : ['APPROVED']).includes(normalizeOrderStatus(detailOrder.status)) && !detailOrder.invoiceId && !detailOrder.invoiceNumber && <Button type="button" className="rounded-xl bg-primary text-primary-foreground" disabled={invoicingOrderId === detailOrder.id} onClick={() => { const order = detailOrder; setDetailOrder(null); void handleInvoiceOrder(order); }}><ArrowRightCircle className="mr-2 size-4" />Facturar</Button>}
           {canPerform('SALES_ORDERS', 'convert') && (canPerform('SALES_ORDERS', 'approve') ? ['DRAFT', 'APPROVED'] : ['APPROVED']).includes(normalizeOrderStatus(detailOrder.status)) && !detailOrder.invoiceId && !detailOrder.invoiceNumber && <SalesActionTooltip label={hasOpenCash ? 'Enviar orden de venta a Caja' : 'No hay una caja abierta en esta sucursal'}><Button type="button" variant="outline" aria-label="Enviar orden de venta a Caja" className={cn('rounded-xl', !hasOpenCash && 'cursor-not-allowed opacity-50')} disabled={invoicingOrderId === detailOrder.id || !hasOpenCash} onClick={() => { const order = detailOrder; setDetailOrder(null); void handleInvoiceOrder(order, true); }}><Inbox className="mr-2 size-4" />Caja</Button></SalesActionTooltip>}
           {canPerform('SALES_ORDERS', 'cancel') && normalizeOrderStatus(detailOrder.status) === 'DRAFT' && !detailOrder.invoiceId && !detailOrder.invoiceNumber && <Button type="button" variant="outline" className="rounded-xl border-rose-500/30 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" onClick={() => { setDetailOrder(null); setPendingCancelId(detailOrder.id); }}><Ban className="mr-2 size-4" />Anular</Button>}
-          {normalizeOrderStatus(detailOrder.status) === 'APPROVED' && <RequestOrderCancellationButton documentType="SALES_ORDER" documentId={detailOrder.id} documentNumber={detailOrder.number} />}
+          {normalizeOrderStatus(detailOrder.status) === 'APPROVED' && <RequestOrderCancellationButton documentType="SALES_ORDER" documentId={detailOrder.id} documentNumber={detailOrder.number || detailOrder.id.slice(0, 8)} />}
         </> : undefined}
         onDownloadPdf={canPerform('SALES_ORDERS', 'export') ? (format) => { if (detailOrder) void handleExportPDF(detailOrder, format); } : undefined}
       />

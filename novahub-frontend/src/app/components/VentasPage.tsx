@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import {
   Users, FileSpreadsheet, ClipboardList, FileText,
   RotateCcw, CreditCard, FileOutput, FileMinus, Banknote,
-  Calculator, Coins, Tags, Target, FileCog,
+  Calculator, Coins, Tags, Target, FileCog, Settings2
 } from 'lucide-react';
 import { useEnabledTenantFeatures } from '../hooks/useEnabledTenantFeatures';
 import { InvoiceNumberDialog } from './ventas/InvoiceNumberDialog';
@@ -59,6 +59,7 @@ import { FacturacionCajaView } from './ventas/FacturacionCajaView';
 import { ControlDashboardCajaView } from './ventas/ControlDashboardCajaView';
 import { PriceListsView } from './ventas/PriceListsView';
 import { InvoiceSeriesSettings } from './ventas/caja/InvoiceSeriesSettings';
+import { ConfiguracionVentasView } from './ventas/ConfiguracionVentasView';
 import { VendedoresView } from './ventas/VendedoresView';
 
 const SALES_SECTIONS = [
@@ -77,6 +78,7 @@ const SALES_SECTIONS = [
   { id: 'facturacion-caja', label: 'Facturación por Caja', icon: Calculator, description: 'POS y facturación directa', requiredModules: ['SALES'] },
   { id: 'control-caja', label: 'Control de Caja', icon: Coins, description: 'Apertura, arqueo y dashboard', requiredModules: ['SALES'] },
   { id: 'vendedores', label: 'Vendedores', icon: Users, description: 'Comisiones, metas y liquidaciones', requiredModules: ['SALES_COMMISSIONS'] },
+  { id: 'ventas-configuracion', label: 'Configuración', icon: Settings2, description: 'Numeración de documentos', requiredModules: ['SALES_INVOICES'] },
 ];
 const VISIBLE_SALES_SECTIONS = SALES_SECTIONS.filter((section: any) => !section.hidden && !HIDDEN_DEFERRED_SALES_VIEW_IDS.has(section.id));
 
@@ -103,7 +105,7 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
     if (sectionId === 'vendedores' && hrSellerDirectoryEnabled) return false;
     if (sectionId === 'leads' && !leadsEnabled) return false;
     if (sectionId === 'prestamos' && !customerLoansEnabled) return false;
-    if (sectionId === 'series-facturacion' && !(user?.isTenantAdmin || user?.isPlatformAdmin)) return false;
+    if ((sectionId === 'series-facturacion' || sectionId === 'ventas-configuracion') && !(user?.isTenantAdmin || user?.isPlatformAdmin)) return false;
     return Boolean(section?.requiredModules.some((module) => canPerform(module, 'view')));
   }, [canPerform, customerLoansEnabled, hrSellerDirectoryEnabled, leadsEnabled]);
   const queryClient = useQueryClient();
@@ -507,21 +509,21 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
       .filter((estimate) => ['DRAFT', 'SENT'].includes(String(estimate.status || '').toUpperCase()))
       .map((estimate) => ({
         id: String(estimate.id),
-        label: estimate.number,
+        label: estimate.number || `Sin número · ${estimate.id.slice(0, 8)}`,
         detail: estimate.customer?.name || 'Sin cliente asignado',
       }));
     const orderItems: PurchaseAlertItem[] = filteredData.ordenes
       .filter((order) => ['DRAFT', 'PENDING_REVIEW'].includes(String(order.status || '').toUpperCase()))
       .map((order) => ({
         id: String(order.id),
-        label: order.number,
+        label: order.number || `Sin número · ${order.id.slice(0, 8)}`,
         detail: order.customer?.name || 'Sin cliente asignado',
       }));
     const invoiceItems: PurchaseAlertItem[] = filteredData.facturas
       .filter((invoice) => ['DRAFT', 'PENDING', 'PARTIAL'].includes(String(invoice.status || '').toUpperCase()))
       .map((invoice) => ({
         id: String(invoice.id),
-        label: invoice.number,
+        label: invoice.number || `Sin número · ${invoice.id.slice(0, 8)}`,
         detail: invoice.customer?.name || 'Sin cliente asignado',
       }));
     const recurringItems: PurchaseAlertItem[] = filteredData.recurrentes
@@ -772,6 +774,7 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
               {activeSection === 'prestamos' && customerLoansEnabled && <CustomerLoansView enabled={customerLoansEnabled} selectedBranchId={selectedBranchId || undefined} />}
               {activeSection === 'leads' && <LeadsPanel />}
               {activeSection === 'series-facturacion' && <InvoiceSeriesSettings />}
+              {activeSection === 'ventas-configuracion' && <ConfiguracionVentasView />}
               {activeSection === 'listas-precios' && (
                 <PriceListsView products={data.productos} onRefresh={fetchData} isSidebarCollapsed={isSidebarCollapsed} />
               )}
