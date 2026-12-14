@@ -1,3 +1,4 @@
+import { receiptNumberLabel } from '../../../utils/receiptNumber';
 import type { Invoice, PaymentReceived } from '../../../types';
 import { methodGroup, type InvoiceFormData, type NoteFormData, type ReceiptFormData } from './officialForms';
 import { formatCurrencyAmount } from '../../../utils/currency';
@@ -93,7 +94,7 @@ export function receiptFormData(payment: PaymentReceived, customerName: string, 
   // En efectivo no se imprime banco ni número; el número del cheque va en su propia casilla.
   const banked = rows.filter((row) => methodGroup(String(row.method)) !== 'CASH');
   return {
-    number: payment.number,
+    number: receiptNumberLabel(payment.number),
     customer: customerName,
     date: dateOnly(payment.date),
     amount: Number(payment.amount) || 0,
@@ -138,5 +139,5 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
     advanceTotal > 0 ? `ANTICIPA ${formatCurrencyAmount(advanceTotal, single.currency || 'NIO')} A FAVOR DEL CLIENTE` : '',
   ].filter(Boolean);
   const concept = parts.join(' · ') || single.concept;
-  return { ...single, number: rows.map((row) => row.number).sort()[0] || single.number, amount: Math.round(rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100, concept };
+  return { ...single, number: receiptNumberLabel(rows.map((row) => row.number).sort()[0]) || single.number, amount: Math.round(rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100, concept };
 }

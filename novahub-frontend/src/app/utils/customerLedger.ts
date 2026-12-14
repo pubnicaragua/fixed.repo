@@ -1,3 +1,4 @@
+import { ledgerReceiptLabel } from './receiptNumber';
 /** Historial completo de un cliente: cada factura (cargo) y cada recibo (abono), con saldo corrido por moneda. */
 export type LedgerLine = { date: string; number: string; detail: string; charge: number; credit: number; balance: number; invoice?: string; settled?: number };
 export type ClosingDetail = { pending: { date: string; number: string; total: number; paid: number; open: number }[]; invoices: number; advances: number; balance: number };
@@ -112,7 +113,7 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
     group.charged = round(group.charged + move.charge);
     group.credited = round(group.credited + move.credit);
     group.balance = round(group.balance + move.charge - move.credit);
-    group.lines.push({ ...move, balance: group.balance });
+    group.lines.push({ ...move, number: ledgerReceiptLabel(move.number), balance: group.balance });
     groups.set(currency, group);
   }
   return [...groups.values()];

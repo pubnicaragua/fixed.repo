@@ -40,7 +40,7 @@ export function EditableDocumentNumber({ kind, id, number, onSaved, children }: 
   if (!editing) {
     return (
       <button type="button" className="rounded text-left font-mono text-xs font-black text-primary underline decoration-dashed underline-offset-4" title="Clic para cambiar el número" onClick={(event) => { event.stopPropagation(); cancelled.current = false; setValue(number); setEditing(true); }}>
-        {number}
+        {number || '—'}
       </button>
     );
   }

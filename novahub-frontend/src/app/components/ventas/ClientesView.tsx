@@ -1153,8 +1153,9 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       const run = format === 'pdf' ? tools.downloadAllStatementsPdf : tools.downloadAllStatementsExcel;
       const done = await run({ tenantName: user?.tenantName || 'Mi Empresa', onProgress: (message) => toast.loading(message, { id: toastId }) });
       if (!done) toast.info('No hay facturas con saldo pendiente.');
-    } catch {
-      toast.error('No se pudieron generar los estados de cuenta.');
+    } catch (error: any) {
+      console.error('Estados de cuenta de todos', error);
+      toast.error(`No se pudieron generar los estados de cuenta. ${error?.response?.data?.message || error?.message || ''}`.trim());
     } finally {
       toast.dismiss(toastId);
       setAllStatementsBusy(false);

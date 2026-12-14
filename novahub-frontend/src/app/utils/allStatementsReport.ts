@@ -1,3 +1,4 @@
+import { ledgerReceiptLabel } from './receiptNumber';
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import { currencyName, shortDate, statementMoney } from './customerStatementReport';
 import { paymentBank } from './customerLedger';
@@ -15,7 +16,8 @@ type Group = { name: string; doc: string; lines: Line[]; advance: number };
 async function fetchAll(loader: (page: number) => Promise<any>) {
   const all: any[] = [];
   for (let page = 1; page <= 100; page += 1) {
-    const res: any = await loader(page);
+    // Un corte momentáneo del servidor no debe tumbar todo el reporte: se reintenta la página una vez.
+    const res: any = await loader(page).catch(async () => { await new Promise((resolve) => setTimeout(resolve, 2500)); return loader(page); });
     const batch: any[] = res?.data || [];
     all.push(...batch);
     if (batch.length < 200) break;
@@ -39,7 +41,7 @@ async function loadGroups(onProgress?: (message: string) => void): Promise<Group
     }
     const invoiceId = payment.invoiceId || payment.invoice?.id;
     if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
-    const text = `RC ${String(payment.number || '').replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
+    const text = `RC ${ledgerReceiptLabel(payment.number).replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
     receipts.set(invoiceId, [...(receipts.get(invoiceId) || []), text]);
   }
   const today = Date.now();

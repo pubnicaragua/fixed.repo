@@ -1,3 +1,4 @@
+import { ledgerReceiptLabel } from './receiptNumber';
 import ExcelJS from 'exceljs';
 import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../services/ventas.service';
@@ -33,7 +34,7 @@ export async function loadCustomerStatementRows(customerId: string): Promise<Sta
       for (const payment of batch) {
         const invoiceId = payment.invoiceId || payment.invoice?.id;
         if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
-        const text = `RC ${String(payment.number || '').replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
+        const text = `RC ${ledgerReceiptLabel(payment.number).replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
         receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
       }
       if (batch.length < 200) break;
