@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Download, Loader2, Printer } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
-import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row } from '../../utils/customerStatementReport';
+import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row, loadCustomerLedger, downloadLedgerExcel, printLedgerPdf, ledgerPeriod } from '../../utils/customerStatementReport';
+import { filterLedger, type LedgerGroup } from '../../utils/customerLedger';
 
 /** Hasta esta fecha el saldo viene de la carga de saldos del sistema anterior; después, de facturas registradas en el ERP. */
 const BALANCE_LOAD_CUTOFF = '2026-11-30';
@@ -23,29 +24,89 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc }: 
     return () => { live = false; };
   }, [customerId]);
 
+  const [full, setFull] = useState(true);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [ledger, setLedger] = useState<LedgerGroup[] | null>(null);
+  const [ledgerFailed, setLedgerFailed] = useState(false);
+
+  useEffect(() => { setLedger(null); setLedgerFailed(false); }, [customerId]);
+  useEffect(() => {
+    if (!full || ledger) return;
+    let live = true;
+    setLedgerFailed(false);
+    loadCustomerLedger(customerId).then((next) => { if (live) setLedger(next); }).catch(() => { if (live) setLedgerFailed(true); });
+    return () => { live = false; };
+  }, [customerId, full, ledger]);
+
   const groups = useMemo(() => groupStatementByCurrency(rows || []), [rows]);
 
+  const shown = useMemo(() => filterLedger(ledger || [], from, to), [ledger, from, to]);
   const sum = (list: Row[], key: 'total' | 'paid' | 'balance') => list.reduce((acc, row) => acc + row[key], 0);
 
-  const downloadExcel = () => downloadStatementExcel(customerName, customerDoc, rows || []);
-  const printPdf = () => printStatementPdf(customerName, customerDoc, rows || []);
+  const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, ledgerPeriod(from, to)) : downloadStatementExcel(customerName, customerDoc, rows || []);
+  const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, ledgerPeriod(from, to)) : printStatementPdf(customerName, customerDoc, rows || []);
+  const canExport = full ? !!shown.length : !!rows?.length;
 
   return (
     <Card className="rounded-2xl border-border/60 bg-card p-5 shadow-sm">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-black uppercase tracking-widest">Estado de cuenta</h3>
-          <p className="text-xs text-muted-foreground">Facturas con saldo pendiente. Plazo y atraso se cuentan en días.</p>
+          <p className="text-xs text-muted-foreground">{full ? 'Todas las facturas y recibos, pagados incluidos, con saldo corrido.' : 'Facturas con saldo pendiente. Plazo y atraso se cuentan en días.'}</p>
         </div>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs font-bold" disabled={!rows?.length} onClick={() => void downloadExcel()}><Download className="size-3.5" /> Excel</Button>
-          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs font-bold" disabled={!rows?.length} onClick={printPdf}><Printer className="size-3.5" /> Imprimir / PDF</Button>
+        <div className="flex flex-wrap gap-2">
+          <div role="group" aria-label="Qué mostrar" className="flex gap-1">
+            <Button type="button" variant={full ? 'default' : 'outline'} size="sm" className="rounded-xl text-xs font-bold" aria-pressed={full} onClick={() => setFull(true)}>Todo</Button>
+            <Button type="button" variant={full ? 'outline' : 'default'} size="sm" className="rounded-xl text-xs font-bold" aria-pressed={!full} onClick={() => setFull(false)}>Solo pendientes</Button>
+          </div>
+          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs font-bold" disabled={!canExport} onClick={() => void downloadExcel()}><Download className="size-3.5" /> Excel</Button>
+          <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs font-bold" disabled={!canExport} onClick={printPdf}><Printer className="size-3.5" /> Imprimir / PDF</Button>
         </div>
       </div>
-      {rows === null && !failed && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando estado de cuenta…</p>}
-      {failed && <p className="text-xs font-bold text-rose-600">No se pudo cargar el estado de cuenta. Intente de nuevo.</p>}
-      {rows && !rows.length && <p className="text-xs text-muted-foreground">Este cliente no tiene facturas con saldo pendiente.</p>}
-      {groups.map(([currency, list]) => (
+      {full && (
+        <div className="mb-3 flex flex-wrap items-end gap-2 text-xs">
+          <label className="flex flex-col gap-1 font-bold">Desde<input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal" /></label>
+          <label className="flex flex-col gap-1 font-bold">Hasta<input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal" /></label>
+          {(from || to) && <Button type="button" variant="ghost" size="sm" className="rounded-xl text-xs font-bold" onClick={() => { setFrom(''); setTo(''); }}>Quitar fechas</Button>}
+        </div>
+      )}
+      {full && ledger === null && !ledgerFailed && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando historial…</p>}
+      {full && ledgerFailed && <p className="text-xs font-bold text-rose-600">No se pudo cargar el historial. Intente de nuevo.</p>}
+      {full && ledger && !shown.length && <p className="text-xs text-muted-foreground">No hay facturas ni recibos{from || to ? ' en esas fechas' : ''}.</p>}
+      {full && shown.map((group) => (
+        <div key={group.currency} className="mb-5 overflow-x-auto">
+          <p className="mb-1 text-sm font-black">{currencyName(group.currency)}</p>
+          <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[760px] border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-foreground/70 text-left font-black">
+                <th className="px-2 py-1.5">Fecha</th><th className="px-2 py-1.5">Documento</th><th className="px-2 py-1.5">Detalle</th>
+                <th className="px-2 py-1.5 text-right">Cargo</th><th className="px-2 py-1.5 text-right">Abono</th><th className="px-2 py-1.5 text-right">Saldo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {group.lines.map((line, index) => (
+                <tr key={`${line.number}-${index}`} className="border-b border-border/40 tabular-nums">
+                  <td className="px-2 py-1.5">{shortDate(line.date)}</td><td className="px-2 py-1.5 font-semibold">{line.number}</td><td className="px-2 py-1.5">{line.detail}</td>
+                  <td className="px-2 py-1.5 text-right">{line.charge ? money(line.charge, group.currency) : ''}</td>
+                  <td className="px-2 py-1.5 text-right text-emerald-700">{line.credit ? money(line.credit, group.currency) : ''}</td>
+                  <td className="px-2 py-1.5 text-right font-bold">{money(line.balance, group.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-foreground/70 font-black tabular-nums">
+                <td colSpan={3} className="px-2 py-1.5 text-right">Totales y saldo</td>
+                <td className="px-2 py-1.5 text-right">{money(group.charged, group.currency)}</td><td className="px-2 py-1.5 text-right">{money(group.credited, group.currency)}</td><td className="px-2 py-1.5 text-right">{money(group.balance, group.currency)}</td>
+              </tr>
+            </tfoot>
+          </Table>
+        </div>
+      ))}
+      {!full && rows === null && !failed && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando estado de cuenta…</p>}
+      {!full && failed && <p className="text-xs font-bold text-rose-600">No se pudo cargar el estado de cuenta. Intente de nuevo.</p>}
+      {!full && rows && !rows.length && <p className="text-xs text-muted-foreground">Este cliente no tiene facturas con saldo pendiente.</p>}
+      {!full && groups.map(([currency, list]) => (
         <div key={currency} className="mb-5 overflow-x-auto">
           <p className="mb-1 text-sm font-black">{currencyName(currency)}</p>
           <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[1100px] border-collapse text-xs">

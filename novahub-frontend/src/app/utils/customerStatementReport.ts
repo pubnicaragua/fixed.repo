@@ -3,6 +3,7 @@ import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import type { Invoice } from '../types';
 import { formatCurrencyAmount, getCurrencySymbol } from './currency';
+import { buildCustomerLedger, type LedgerGroup } from './customerLedger';
 
 const OPEN = new Set(['PENDING', 'PARTIAL', 'OVERDUE', 'CREDIT', 'ISSUED', 'SENT', 'UNPAID']);
 const DAY = 86_400_000;
@@ -195,4 +196,74 @@ export async function downloadReceivablesPdf(input: { customers: ReceivablesCust
   });
   downloadPdfBlob(report.output('blob'), fileName);
   return true;
+}
+
+/** Todas las facturas y recibos del cliente, pagados incluidos. */
+export async function loadCustomerLedger(customerId: string): Promise<LedgerGroup[]> {
+  const fetchAll = async (loader: (page: number) => Promise<any>) => {
+    const all: any[] = [];
+    for (let page = 1; page <= 50; page += 1) {
+      const res: any = await loader(page);
+      const batch: any[] = res?.data || [];
+      all.push(...batch);
+      if (batch.length < 200) break;
+    }
+    return all;
+  };
+  const [invoices, payments] = await Promise.all([
+    fetchAll((page) => invoicesService.getAll({ customerId, page, pageSize: 200 } as any)),
+    fetchAll((page) => paymentsService.getAll({ customerId, page, pageSize: 200 } as any)),
+  ]);
+  return buildCustomerLedger(invoices, payments);
+}
+
+const LEDGER_HEAD = ['Fecha', 'Documento', 'Detalle', 'Cargo', 'Abono', 'Saldo'];
+
+export const ledgerPeriod = (from: string, to: string) => from && to ? `Del ${shortDate(from)} al ${shortDate(to)}` : from ? `Desde el ${shortDate(from)}` : `Corte al ${shortDate(to || new Date().toISOString().slice(0, 10))}`;
+
+export async function downloadLedgerExcel(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', '')) {
+  try {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Historial');
+    sheet.addRow([statementTitle(customerName, customerDoc)]).font = { bold: true, size: 14, name: 'Arial' };
+    sheet.addRow([period]);
+    groups.forEach((group) => {
+      sheet.addRow([]);
+      sheet.addRow([currencyName(group.currency)]).font = { bold: true, name: 'Arial' };
+      const head = sheet.addRow(LEDGER_HEAD);
+      head.font = { bold: true, name: 'Arial' };
+      group.lines.forEach((line, index) => {
+        const r = head.number + index + 1;
+        const carried = line.detail === 'Saldo anterior';
+        sheet.addRow([shortDate(line.date), line.number, line.detail, line.charge || null, line.credit || null, carried ? line.balance : { formula: index ? `F${r - 1}+D${r}-E${r}` : `D${r}-E${r}` }]);
+      });
+      const first = head.number + 1; const last = head.number + group.lines.length;
+      const totals = sheet.addRow(['', '', 'Totales', { formula: `SUM(D${first}:D${last})` }, { formula: `SUM(E${first}:E${last})` }, { formula: `F${last}` }]);
+      totals.font = { bold: true, name: 'Arial' };
+      for (let r = first; r <= totals.number; r += 1) [4, 5, 6].forEach((c) => { sheet.getRow(r).getCell(c).numFmt = '#,##0.00'; });
+    });
+    sheet.columns = [{ width: 12 }, { width: 18 }, { width: 46 }, { width: 16 }, { width: 16 }, { width: 16 }];
+    const url = URL.createObjectURL(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = `Historial - ${customerName.replace(/[\\/:*?"<>|]/g, ' ').trim()}.xlsx`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch { toast.error('No se pudo generar el Excel.'); }
+}
+
+export function printLedgerPdf(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', '')) {
+  const esc = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+  const title = esc(statementTitle(customerName, customerDoc));
+  const body = groups.map((group) => {
+    const money = (value: number) => esc(statementMoney(value, group.currency));
+    const rows = group.lines.map((line) => `<tr><td>${shortDate(line.date)}</td><td>${esc(line.number)}</td><td>${esc(line.detail)}</td><td class="n">${line.charge ? money(line.charge) : ''}</td><td class="n">${line.credit ? money(line.credit) : ''}</td><td class="n">${money(line.balance)}</td></tr>`).join('');
+    return `<h3>${esc(currencyName(group.currency))}</h3><table><thead><tr>${LEDGER_HEAD.map((h, i) => `<th${i > 2 ? ' class="n"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows}<tr class="t"><td colspan="3">Totales y saldo</td><td class="n">${money(group.charged)}</td><td class="n">${money(group.credited)}</td><td class="n">${money(group.balance)}</td></tr></tbody></table>`;
+  }).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estado de cuenta</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:3px 6px;text-align:left}thead{display:table-header-group}.n{text-align:right}.t td{font-weight:bold;border-top:1px solid #000}</style></head><body><h2>${title}</h2><p>Estado de cuenta · ${period}</p>${body}</body></html>`;
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow!.document;
+  doc.open(); doc.write(html); doc.close();
+  setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 60000); }, 200);
 }
