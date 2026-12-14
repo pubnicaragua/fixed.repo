@@ -47,6 +47,7 @@ const resolveSharedPricingMode = (items: Array<PriceListItem | null | undefined>
   const configuredItems = items.filter((item): item is PriceListItem => Boolean(item));
   return configuredItems.length > 0 && configuredItems.every((item) => item.pricingMode === 'MARGIN') ? 'MARGIN' : 'FIXED';
 };
+const PRICE_MATRIX_COLUMN_WIDTHS = { selection: 40, code: 96, item: 256, category: 160, list: 176, actions: 208 };
 
 const PRICE_LISTS_TOUR_STEPS: GuidedTourStep[] = [
   { target: '[data-tour="price-lists-title"]', title: 'Vista de Listas de precios', description: 'Aquí administras las tarifas de venta de productos y servicios. Usa las pestañas para mantener cada matriz separada.', tip: 'Minorista, Mayorista y Distribuidor vienen como listas predeterminadas. Las demás listas se agregan después.', placement: 'bottom' },
@@ -1049,26 +1050,45 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
         <Badge variant="outline" className="shrink-0">{selectedCount} seleccionados</Badge>
       </CardHeader>
       <CardContent className="min-w-0 p-3 sm:p-6">
-        <div
-          className={`hidden max-h-[44rem] overflow-x-auto overflow-y-auto overscroll-y-auto rounded-xl border scrollbar-overlay ${!loading && !displayedProducts.length ? '' : 'lg:block'}`}
-          style={{ overscrollBehaviorY: 'auto' }}
-        >
-          <Table responsiveCards={false} containerClassName="contents" className="w-max min-w-full table-auto [&_th]:whitespace-nowrap">
+        <div className={`hidden min-w-0 ${!loading && !displayedProducts.length ? '' : 'lg:block'}`}>
+          <HorizontalTableScroller
+            verticalScroll
+            scrollBehavior="auto"
+            className="max-h-[44rem] min-h-0 min-w-0 rounded-xl border"
+            tableClassName="!min-h-0 overflow-y-auto"
+            label="Desplazamiento horizontal · columna por columna"
+          >
+          <Table
+            responsiveCards={false}
+            bare
+            className="w-max min-w-full max-w-none table-fixed [&_th]:whitespace-normal"
+            style={{
+              width: PRICE_MATRIX_COLUMN_WIDTHS.selection
+                + PRICE_MATRIX_COLUMN_WIDTHS.code
+                + PRICE_MATRIX_COLUMN_WIDTHS.item
+                + PRICE_MATRIX_COLUMN_WIDTHS.category
+                + PRICE_MATRIX_COLUMN_WIDTHS.actions
+                + visibleLists.length * PRICE_MATRIX_COLUMN_WIDTHS.list,
+              minWidth: '100%',
+              maxWidth: 'none',
+              tableLayout: 'fixed',
+            }}
+          >
             <TableHeader
               className="sticky top-0 z-50 bg-card shadow-sm"
               style={{ position: 'sticky', top: 0, zIndex: 50, backgroundColor: 'var(--card)', backgroundClip: 'padding-box' }}
             >
               <TableRow>
-                <TableHead className="w-10">
+                <TableHead className="w-10" style={{ width: PRICE_MATRIX_COLUMN_WIDTHS.selection, minWidth: PRICE_MATRIX_COLUMN_WIDTHS.selection }}>
                   <button type="button" onClick={() => toggleAll(displayedProductIds)} className="flex size-7 items-center justify-center rounded-md hover:bg-muted/60" aria-label={`Seleccionar ${itemLabel.toLowerCase()} visibles`}>
                     {allDisplayedSelected ? <SquareCheckBig className="size-4 text-primary" /> : <Square className="size-4 text-muted-foreground" />}
                   </button>
                 </TableHead>
-                <TableHead className="min-w-24">Código</TableHead>
-                <TableHead className="min-w-64">{activeItemType === 'SERVICE' ? 'Servicio' : 'Producto'}</TableHead>
-                <TableHead className="min-w-40">Categoría</TableHead>
-                {visibleLists.map((list) => <TableHead key={list.id} className="min-w-44 text-right"><span className="inline-flex items-center justify-end gap-1.5">{list.name}{canPerform('SALES_PRICE_LISTS', 'view') && <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={`Ver historial de ${list.name}`} title={`Ver historial de ${list.name}`} onClick={() => setAuditHistoryList(list)}><History className="size-3.5" /></Button>}</span></TableHead>)}
-                <TableHead className="w-52 min-w-52 text-right" style={{ position: 'sticky', top: 0, zIndex: 60, backgroundColor: 'var(--card)', backgroundClip: 'padding-box' }}>Modo / acciones</TableHead>
+                <TableHead style={{ width: PRICE_MATRIX_COLUMN_WIDTHS.code, minWidth: PRICE_MATRIX_COLUMN_WIDTHS.code }}>Código</TableHead>
+                <TableHead style={{ width: PRICE_MATRIX_COLUMN_WIDTHS.item, minWidth: PRICE_MATRIX_COLUMN_WIDTHS.item }}>{activeItemType === 'SERVICE' ? 'Servicio' : 'Producto'}</TableHead>
+                <TableHead style={{ width: PRICE_MATRIX_COLUMN_WIDTHS.category, minWidth: PRICE_MATRIX_COLUMN_WIDTHS.category }}>Categoría</TableHead>
+                {visibleLists.map((list) => <TableHead key={list.id} className="text-right !whitespace-normal" style={{ width: PRICE_MATRIX_COLUMN_WIDTHS.list, minWidth: PRICE_MATRIX_COLUMN_WIDTHS.list }}><span className="flex min-w-0 items-center justify-end gap-1.5 whitespace-normal"><span className="min-w-0 break-words">{list.name}</span>{canPerform('SALES_PRICE_LISTS', 'view') && <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" aria-label={`Ver historial de ${list.name}`} title={`Ver historial de ${list.name}`} onClick={() => setAuditHistoryList(list)}><History className="size-3.5" /></Button>}</span></TableHead>)}
+                <TableHead className="text-right" style={{ width: PRICE_MATRIX_COLUMN_WIDTHS.actions, minWidth: PRICE_MATRIX_COLUMN_WIDTHS.actions, position: 'sticky', top: 0, zIndex: 60, backgroundColor: 'var(--card)', backgroundClip: 'padding-box' }}>Modo / acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1120,6 +1140,7 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
               })}
             </TableBody>
           </Table>
+          </HorizontalTableScroller>
         </div>
         <div className="space-y-3 lg:hidden" aria-label="Matriz de precios en tarjetas">
           {loading ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Cargando matriz…</div> : displayedProducts.map((product) => {
