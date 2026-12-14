@@ -160,7 +160,10 @@ function groupReceivedPayments(
     groups.set(key, [...(groups.get(key) || []), row]);
   });
 
-  return [...groups.values()].map((children) => {
+  // El más nuevo arriba según el número de recibo, con o sin el prefijo «PAG-» (el servidor los ordena como texto).
+  const receiptNumber = (row: PaymentReceived) => Number(String(row.number || '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0;
+  const highest = (list: PaymentReceived[]) => Math.max(...list.map((row) => (/^(PAG-)?\d/.test(String(row.number || '')) ? receiptNumber(row) : 0)));
+  return [...groups.values()].sort((a, b) => highest(b) - highest(a)).map((children) => {
     const ordered = [...children].sort((a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime());
     const active = ordered.filter((row) => row.isActive !== false);
     const effective = active.length ? active : ordered;
