@@ -219,6 +219,8 @@ export function buildReceiptPages(data: ReceiptFormData, full: boolean, settings
   const date = splitDate(data.date);
   const groups = new Set((data.methods?.length ? data.methods : [data.method]).map(methodGroup));
   const dollars = String(data.currency).toUpperCase() === 'USD';
+  // El código central del talonario antiguo omite un cero del correlativo de siete dígitos (0031895 → RC 031895).
+  const centralCode = String(data.number || '').trim().replace(/^0(?=0\d{5,}$)/, '');
   let fixed = '';
   if (full || settings.guide) {
     fixed = watermark(logo) + header(logo, 'Venta de Combustibles')
@@ -243,6 +245,7 @@ export function buildReceiptPages(data: ReceiptFormData, full: boolean, settings
   };
   return [fixed
     + (full ? at({ x: 197, y: 13, w: 31, size: 11, bold: true }, escapeHtml(data.number), 'color:#b42318;') : '')
+    + part('receiptCode', value({ x: 138, y: 34, w: 21, size: 9.5, bold: true, align: 'right' }, `RC ${centralCode}`))
     + part('date', value({ x: 15, y: 42.5, w: 24, align: 'center', size: 11 }, date.day) + value({ x: 39, y: 42.5, w: 24, align: 'center', size: 11 }, date.month) + value({ x: 63, y: 42.5, w: 24, align: 'center', size: 11 }, date.year))
     + part('amount', value({ x: 172, y: dollars ? 29 : 41, w: 52, align: 'right', size: 12 }, formatNumber(data.amount)))
     + part('customer', value({ x: 48, y: 56, w: 174, size: 10.5 }, data.customer))
