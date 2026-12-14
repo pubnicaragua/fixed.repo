@@ -34,6 +34,7 @@ import { buildDownloadFileName } from '../../utils/exportFileNames';
 import { AuditHistoryModal } from '../ui/AuditHistoryModal';
 import { PriceListCustomersDialog } from './PriceListCustomersDialog';
 import { PriceListRowsTable } from './PriceListRowsTable';
+import { PriceVariantsDialog } from './PriceVariantsDialog';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { PriceListPricingEditor, PriceListPricingModeSelect, type PriceListPricingMode } from '../ui/PriceListPricingEditor';
 import { priceFromCost } from '../../utils/marginPricing';
@@ -242,7 +243,6 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
 
   const openVariantCell = (listId: string, productId: string) => {
     setVariantCell({ listId, productId });
-    setCustomersDialogOpen(true);
   };
   const matrixQuery = useQuery({
     queryKey: ['sales', 'price-lists', 'matrix', tenantKey],
@@ -265,6 +265,8 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
     user,
   ), [activeItemType, serviceMatrixQuery.data, matrixQuery.data, user]);
   const matrixProducts = useMemo(() => matrixQuery.data?.products || [], [matrixQuery.data]);
+  const variantList = lists.find((list) => list.id === variantCell?.listId);
+  const variantProduct = matrixProducts.find((product) => product.id === variantCell?.productId);
   const tablePreferences = useUserViewPreferences('sales.price-lists');
   const [visibleListIds, setVisibleListIdsLocal] = useState<string[] | null>(null);
   const knownListIdsRef = useRef<Set<string> | null>(null);
@@ -1226,7 +1228,8 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
   );
 
   return <div className="space-y-5">
-    <PriceListCustomersDialog key={variantCell?.listId ? variantCell.listId + variantCell.productId : 'customers'} open={customersDialogOpen} onOpenChange={(open) => { if (!open) setVariantCell(undefined); setCustomersDialogOpen(open); }} initialListId={variantCell?.listId} initialProductId={variantCell?.productId} lists={lists} products={matrixQuery.data?.products || []} items={matrixQuery.data?.items || []} />
+    <PriceListCustomersDialog open={customersDialogOpen} onOpenChange={setCustomersDialogOpen} lists={lists} products={matrixQuery.data?.products || []} items={matrixQuery.data?.items || []} />
+    {variantList && variantProduct && <PriceVariantsDialog key={variantList.id + variantProduct.id} list={variantList} product={variantProduct} items={matrixQuery.data?.items || []} onClose={() => setVariantCell(undefined)} />}
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-2"><h2 className="nh-module-title" data-tour="price-lists-title">Listas de Precios</h2><Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-muted-foreground" onClick={() => setShowTutorial(true)} aria-label="Cómo actualizar precios" title="Cómo actualizar precios"><CircleHelp className="size-4" /></Button></div>
       <div className="flex flex-wrap gap-2"><Button variant="outline" className="rounded-xl" onClick={() => setCustomersDialogOpen(true)}><Users className="mr-2 size-4" /> Precios por cliente</Button>{canCreatePriceList && <Button variant="outline" className="rounded-xl" onClick={() => setNewListOpen(true)} data-tour="price-lists-new"><Plus className="mr-2 size-4" /> Nueva lista</Button>}{canExportPriceLists && <Button variant="outline" className="rounded-xl" onClick={() => openDownload(rowsView ? catalogProducts.map((product) => product.id) : [...selectedProductIds])} disabled={rowsView ? !catalogProducts.length : !selectedCount} data-tour="price-lists-template"><Download className="mr-2 size-4" /> Plantilla ({rowsView ? catalogProducts.length : selectedCount})</Button>}{canImportPriceLists && <Button className="rounded-xl" onClick={() => openImport([...selectedProductIds])} disabled={!catalogProducts.length || !importLists.length} data-tour="price-lists-import"><Upload className="mr-2 size-4" /> Importar precios</Button>}</div>
