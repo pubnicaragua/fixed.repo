@@ -31,6 +31,11 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [type, setType] = useState('INVOICE');
   const [prefix, setPrefix] = useState<string | undefined>();
   const [search, setSearch] = useState('');
+  const [stateFilter, setStateFilter] = useState<NumberState | 'ALL'>('ALL');
+  const [numberFrom, setNumberFrom] = useState('');
+  const [numberTo, setNumberTo] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -60,9 +65,17 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [correctionRequestKey, setCorrectionRequestKey] = useState(() => crypto.randomUUID());
   const [targetCheck, setTargetCheck] = useState<{ key: string; data?: Census; error?: string }>({ key: '' });
 
-  const key = JSON.stringify([type, prefix, search, page, pageSize, refreshVersion]);
-  const loading = result.key !== key;
-  const data = result.data;
+  const invalidNumberBound = [numberFrom, numberTo].some((value) => value !== '' && (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 2147483647));
+  const filtersError = invalidNumberBound
+    ? 'Los consecutivos deben ser enteros entre 1 y 2147483647.'
+    : numberFrom && numberTo && Number(numberFrom) > Number(numberTo)
+      ? 'El consecutivo inicial debe ser menor o igual al final.'
+      : dateFrom && dateTo && dateFrom > dateTo
+        ? 'La fecha inicial debe ser anterior o igual a la fecha final.'
+        : '';
+  const key = JSON.stringify([type, prefix, search, stateFilter, numberFrom, numberTo, dateFrom, dateTo, page, pageSize, refreshVersion]);
+  const loading = !filtersError && result.key !== key;
+  const data = result.key === key ? result.data : undefined;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const vetoPages = Math.max(1, Math.ceil(vetoTotal / vetoPageSize));
   const vetoRequestKey = JSON.stringify([vetoTab, type, data?.prefix, vetoPage, vetoPageSize, refreshVersion]);
@@ -86,8 +99,16 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
 
   useEffect(() => {
     let active = true;
+    if (filtersError) {
+      setResult({ key, error: filtersError });
+      return () => { active = false; };
+    }
     const timer = setTimeout(() => {
-      numberingService.census({ type, prefix, filter: 'ALL', search: search || undefined, page, pageSize })
+      numberingService.census({
+        type, prefix, filter: 'ALL', state: stateFilter, search: search || undefined,
+        numberFrom: numberFrom || undefined, numberTo: numberTo || undefined,
+        dateFrom: dateFrom || undefined, dateTo: dateTo || undefined, page, pageSize,
+      })
         .then((value) => {
           if (!active) return;
           setResult({ key, data: value });
@@ -96,7 +117,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
         .catch((err) => { if (active) setResult({ key, error: getApiErrorMessage(err, 'No se pudieron cargar los consecutivos.') }); });
     }, search ? 300 : 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [key, type, prefix, search, page, pageSize, refreshVersion]);
+  }, [key, type, prefix, search, stateFilter, numberFrom, numberTo, dateFrom, dateTo, page, pageSize, refreshVersion, filtersError]);
 
   useEffect(() => {
     if (!correction || !replacementMatchesSeries || !data?.prefix) return;
@@ -236,9 +257,9 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     <>
       <Card className="min-w-0 border-border/50 shadow-sm">
         <CardContent className="min-w-0 space-y-4 pt-6">
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <label className="min-w-0 text-sm">Documento
-              <select className={SELECT} value={type} onChange={(event) => { setType(event.target.value); setPrefix(undefined); setPage(1); }}>
+              <select className={SELECT} value={type} onChange={(event) => { setType(event.target.value); setPrefix(undefined); setStateFilter('ALL'); setPage(1); }}>
                 {DOCUMENT_TYPES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
             </label>
@@ -251,7 +272,31 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
               <Input value={search} placeholder="Ej. FAC-26080" onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
               {searchPrefixMismatch && <span className="mt-1 block text-xs text-amber-600">El código pertenece a otra serie; selecciona la serie correspondiente para consultar su uso.</span>}
             </label>
+            <label className="min-w-0 text-sm">Estado del número
+              <select className={SELECT} value={stateFilter} onChange={(event) => { setStateFilter(event.target.value as NumberState | 'ALL'); setPage(1); }}>
+                <option value="ALL">Todos los estados</option>
+                <option value="USED">Usado</option>
+                <option value="UNUSED">Sin usar</option>
+                <option value="FREED">Liberado</option>
+                <option value="CANCELLED">Anulado</option>
+                <option value="VETOED">Vetado</option>
+                {type === 'INVOICE' && <option value="NEXT">Siguiente automático</option>}
+              </select>
+            </label>
+            <label className="min-w-0 text-sm">Consecutivo desde
+              <Input type="number" inputMode="numeric" min="1" max="2147483647" step="1" placeholder="Ej. 22400" value={numberFrom} onChange={(event) => { setNumberFrom(event.target.value); setPage(1); }} />
+            </label>
+            <label className="min-w-0 text-sm">Consecutivo hasta
+              <Input type="number" inputMode="numeric" min="1" max="2147483647" step="1" placeholder="Ej. 22500" value={numberTo} onChange={(event) => { setNumberTo(event.target.value); setPage(1); }} />
+            </label>
+            <label className="min-w-0 text-sm">Fecha de uso desde
+              <Input type="date" value={dateFrom} onChange={(event) => { setDateFrom(event.target.value); setPage(1); }} />
+            </label>
+            <label className="min-w-0 text-sm">Fecha de uso hasta
+              <Input type="date" value={dateTo} onChange={(event) => { setDateTo(event.target.value); setPage(1); }} />
+            </label>
           </div>
+          <p className="-mt-2 text-xs text-muted-foreground">El rango se aplica al consecutivo de la serie seleccionada. La fecha filtra documentos por su fecha de uso.</p>
 
           <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-muted/20 p-3 sm:flex-row sm:items-end sm:justify-between">
             <label className="w-full min-w-0 text-sm sm:max-w-xs">Mínimo del listado para esta sucursal
@@ -271,7 +316,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
             </div>
           </div>
 
-          {result.error && !loading && <p role="alert" className="text-sm text-destructive">{result.error}</p>}
+          {(result.error || filtersError) && !loading && <p role="alert" className="text-sm text-destructive">{filtersError || result.error}</p>}
           {loading && <p className="text-sm text-muted-foreground">Cargando…</p>}
           {!loading && data && (
             <>

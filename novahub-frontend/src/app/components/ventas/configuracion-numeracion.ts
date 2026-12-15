@@ -39,7 +39,7 @@ export const DOCUMENT_TYPES = [
 ];
 
 export const numberingService = {
-  census: (params: { type: string; prefix?: string; filter: CensusFilter; search?: string; page: number; pageSize?: number }) => api.get<Census>('/sales/numbering/census', { params }),
+  census: (params: { type: string; prefix?: string; filter: CensusFilter; state?: NumberState | 'ALL'; search?: string; numberFrom?: string; numberTo?: string; dateFrom?: string; dateTo?: string; page: number; pageSize?: number }) => api.get<Census>('/sales/numbering/census', { params }),
   documents: (type: string, q: string) => api.get<FoundDocument[]>('/sales/numbering/documents', { params: { type, q } }),
   correct: (data: { type: string; id: string; expectedNumber: string; number: string; reason: string; confirmed: boolean }, key: string) =>
     api.idempotentPost<{ number: string; previousNumber: string }>('/sales/numbering/correct', data, key),
