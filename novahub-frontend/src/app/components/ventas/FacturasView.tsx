@@ -399,6 +399,16 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const awaitingPrint = (invoice: Partial<Invoice>) => raisesCreditEnabled && !invoice.printedAt && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(invoice.status || '').toUpperCase());
   const [creditLoading, setCreditLoading] = useState(false);
   const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
+  // Factura sin número definitivo: el panel indica cuál le tocaría y permite escribir otro.
+  const detailNeedsNumber = Boolean(detailInvoice && typeInvoiceNumber && (!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-'))
+    && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase()));
+  const [detailSuggestedNumber, setDetailSuggestedNumber] = useState('');
+  useEffect(() => {
+    if (!detailNeedsNumber) { setDetailSuggestedNumber(''); return; }
+    let alive = true;
+    void invoicesService.getNextNumber().then((next) => { if (alive && next) setDetailSuggestedNumber(String(next).toUpperCase()); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [detailNeedsNumber, detailInvoice?.id]);
   const [salesImportOpen, setSalesImportOpen] = useState(false);
   const [paylinkInvoice, setPaylinkInvoice] = useState<Invoice | null>(null);
   const [poketAppInvoice, setPoketAppInvoice] = useState<Invoice | null>(null);
@@ -3195,15 +3205,14 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     <Input
                       value={localDoc?.number || ''}
                       onChange={(event) => setLocalDoc({ ...localDoc, number: event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '') })}
-                      placeholder={suggestedNumber ? `Automático: ${suggestedNumber}` : 'Automático'}
+                      placeholder={suggestedNumber || 'Automático'}
                       maxLength={30}
                       aria-label="Número de la factura impresa"
                       className="h-9 font-mono font-bold uppercase"
                     />
                     <p className="mt-1 text-[10px] text-muted-foreground">
-                      {suggestedNumber
-                        ? <>Siguiente sugerido: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. Puedes escribir uno propio. La asignación automática sigue la regla de numeración.</>
-                        : 'Puedes escribir un número propio. La asignación automática sigue la regla de numeración.'}
+                      {suggestedNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. </> : 'Automático. '}
+                      Puede escribir uno propio; si lo deja vacío se asigna el siguiente de la serie.
                     </p>
                   </div>
                 )}
@@ -3925,7 +3934,11 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 }
               }}>Pasar a pendiente de cobro</Button>}
               <EditInvoiceDatesButton invoice={detailInvoice} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
-              {detailInvoice.number && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase())
+              {detailNeedsNumber && <>
+                <p className="w-full text-xs text-muted-foreground">Sin número asignado{detailSuggestedNumber ? <>: le tocaría <strong className="font-mono text-foreground">{detailSuggestedNumber}</strong></> : ''}.</p>
+                <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number || ''} suggestedNumber={detailSuggestedNumber} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
+              </>}
+              {detailInvoice.number && !String(detailInvoice.number).startsWith('PEND-') && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase())
                 && !/-ANUL\d*$/i.test(detailInvoice.number) && <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />}
               {canPerform('SALES_INVOICES', 'cancel') && isInvoiceCancellableFromList(detailInvoice) && <SalesActionTooltip label="Solicitar anulación a Contabilidad"><Button type="button" variant="outline" aria-label="Solicitar anulación" className="rounded-xl border-rose-500/30 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" onClick={() => { setDetailInvoice(null); setPendingCancelIds([detailInvoice.id]); setCancelReason(''); setCancelReasonAttempted(false); }}><Ban className="mr-2 size-4" />Anular</Button></SalesActionTooltip>}
           {canPerform('SALES_INVOICES', 'cancel') && String(detailInvoice.status).toUpperCase() === 'DRAFT' && <Button type="button" variant="outline" aria-label="Cancelar factura en borrador" className="rounded-xl border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => { setDetailInvoice(null); setPendingDraftCancelInvoiceId(detailInvoice.id); setDraftCancelReason(''); setDraftCancelReasonAttempted(false); }}><Ban className="mr-2 size-4" />Cancelar</Button>}

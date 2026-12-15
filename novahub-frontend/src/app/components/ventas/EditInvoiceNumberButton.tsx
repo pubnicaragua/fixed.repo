@@ -10,7 +10,7 @@ import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 
 /** Ajuste temporal de arranque: el administrador o quien tenga «Cambiar número», con la numeración habilitada para la empresa. */
-export function EditInvoiceNumberButton({ invoiceId, number, onSaved }: { invoiceId: string; number: string; onSaved: (number: string) => unknown }) {
+export function EditInvoiceNumberButton({ invoiceId, number, suggestedNumber = '', onSaved }: { invoiceId: string; number: string; suggestedNumber?: string; onSaved: (number: string) => unknown }) {
   const { user, canPerform } = useAuth();
   const enabled = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
   const [open, setOpen] = useState(false);
@@ -20,13 +20,13 @@ export function EditInvoiceNumberButton({ invoiceId, number, onSaved }: { invoic
   if (!enabled || !(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'))) return null;
 
   return <>
-    <Button type="button" variant="outline" className="rounded-xl" onClick={() => { setValue(number); setReason(''); setOpen(true); }}>
-      <Hash className="mr-2 size-4" />Editar número
+    <Button type="button" variant="outline" className="rounded-xl" onClick={() => { setValue(!number || number.startsWith('PEND-') ? suggestedNumber : number); setReason(''); setOpen(true); }}>
+      <Hash className="mr-2 size-4" />{number && !number.startsWith('PEND-') ? 'Editar número' : 'Asignar número'}
     </Button>
     <ConfirmDialog
       open={open}
       onOpenChange={(next) => { if (!saving) setOpen(next); }}
-      title={`Cambiar el número de ${number}`}
+      title={number ? `Cambiar el número de ${number}` : 'Asignar número a la factura'}
       description="Escribe el número completo y el motivo. El cambio se aplicará inmediatamente y quedará en el historial."
       confirmLabel="Guardar número"
       loading={saving}
