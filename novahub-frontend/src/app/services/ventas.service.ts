@@ -428,8 +428,9 @@ export const invoicesService = {
     api.post<any>(`/sales/invoices/${id}/send-to-cash`, data || {}),
   checkNumber: (number: string, excludeId?: string) =>
     api.get<{ exists: boolean; record?: Pick<Invoice, 'id' | 'number' | 'status'> }>(`/sales/invoices/check-number/${encodeURIComponent(number)}`, excludeId ? ({ excludeId } as any) : undefined),
-  requestCancellation: (invoiceId: string, reason: string, idempotencyKey?: string) =>
-    api.idempotentPost<{ request: { id: string; status: string }; invoice: Invoice; created: boolean; message: string }>('/sales/invoices/cancellation-requests', { invoiceId, reason }, idempotencyKey),
+  /** releaseNumber: si Contabilidad aprueba, el número queda libre para volver a usarse; sin la marca queda anulado. */
+  requestCancellation: (invoiceId: string, reason: string, idempotencyKey?: string, releaseNumber = false) =>
+    api.idempotentPost<{ request: { id: string; status: string }; invoice: Invoice; created: boolean; message: string }>('/sales/invoices/cancellation-requests', { invoiceId, reason, releaseNumber }, idempotencyKey),
   /** Compatibilidad temporal: el endpoint ya no anula; crea una solicitud. */
   cancel: (id: string, reason?: string, idempotencyKey?: string) =>
     api.idempotentPost<{ request: { id: string; status: string }; invoice: Invoice; created: boolean; message: string }>(`/sales/invoices/${id}/cancel`, { reason }, idempotencyKey),
@@ -478,6 +479,8 @@ export const recurringInvoicesService = {
 
 // ---- Payments Received ----
 export const paymentsService = {
+  /** Próximo número de cada serie general (recibos PAG, órdenes ORD...). */
+  getDocumentNumbers: () => api.get<Array<{ prefix: string; nextNumber: string }>>('/sales/document-numbers'),
   getIntegrationPolicy: () => api.get<{ financeEnabled: boolean; accountingEnabled: boolean; accountingRequired: boolean }>('/sales/integration-policy'),
   getAll: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<PaymentReceived>>('/sales/payments', { params: filters as any, signal }),
   getSummary: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaymentKpiSummary>('/sales/payments/summary', { params: filters as any, signal }),

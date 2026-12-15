@@ -259,6 +259,19 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [creditTermOverrideConfirmed, setCreditTermOverrideConfirmed] = useState(false);
   const [cashRegisters, setCashRegisters] = useState<CashRegister[]>([]);
   const [cashRegisterId, setCashRegisterId] = useState('');
+  // Número del recibo: automático, o escrito por quien puede cambiar números (igual que en facturas).
+  const typeReceiptNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
+  const [typedReceiptNumber, setTypedReceiptNumber] = useState('');
+  const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
+  const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
+  useEffect(() => {
+    if (!isCreating || !canTypeReceiptNumber) return;
+    let alive = true;
+    void paymentsService.getDocumentNumbers()
+      .then((series) => { const next = series.find((item) => item.prefix === 'PAG')?.nextNumber; if (alive && next) setSuggestedReceiptNumber(String(next).toUpperCase()); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [isCreating, canTypeReceiptNumber]);
   const [cashSession, setCashSession] = useState<CashRegisterSession | null>(null);
   const [cashLoading, setCashLoading] = useState(false);
   const [detailPayment, setDetailPayment] = useState<PaymentReceived | null>(null);
@@ -718,6 +731,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         notes: localDoc.notes || undefined,
         dueDate: !linkedLoanId && remainingToApplyBase > 0.01 ? new Date(`${localDoc.dueDate}T12:00:00`).toISOString() : undefined,
         creditTermOverrideConfirmed: remainingToApplyBase > 0.01 ? creditTermOverrideConfirmed : undefined,
+        number: canTypeReceiptNumber && !linkedLoanId && submittedLines.length === 1 && typedReceiptNumber.trim() ? typedReceiptNumber.trim().toUpperCase() : undefined,
         cashRegisterId: cashRegisterId || undefined,
         cashSessionId: cashSession?.id || undefined,
         cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(firstLine.method) ? firstLine.cardCommissionPercent || undefined : undefined,
@@ -745,6 +759,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         : submittedLines.length > 1
           ? await paymentsService.createMixed(submittedPayment)
           : await paymentsService.create(payload);
+      setTypedReceiptNumber('');
       const savedRows = savedPayment.payments?.length
         ? savedPayment.payments
         : submittedLines.map((line, index) => ({
@@ -1146,6 +1161,23 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     onChange={(val) => { const groupKey = String(val).startsWith('group:') ? String(val).slice(6) : ''; const groupMembers = groupKey ? customerSedeGroups.get(groupKey) : undefined; setLocalDoc({ ...localDoc, customerId: groupMembers?.[0]?.id || val, customerGroupKey: groupKey, paymentTarget: 'ADVANCE', balanceApplicationType: '', invoiceId: '', creditNoteId: '', amount: 0 }); setPaymentLines((current) => current.map((line, index) => index === 0 ? { ...line, amount: 0 } : line)); }}
                     placeholder="Seleccionar Cliente" 
                   /></div>
+                {canTypeReceiptNumber && paymentLines.length <= 1 && (
+                  <div className="sm:col-span-2">
+                    <p className="text-[10px] text-muted-foreground mb-1">Número de recibo</p>
+                    <Input
+                      value={typedReceiptNumber}
+                      onChange={(event) => setTypedReceiptNumber(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))}
+                      placeholder={suggestedReceiptNumber || 'Automático'}
+                      maxLength={30}
+                      aria-label="Número del recibo"
+                      className="h-9 font-mono font-bold uppercase"
+                    />
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      {suggestedReceiptNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedReceiptNumber}</strong>. </> : 'Automático. '}
+                      Puede escribir uno propio; se valida que no esté usado ni vetado en Configuración de ventas. Vacío = el siguiente de la serie.
+                    </p>
+                  </div>
+                )}
                 <div><p className="text-[10px] text-muted-foreground mb-1">Destino del pago</p>
                   <Select value={localDoc.paymentTarget || (localDoc.invoiceId ? 'INVOICE' : localDoc.creditNoteId ? 'CREDIT' : isGeneralBalancePayment ? 'GENERAL_BALANCE' : 'ADVANCE')} onValueChange={(value) => setPaymentTarget(value as PaymentTarget)}>
                     <SelectTrigger className="h-9 w-full min-w-0 text-xs"><SelectValue /></SelectTrigger>

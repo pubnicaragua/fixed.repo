@@ -268,6 +268,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [cancelReason, setCancelReason] = useState('');
   const [cancelReasonAttempted, setCancelReasonAttempted] = useState(false);
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelReleaseNumber, setCancelReleaseNumber] = useState(false);
+  const [bulkReleaseNumber, setBulkReleaseNumber] = useState(false);
   const [pendingBulkInvoiceActions, setPendingBulkInvoiceActions] = useState<{ draftIds: string[]; invoiceIds: string[] } | null>(null);
   const [bulkInvoiceActionReason, setBulkInvoiceActionReason] = useState('');
   const [bulkInvoiceActionReasonAttempted, setBulkInvoiceActionReasonAttempted] = useState(false);
@@ -4010,7 +4012,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           try {
             await Promise.all([
               ...draftIds.map((id) => invoicesService.cancelDraft(id, bulkInvoiceActionReason.trim(), globalThis.crypto?.randomUUID?.())),
-              ...invoiceIds.map((id) => invoicesService.requestCancellation(id, bulkInvoiceActionReason.trim(), globalThis.crypto?.randomUUID?.())),
+              ...invoiceIds.map((id) => invoicesService.requestCancellation(id, bulkInvoiceActionReason.trim(), globalThis.crypto?.randomUUID?.(), bulkReleaseNumber)),
             ]);
             const resultMessages = [
               draftIds.length ? `${draftIds.length} borrador${draftIds.length === 1 ? '' : 'es'} cancelado${draftIds.length === 1 ? '' : 's'}` : '',
@@ -4031,10 +4033,12 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             setPendingBulkInvoiceActions(null);
             setBulkInvoiceActionReason('');
             setBulkInvoiceActionReasonAttempted(false);
+            setBulkReleaseNumber(false);
           }
         }}
       >
         <RequiredReasonField id="invoice-bulk-action-reason" label="Motivo de cancelación o anulación" value={bulkInvoiceActionReason} onChange={setBulkInvoiceActionReason} attempted={bulkInvoiceActionReasonAttempted} disabled={bulkInvoiceActionLoading} placeholder="Ej.: cliente desistió, captura duplicada o error en datos fiscales…" />
+        {Boolean(pendingBulkInvoiceActions?.invoiceIds.length) && <label htmlFor="bulk-release-number" className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 p-3 text-sm"><input id="bulk-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={bulkReleaseNumber} disabled={bulkInvoiceActionLoading} onChange={(event) => setBulkReleaseNumber(event.target.checked)} /><span><strong className="font-medium">Dejar el número disponible para reutilizarlo</strong><span className="block text-xs text-muted-foreground">Solo se aplica si Contabilidad aprueba la anulación. Si no lo marcas, el número queda anulado y no se vuelve a usar.</span></span></label>}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -4052,7 +4056,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           const cancelToastId = toast.loading(ids.length === 1 ? 'Enviando solicitud a Contabilidad...' : `Enviando ${ids.length} solicitudes a Contabilidad...`);
           try {
             setCancelLoading(true);
-            await Promise.all(ids.map((id) => invoicesService.requestCancellation(id, cancelReason.trim())));
+            await Promise.all(ids.map((id) => invoicesService.requestCancellation(id, cancelReason.trim(), undefined, cancelReleaseNumber)));
             toast.success(ids.length === 1 ? 'Solicitud enviada a Contabilidad' : 'Solicitudes enviadas a Contabilidad', { id: cancelToastId });
             setEditingId(null);
             setIsCreating(false);
@@ -4066,10 +4070,12 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             setPendingCancelIds(null);
             setCancelReason('');
             setCancelReasonAttempted(false);
+            setCancelReleaseNumber(false);
           }
         }}
       >
         <RequiredReasonField id="invoice-cancellation-request-reason" label="Motivo de anulación" value={cancelReason} onChange={setCancelReason} attempted={cancelReasonAttempted} disabled={cancelLoading} placeholder="Ej.: cliente solicitó la anulación, error en datos fiscales…" />
+        <label htmlFor="cancel-release-number" className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 p-3 text-sm"><input id="cancel-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={cancelReleaseNumber} disabled={cancelLoading} onChange={(event) => setCancelReleaseNumber(event.target.checked)} /><span><strong className="font-medium">Dejar el número disponible para reutilizarlo</strong><span className="block text-xs text-muted-foreground">Solo se aplica si Contabilidad aprueba la anulación. Si no lo marcas, el número queda anulado y no se vuelve a usar.</span></span></label>
       </ConfirmDialog>
 
       <ConfirmDialog
