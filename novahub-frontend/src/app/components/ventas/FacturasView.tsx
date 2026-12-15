@@ -381,6 +381,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   // El número ya no se reserva al abrir la factura: se asigna al facturar o imprimir (ver handleSaveInvoice).
   // El que le tocaría a esta factura, solo para mostrarlo: se asigna al guardar.
   const [suggestedNumber, setSuggestedNumber] = useState('');
+  // Un borrador que viene de una orden también muestra el número que le tocaría.
+  const formNeedsNumber = Boolean(!isCreating && localDoc?.id && (!localDoc.number || String(localDoc.number).startsWith('PEND-'))
+    && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(localDoc.status || '').toUpperCase()));
   useEffect(() => {
     if (!isCreating && !formNeedsNumber) return;
     let alive = true;
@@ -399,29 +402,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   }, [needsSuggestedNumber]);
   // Con formatos oficiales, una factura emitida sigue «pendiente de facturar» hasta que se imprime.
   const awaitingPrint = (invoice: Partial<Invoice>) => raisesCreditEnabled && !invoice.printedAt && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(invoice.status || '').toUpperCase());
-  // Un borrador que viene de una orden también muestra el número que le tocaría.
-  const formNeedsNumber = Boolean(!isCreating && localDoc?.id && (!localDoc.number || String(localDoc.number).startsWith('PEND-'))
-    && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(localDoc.status || '').toUpperCase()));
   const [creditLoading, setCreditLoading] = useState(false);
   const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
-  // Factura sin número definitivo: el panel indica cuál le tocaría y permite escribir otro.
-  const detailNeedsNumber = Boolean(detailInvoice && (!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-'))
-    && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase()));
-  const [detailSuggestedNumber, setDetailSuggestedNumber] = useState('');
-  useEffect(() => {
-    if (!detailNeedsNumber) { setDetailSuggestedNumber(''); return; }
-    let alive = true;
-    void invoicesService.getNextNumber().then((next) => { if (alive && next) setDetailSuggestedNumber(String(next).toUpperCase()); }).catch(() => undefined);
-    return () => { alive = false; };
-  }, [detailNeedsNumber, detailInvoice?.id]);
-  // Con la opción de Configuración de ventas, imprimir (en cualquier formato) asigna el número a la factura que aún no lo tiene.
-  const [numberOnPrint, setNumberOnPrint] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    void invoicesService.getNumberOnPrint().then((result) => { if (alive) setNumberOnPrint(Boolean(result?.invoiceOnPrint)); }).catch(() => undefined);
-    return () => { alive = false; };
-  }, []);
-  const [salesImportOpen, setSalesImportOpen] = useState(false);
   // Antes de cambiar de estado una factura sin número (pasar a pendiente, a crédito o registrar el pago) se confirma el consecutivo.
   const [numberGate, setNumberGate] = useState<{ invoice: Invoice; run: () => void; suggested: string; editable: boolean } | null>(null);
   const [numberGateValue, setNumberGateValue] = useState('');
@@ -440,6 +422,24 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     setNumberGateValue(suggested);
     setNumberGate({ invoice, run, suggested, editable });
   };
+  // Factura sin número definitivo: el panel indica cuál le tocaría y permite escribir otro.
+  const detailNeedsNumber = Boolean(detailInvoice && (!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-'))
+    && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase()));
+  const [detailSuggestedNumber, setDetailSuggestedNumber] = useState('');
+  useEffect(() => {
+    if (!detailNeedsNumber) { setDetailSuggestedNumber(''); return; }
+    let alive = true;
+    void invoicesService.getNextNumber().then((next) => { if (alive && next) setDetailSuggestedNumber(String(next).toUpperCase()); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [detailNeedsNumber, detailInvoice?.id]);
+  // Con la opción de Configuración de ventas, imprimir (en cualquier formato) asigna el número a la factura que aún no lo tiene.
+  const [numberOnPrint, setNumberOnPrint] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void invoicesService.getNumberOnPrint().then((result) => { if (alive) setNumberOnPrint(Boolean(result?.invoiceOnPrint)); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+  const [salesImportOpen, setSalesImportOpen] = useState(false);
   const [paylinkInvoice, setPaylinkInvoice] = useState<Invoice | null>(null);
   const [poketAppInvoice, setPoketAppInvoice] = useState<Invoice | null>(null);
   useEffect(() => {
@@ -3238,6 +3238,13 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   />;
                 })()}
                 </div>
+                {(formNeedsNumber || (isCreating && !typeInvoiceNumber)) && (
+                  <div className="order-5">
+                    <p className="text-[10px] text-muted-foreground mb-1">Número de factura</p>
+                    <p className="flex h-9 items-center rounded-md border border-border/60 bg-muted/20 px-3 font-mono text-sm font-bold">{suggestedNumber || 'Automático'}</p>
+                    <p className="mt-1 text-[10px] text-muted-foreground">Se asigna automáticamente al cambiar de estado (emitir, cobrar o enviar a crédito) según la configuración de Ventas.</p>
+                  </div>
+                )}
                 {isCreating && typeInvoiceNumber && (
                   <div className="order-5">
                     <p className="text-[10px] text-muted-foreground mb-1">Número de factura</p>
@@ -3278,13 +3285,6 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   <div className="order-2">
                     <p className="text-[10px] text-muted-foreground mb-1">Moneda de la transacción</p>
                      <Select disabled={isInvoiceLocked} value={localDoc?.currency || 'NIO'} onValueChange={(currency) => {
-                {(formNeedsNumber || (isCreating && !typeInvoiceNumber)) && (
-                  <div className="order-5">
-                    <p className="text-[10px] text-muted-foreground mb-1">Número de factura</p>
-                    <p className="flex h-9 items-center rounded-md border border-border/60 bg-muted/20 px-3 font-mono text-sm font-bold">{suggestedNumber || 'Automático'}</p>
-                    <p className="mt-1 text-[10px] text-muted-foreground">Se asigna automáticamente al cambiar de estado (emitir, cobrar o enviar a crédito) según la configuración de Ventas.</p>
-                  </div>
-                )}
                       const exchangeRate = currency === 'NIO' ? 1 : Number(globalRate || 1);
                       setLocalDoc({ ...localDoc, currency, exchangeRate } as any);
                       void handleUpdate(localDoc!.id, { currency, exchangeRate } as any);
@@ -3932,6 +3932,38 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         onFinished={() => { void onRefresh?.(); }}
       />
 
+      <ConfirmDialog
+        open={numberGate !== null}
+        onOpenChange={(open) => { if (!open && !numberGateLoading) setNumberGate(null); }}
+        title="Confirmar el número de la factura"
+        description="La factura recibirá este consecutivo al cambiar de estado. Se valida de nuevo que siga libre al asignarlo."
+        confirmLabel="Confirmar y continuar"
+        loading={numberGateLoading}
+        onConfirm={async () => {
+          if (!numberGate) return false;
+          const value = numberGateValue.trim().toUpperCase();
+          if (!value) return false;
+          setNumberGateLoading(true);
+          try {
+            // Solo se reserva si se escribió uno distinto al propuesto; si no, se asigna el siguiente automático.
+            if (numberGate.editable && value !== numberGate.suggested) await invoicesService.reserveNumber(numberGate.invoice.id, { number: value });
+            const { run } = numberGate;
+            setNumberGate(null);
+            run();
+            return true;
+          } catch (error: any) {
+            toast.error(error?.response?.data?.message || error?.message || 'No se pudo reservar el número.');
+            return false;
+          } finally {
+            setNumberGateLoading(false);
+          }
+        }}
+      >
+        {numberGate?.editable
+          ? <Input value={numberGateValue} maxLength={30} disabled={numberGateLoading} aria-label="Número de la factura" className="h-10 font-mono font-bold uppercase" onChange={(event) => setNumberGateValue(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))} />
+          : <p className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 font-mono text-base font-bold">{numberGate?.suggested}</p>}
+      </ConfirmDialog>
+
       <InvoiceDetailSheet
         key={detailInvoice?.id || 'invoice-detail'}
         invoice={detailInvoice}
@@ -3972,38 +4004,6 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 const invoiceLabel = detailInvoice.number || 'La factura';
                 const toastId = toast.loading(`Dejando ${invoiceLabel} pendiente de cobro...`);
                 try {
-      <ConfirmDialog
-        open={numberGate !== null}
-        onOpenChange={(open) => { if (!open && !numberGateLoading) setNumberGate(null); }}
-        title="Confirmar el número de la factura"
-        description="La factura recibirá este consecutivo al cambiar de estado. Se valida de nuevo que siga libre al asignarlo."
-        confirmLabel="Confirmar y continuar"
-        loading={numberGateLoading}
-        onConfirm={async () => {
-          if (!numberGate) return false;
-          const value = numberGateValue.trim().toUpperCase();
-          if (!value) return false;
-          setNumberGateLoading(true);
-          try {
-            // Solo se reserva si se escribió uno distinto al propuesto; si no, se asigna el siguiente automático.
-            if (numberGate.editable && value !== numberGate.suggested) await invoicesService.reserveNumber(numberGate.invoice.id, { number: value });
-            const { run } = numberGate;
-            setNumberGate(null);
-            run();
-            return true;
-          } catch (error: any) {
-            toast.error(error?.response?.data?.message || error?.message || 'No se pudo reservar el número.');
-            return false;
-          } finally {
-            setNumberGateLoading(false);
-          }
-        }}
-      >
-        {numberGate?.editable
-          ? <Input value={numberGateValue} maxLength={30} disabled={numberGateLoading} aria-label="Número de la factura" className="h-10 font-mono font-bold uppercase" onChange={(event) => setNumberGateValue(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))} />
-          : <p className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 font-mono text-base font-bold">{numberGate?.suggested}</p>}
-      </ConfirmDialog>
-
                   await invoicesService.submit(detailInvoice.id);
                   toast.success(`${invoiceLabel} quedó pendiente de cobro`, { id: toastId });
                   setDetailInvoice(null);
