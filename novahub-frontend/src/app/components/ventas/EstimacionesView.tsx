@@ -64,6 +64,7 @@ import { TripCostBlock } from '../flota/TripCostBlock';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { roundDecimal } from '../../utils/currency';
 import { cajaService } from '../../services/caja.service';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface EstimacionesViewProps {
   data: Estimate[];
@@ -116,6 +117,7 @@ const actionButtonClass = 'text-muted-foreground hover:bg-muted/40 hover:text-mu
 const actionIconClass = 'size-4 text-muted-foreground';
 
 export function EstimacionesView({ data, summaryData, summaryLoading, summaryError, loading: _loading, onRefresh, onConvertedToOrder, onConvertedToInvoice, customers = [], products = [], productsLoading = false, productsError = false, warehouses = [], pagination, onSearchChange, dateFrom = '', dateTo = '', onDateRangeChange, selectedBranchId = '', salesAlert }: EstimacionesViewProps) {
+  const guard = useSingleFlight();
   const destinationPricingEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const { user, canPerform } = useAuth();
   const { themeConfig } = useTheme();
@@ -133,9 +135,27 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
   const [localDoc, setLocalDoc] = useState<Estimate | null>(null);
   const [salesProductPickerItemId, setSalesProductPickerItemId] = useState<string | null>(null);
   const [detailEstimate, setDetailEstimate] = useState<Estimate | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailEstimate((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [issuingId, setIssuingId] = useState<string | null>(null);
-  const issueEstimate = async (estimate: Estimate) => {
+  const issueEstimate = guard('issueEstimate', async (estimate: Estimate) => {
     if (issuingId) return;
     setIssuingId(estimate.id);
     try {
@@ -148,7 +168,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       setIssuingId(null);
     }
-  };
+  });
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const customerDetailsCacheRef = useRef(new Map<string, Customer>());
   const [localRates, setLocalRates] = useState({ dRate: 0, tRate: 0, irRate: 0, irTaxId: '' });
@@ -354,7 +374,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
     ? showPriceListColumn ? 'sales-quote-line-product-layout--variant-and-price' : 'sales-quote-line-product-layout--variant-only'
     : showPriceListColumn ? 'sales-quote-line-product-layout--price-only' : 'sales-quote-line-product-layout--product-only';
 
-  const handleConvertToOrder = async (estimate: Estimate) => {
+  const handleConvertToOrder = guard('handleConvertToOrder', async (estimate: Estimate) => {
     if (!canPerform('SALES_QUOTES', 'convert')) {
       toast.error('No tienes permiso para convertir cotizaciones en órdenes');
       return;
@@ -404,9 +424,9 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       setConvertingId(null);
     }
-  };
+  });
 
-  const handleConvertEstimateDirect = async (estimate: Estimate, toCash = false) => {
+  const handleConvertEstimateDirect = guard('handleConvertEstimateDirect', async (estimate: Estimate, toCash = false) => {
     if (!canPerform('SALES_QUOTES', 'convert')) return void toast.error('No tienes permiso para convertir cotizaciones.');
     if (toCash && !hasOpenCash) return void toast.error('Abre una caja en esta sucursal antes de enviar la cotización a Caja.');
     if (convertingId) return;
@@ -449,7 +469,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       setConvertingId(null);
     }
-  };
+  });
 
   const filtered = data.filter(e => {
     const matchesStatus = statusFilter === 'ALL' || normalizeEstimateStatus(e.status) === statusFilter;
@@ -555,7 +575,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
     } as Partial<Estimate>;
   };
 
-  const handleSaveEstimate = async (_status: 'DRAFT' = 'DRAFT') => {
+  const handleSaveEstimate = guard('handleSaveEstimate', async (_status: 'DRAFT' = 'DRAFT') => {
     if (!localDoc) return;
     if (savingEstimateRef.current) return;
     const saveToastId = toast.loading('Guardando cotización como borrador...');
@@ -579,7 +599,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       savingEstimateRef.current = false;
     }
-  };
+  });
 
   const getCustomerPhone = (estimate: Estimate | null = localDoc): string | null => {
     if (!estimate) return null;

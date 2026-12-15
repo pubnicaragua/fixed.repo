@@ -66,6 +66,7 @@ import {
   type ExpenseTaxMode,
 } from './ExpenseVatFields';
 import { beginNotificationAction, completeNotificationAction, failNotificationAction } from '../../services/notification-action-coordinator';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface Props { data: Expense[]; summaryData?: ExpenseSummary; summaryLoading?: boolean; summaryError?: boolean; loading: boolean; onRefresh: () => void; supplierCatalog?: Supplier[]; expenseCategoryCatalog?: any[]; accountCatalog?: any[]; accountCatalogLoading?: boolean; canCreateCategoryInline?: boolean; pagination?: SalesPaginationControls; onSearchChange?: (value: string) => void; onDateChange?: (from?: string, to?: string) => void; purchaseAlert?: PurchaseAlertDetail; targetId?: string | null; onClearTargetId?: () => void; isSidebarCollapsed?: boolean; }
 type KpiFilter = { type: 'none' } | { type: 'draft' } | { type: 'pending' } | { type: 'category'; category: string };
@@ -98,6 +99,7 @@ const statusOpts = [
 ];
 
 export function GastosView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, supplierCatalog = [], expenseCategoryCatalog = [], accountCatalog = [], accountCatalogLoading = false, canCreateCategoryInline = false, pagination, onSearchChange, onDateChange, purchaseAlert, targetId, onClearTargetId, isSidebarCollapsed = true }: Props) {
+  const guard = useSingleFlight();
   const { canPerform, user } = useAuth();
   const queryClient = useQueryClient();
   const canCreateExpenseCategory = canPerform('ACCOUNTING_EXPENSE_CATEGORIES', 'create');
@@ -664,7 +666,7 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     }
   };
 
-  const handleConfirmExpenseImport = async (retryOnly = false) => {
+  const handleConfirmExpenseImport = guard('handleConfirmExpenseImport', async (retryOnly = false) => {
     if (!expenseImportPreview || !expenseImportAttemptId || importing || validatingExpenseImport) return;
     if (expenseImportPreviewStale) {
       toast.error('Espera a que la vista previa se actualice automáticamente antes de confirmar.');
@@ -736,7 +738,7 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
       setImportProgress(0);
       if (importCompleted) finishImport();
     }
-  };
+  });
 
   const finishImport = () => {
     if (expenseImportValidationTimerRef.current !== null) {
@@ -828,7 +830,7 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al actualizar', { id: updateToastId }); throw new Error('Update failed', { cause: e }); }
   };
 
-  const handleStatusAction = async (row: Expense, status: 'DRAFT' | 'PENDING') => {
+  const handleStatusAction = guard('handleStatusAction', async (row: Expense, status: 'DRAFT' | 'PENDING') => {
     if (status === 'PENDING' && !canExpensePerform(row, 'submit')) return;
     if (status === 'DRAFT' && !canExpensePerform(row, 'edit')) return;
     const statusToastId = toast.loading(status === 'DRAFT' ? 'Guardando gasto como borrador...' : 'Enviando gasto a pendientes...');
@@ -840,7 +842,7 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'No se pudo cambiar el estado del gasto', { id: statusToastId });
     }
-  };
+  });
 
   const openPaymentDialog = (row: Expense) => {
     if (!canExpensePerform(row, 'pay')) return;
@@ -851,7 +853,7 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     setPaymentValidationAttempted(false);
   };
 
-  const handlePayment = async () => {
+  const handlePayment = guard('handlePayment', async () => {
     if (!paymentExpense) return;
     if (!canExpensePerform(paymentExpense, 'pay')) return;
     setPaymentValidationAttempted(true);
@@ -881,9 +883,9 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     } finally {
       setPaymentLoading(false);
     }
-  };
+  });
 
-  const handleDeleteConfirm = async () => {
+  const handleDeleteConfirm = guard('handleDeleteConfirm', async () => {
     if (!pendingDeleteId) return;
     const pendingExpense = data.find((expense) => expense.id === pendingDeleteId)
       || (localDoc?.id === pendingDeleteId ? localDoc : null)
@@ -903,8 +905,8 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     } finally {
       setDeleteLoading(false);
     }
-  };
-  const handleCancelConfirm = async () => {
+  });
+  const handleCancelConfirm = guard('handleCancelConfirm', async () => {
     if (!pendingCancelId) return;
     const pendingExpense = data.find((expense) => expense.id === pendingCancelId)
       || (localDoc?.id === pendingCancelId ? localDoc : null)
@@ -926,8 +928,8 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     } finally {
       setCancelLoading(false);
     }
-  };
-  const handleSaveDoc = async (statusToSave: 'DRAFT' | 'PENDING' = 'PENDING') => {
+  });
+  const handleSaveDoc = guard('handleSaveDoc', async (statusToSave: 'DRAFT' | 'PENDING' = 'PENDING') => {
     const isNew = editingId === 'NEW';
     const currentStatus = String(localDoc?.status || 'DRAFT').toUpperCase();
     if (isNew ? !canPerform('PURCHASES_EXPENSES', 'create') : !canExpensePerform(localDoc, 'edit')) return;
@@ -995,7 +997,7 @@ export function GastosView({ data, summaryData, summaryLoading, summaryError, lo
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'Error al guardar el gasto', { id: saveToastId });
     }
-  };
+  });
 
   const handleCreateCategory = async () => {
     if (!canCreateExpenseCategory || !canCreateCategoryInline) return;

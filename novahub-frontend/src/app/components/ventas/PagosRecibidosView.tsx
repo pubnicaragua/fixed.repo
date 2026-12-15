@@ -62,6 +62,7 @@ import { RequiredReasonField } from '../ui/RequiredReasonField';
 import { CreditTermDateField } from './CreditTermDateField';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { getCreditTermDeadline, getCreditTermExtensionDays } from '../../utils/creditTerms';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface PagosRecibidosViewProps {
   data: PaymentReceived[];
@@ -231,6 +232,7 @@ const paymentDocumentNumber = (payment: PaymentReceived) =>
   payment.invoice?.customerLoan?.number || payment.invoice?.number || payment.creditNote?.number;
 
 export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, customers = [], credits = [], loansEnabled, paymentSource, onPaymentSourceChange, pagination, onSearchChange, dateFrom = '', dateTo = '', selectedBranchId, onDateRangeChange, salesAlert }: PagosRecibidosViewProps) {
+  const guard = useSingleFlight();
   const customerAdvances = useEnabledTenantFeatures().has('SALES_CUSTOMER_ADVANCES');
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, convertBetweenCurrencies, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
@@ -268,13 +270,31 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     if (!isCreating || !canTypeReceiptNumber) return;
     let alive = true;
     void paymentsService.getDocumentNumbers()
-      .then((series) => { const next = series.find((item) => item.prefix === 'PAG')?.nextNumber; if (alive && next) setSuggestedReceiptNumber(String(next).toUpperCase()); })
+      .then((series) => { const next = series.find((item) => item.prefix === 'PAG')?.nextNumber; if (alive && next) { const value = String(next).toUpperCase(); setSuggestedReceiptNumber(value); setTypedReceiptNumber((current) => current || value); } })
       .catch(() => undefined);
     return () => { alive = false; };
   }, [isCreating, canTypeReceiptNumber]);
   const [cashSession, setCashSession] = useState<CashRegisterSession | null>(null);
   const [cashLoading, setCashLoading] = useState(false);
   const [detailPayment, setDetailPayment] = useState<PaymentReceived | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailPayment((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [paymentReceipt, setPaymentReceipt] = useState<PaymentReceived | null>(null);
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const localDocRef = useRef<any>(null);
@@ -632,7 +652,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   };
 
   // Sync currency from topbar
-  const handleSave = async () => {
+  const handleSave = guard('handleSave', async () => {
     if (isCreating && !canPerform('SALES_PAYMENTS', 'pay')) return;
     if (!localDoc) return;
     if (!localDoc.customerId) { toast.error('Selecciona un cliente'); return; }
@@ -809,7 +829,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       localDocRef.current = null;
       setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setPartialPaymentEnabled(false); onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'No se pudo registrar el pago', { id: saveToastId }); }
-  };
+  });
 
   const handleExportPDF = async (row: PaymentReceived, format: PdfDownloadFormat = 'configured') => {
     const previewToastId = toast.loading('Preparando la previsualización del comprobante...');
@@ -967,7 +987,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [receiptCancelReason, setReceiptCancelReason] = useState('Facturas incorrectas');
   const [cancellingReceipt, setCancellingReceipt] = useState(false);
   const receiptToCancelChildren = (receiptToCancel?.payments || []).filter((child) => Number(child.amount || 0) > 0);
-  const cancelWholeReceipt = async () => {
+  const cancelWholeReceipt = guard('cancelWholeReceipt', async () => {
     if (!receiptToCancel || receiptCancelReason.trim().length < 3) return false;
     setCancellingReceipt(true);
     try {
@@ -984,7 +1004,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     } finally {
       setCancellingReceipt(false);
     }
-  };
+  });
 
   const columns: ColumnDef<PaymentReceived>[] = [
     { key: 'number', header: 'N° Pago', width: '120px', render: (val, row) => <EditableDocumentNumber kind="payments" id={row.id} number={receiptNumberLabel(String(val || ''))} onSaved={() => onRefresh()}><span className="text-[11px] font-black font-mono text-muted-foreground/60">{receiptNumberLabel(String(val || '')) || '—'}</span></EditableDocumentNumber> },
@@ -1167,6 +1187,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     <Input
                       value={typedReceiptNumber}
                       onChange={(event) => setTypedReceiptNumber(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))}
+                      onBlur={() => { if (!typedReceiptNumber.trim() && suggestedReceiptNumber) setTypedReceiptNumber(suggestedReceiptNumber); }}
                       placeholder={suggestedReceiptNumber || 'Automático'}
                       maxLength={30}
                       aria-label="Número del recibo"
@@ -1174,7 +1195,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                       {suggestedReceiptNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedReceiptNumber}</strong>. </> : 'Automático. '}
-                      Puede escribir uno propio; se valida que no esté usado ni vetado en Configuración de ventas. Vacío = el siguiente de la serie.
+                      Puede editarlo; se valida que no esté usado ni vetado en Configuración de ventas. Si lo deja vacío vuelve el siguiente de la serie.
                     </p>
                   </div>
                 )}

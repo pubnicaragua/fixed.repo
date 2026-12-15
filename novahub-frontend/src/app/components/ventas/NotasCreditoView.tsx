@@ -75,6 +75,7 @@ import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { CustomerCreditRemindersButton } from './CustomerCreditRemindersDialog';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface NotasCreditoViewProps {
   data: CreditDocument[];
@@ -145,6 +146,7 @@ const toNonNegativeQuantity = (value: string | number) => {
 };
 
 export function NotasCreditoView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, customers = [], customersError = false, employees = [], products = [], productsLoading = false, productsError = false, warehouses = [], pagination, onSearchChange, dateFrom = '', dateTo = '', onDateRangeChange }: NotasCreditoViewProps) {
+  const guard = useSingleFlight();
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount, convertBetweenCurrencies } = useCurrency();
   const { user, canPerform, selectedBranchId } = useAuth();
   const queryClient = useQueryClient();
@@ -169,6 +171,24 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   const deferredPlanInstallmentAmount = useDebouncedValue(localDoc?.installmentAmount);
   const [salesProductPickerItemId, setSalesProductPickerItemId] = useState<string | null>(null);
   const [detailCredit, setDetailCredit] = useState<CreditDocument | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailCredit((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [isCreating, setIsCreating] = useState(false);
   // Borrador sin terminar de una visita anterior: se ofrece retomarlo, no se reabre solo.
   const [pendingDraft, setPendingDraft] = useState<any | null>(null);
@@ -577,7 +597,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     });
   };
 
-  const handleSave = async (closeAfterSave = true) => {
+  const handleSave = guard('handleSave', async (closeAfterSave = true) => {
     if (!localDoc) return;
     setCreditReasonAttempted(true);
     if (!localDoc.customerId) return void toast.error('Selecciona un cliente');
@@ -676,9 +696,9 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo guardar el crédito', { id: saveToastId });
       return false;
     }
-  };
+  });
 
-  const handleApprove = async (id: string) => {
+  const handleApprove = guard('handleApprove', async (id: string) => {
     if (!canPerform('SALES_CREDIT_NOTES', 'issue')) return;
     if (id === localDoc?.id) {
       const saved = await handleSave(false);
@@ -693,9 +713,9 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo aprobar el crédito', { id: approveToastId });
     }
-  };
+  });
 
-  const handleIssue = async (id: string) => {
+  const handleIssue = guard('handleIssue', async (id: string) => {
     if (!canPerform('SALES_CREDIT_NOTES', 'issue')) return;
     if (id === localDoc?.id && localDoc?.planEnabled && localDoc?.planCalculationMode === 'MANUAL') {
       const saved = await handleSave(false);
@@ -710,7 +730,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo aprobar el crédito', { id: issueToastId });
     }
-  };
+  });
 
   const openPayment = (credit: CreditDocument) => {
     setPaymentCredit(credit);
@@ -726,7 +746,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     setPartialPaymentEnabled(defaultCreditAmount + 0.01 < creditBalance);
   };
 
-  const handlePayment = async () => {
+  const handlePayment = guard('handlePayment', async () => {
     if (!canPerform('SALES_CREDIT_NOTES', 'pay')) return;
     if (!paymentCredit) return;
     const effectiveLines = paymentLines
@@ -887,7 +907,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       setPaymentLoading(false);
     }
-  };
+  });
 
   const handleExportPDF = async (row: CreditDocument, format: PdfDownloadFormat = 'configured') => {
     const previewToastId = toast.loading('Preparando el comprobante de crédito o préstamo...');
@@ -999,7 +1019,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     }
   };
 
-  const handleSendToCash = async (credit: CreditNote) => {
+  const handleSendToCash = guard('handleSendToCash', async (credit: CreditNote) => {
     if (!canPerform('SALES_CREDIT_NOTES', 'send')) return;
     const status = normalizeStatus(credit.status);
     const balance = Number(credit.balance ?? Number(credit.total || 0) - Number(credit.amountPaid || 0));
@@ -1017,7 +1037,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo enviar el crédito a caja', { id: sendToastId });
     }
-  };
+  });
 
   const buildCreditPanel = (row: CreditDocument): SalesDocumentPanelData => ({
     id: row.id,

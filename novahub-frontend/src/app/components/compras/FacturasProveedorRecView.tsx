@@ -40,6 +40,7 @@ import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { calculateNextRecurringDate, getMonthlyRecurrenceFactor, RecurrenceScheduleFields, recurrenceFrequencyOptions } from '../ui/RecurrenceScheduleFields';
 import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/ProductCatalogOptions';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface Props { data: RecurringSupplierInvoice[]; summaryData?: RecurringSupplierInvoiceSummary; summaryLoading?: boolean; summaryError?: boolean; loading: boolean; onRefresh: () => void; supplierCatalog?: Supplier[]; productCatalog?: any[]; warehouseCatalog?: any[]; pagination?: SalesPaginationControls; onSearchChange?: (value: string) => void; }
 
@@ -133,6 +134,7 @@ function calculateRecurringInvoiceTotals(items: any[]) {
 }
 
 export function FacturasProveedorRecView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, supplierCatalog = [], productCatalog = [], warehouseCatalog = [], pagination, onSearchChange }: Props) {
+  const guard = useSingleFlight();
   const { units: measureUnits } = useProductCatalogOptions();
   const itemAllowsFractions = (item: any) => unitAllowsFractions(item?.unit || productCatalog.find((product: any) => String(product.id) === String(item?.productId))?.unit, measureUnits);
   const { canPerform, user } = useAuth();
@@ -327,7 +329,7 @@ export function FacturasProveedorRecView({ data, summaryData, summaryLoading, su
     catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al actualizar'); throw new Error('Update failed', { cause: e }); }
   };
 
-  const handleStatusAction = async (row: RecurringSupplierInvoice) => {
+  const handleStatusAction = guard('handleStatusAction', async (row: RecurringSupplierInvoice) => {
     const current = String((row as any).status || '').toUpperCase();
     const status = current === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
     const action = status === 'ACTIVE' ? 'resume' : 'pause';
@@ -341,7 +343,7 @@ export function FacturasProveedorRecView({ data, summaryData, summaryLoading, su
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'No se pudo cambiar el estado', { id: statusToastId });
     }
-  };
+  });
 
   const executeRecurringAction = async (action: 'cancel' | 'delete', ids: (string | number)[], reason?: string) => {
     const permission = action === 'cancel' ? 'cancel' : 'delete';
@@ -400,7 +402,7 @@ export function FacturasProveedorRecView({ data, summaryData, summaryLoading, su
     );
   };
 
-  const handleSaveDoc = async () => {
+  const handleSaveDoc = guard('handleSaveDoc', async () => {
     if (!localDoc?.supplierId) return toast.error('Seleccione un proveedor');
     if (!localDoc.startDate) return toast.error('Debe configurar la fecha de inicio');
     if (!localDoc?.nextInvoiceDate) return toast.error('Debe configurar la próxima fecha de compra');
@@ -456,7 +458,7 @@ export function FacturasProveedorRecView({ data, summaryData, summaryLoading, su
     } catch (e: any) { 
         toast.error(e?.response?.data?.message || e?.message || 'Error al guardar la compra recurrente', { id: saveToastId });
     }
-  };
+  });
 
   const handleDeleteItem = (idx: number) => {
     if (!localDoc) return;

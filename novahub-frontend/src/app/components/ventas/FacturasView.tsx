@@ -1200,7 +1200,20 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     setCreditExcludedDates([]);
   };
 
+  // Evita el doble envío: el estado `creditLoading` se actualiza de forma asíncrona y un doble clic rápido lo atravesaría.
+  const creditSubmitInFlight = useRef(false);
+
   const handleSendInvoiceToCredit = async () => {
+    if (creditSubmitInFlight.current) return;
+    creditSubmitInFlight.current = true;
+    try {
+      await sendInvoiceToCredit();
+    } finally {
+      creditSubmitInFlight.current = false;
+    }
+  };
+
+  const sendInvoiceToCredit = async () => {
     if (!canPerform('SALES_INVOICES', 'sendToCredit')) {
       toast.error('No tienes permiso para enviar facturas a crédito');
       return;
@@ -1292,6 +1305,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       toast.success(`Factura ${creditResult.invoice.number || invoice.number || invoice.id.slice(0, 8)} enviada a Créditos por su saldo pendiente`, { id: creditToastId });
       setCreditInvoice(null);
       setCreditInvoiceWasDraft(false);
+      // El panel de detalle refleja el nuevo estado de inmediato, sin esperar al refresco de la lista.
+      setDetailInvoice((current) => (current?.id === invoice.id ? { ...current, ...creditResult.invoice, status: 'CREDIT' as Invoice['status'] } : current));
       if (localDoc?.id === invoice.id) {
         setEditingId(null);
         setIsCreating(false);
@@ -1313,7 +1328,19 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     }
   };
 
+  const paymentSubmitInFlight = useRef(false);
+
   const handleInvoicePayment = async () => {
+    if (paymentSubmitInFlight.current) return;
+    paymentSubmitInFlight.current = true;
+    try {
+      await submitInvoicePayment();
+    } finally {
+      paymentSubmitInFlight.current = false;
+    }
+  };
+
+  const submitInvoicePayment = async () => {
     if (!paymentInvoice) return;
     const cashControlAlreadyLinked = Boolean(paymentInvoice.registerId || paymentInvoice.sessionId);
     const maxAmount = getInvoiceBalance(paymentInvoice);
@@ -1562,7 +1589,16 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       });
       if (paymentForVoucher) setPaymentVoucher({ payment: paymentForVoucher, invoice: updatedPaymentInvoice, remaining, change: paymentChangeInInvoiceCurrency });
       setPaymentDialogOpen(false);
+      // El panel de detalle muestra el nuevo estado y sus acciones sin cerrarlo y volver a abrirlo.
+      setDetailInvoice((current) => (current?.id === invoice.id ? { ...current, ...updatedPaymentInvoice } : current));
       await onRefresh();
+      if (detailInvoice?.id === invoice.id) {
+        try {
+          setDetailInvoice(await invoicesService.getById(invoice.id));
+        } catch (error) {
+          console.warn('No se pudo actualizar el detalle de la factura pagada.', error);
+        }
+      }
     } catch (e: any) {
       console.error('Error al pagar factura:', e);
       const msg = e.response?.data?.message || e.message || 'No se pudo registrar el pago';

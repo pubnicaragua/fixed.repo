@@ -43,6 +43,7 @@ import { clearSalesEditorDraft, getSalesEditorDraftKey, readSalesEditorDraft, wr
 import { normalizeCurrency, roundCurrencyNumber, summarizeAmountsByCurrency, type SupportedCurrency } from '../../utils/currency';
 import { normalizeSalesExtraCharges } from '../../utils/salesCharges';
 import { initialDocumentExchangeRate } from '../../utils/currency';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 const toNonNegativeQuantity = (value: string | number, max?: number) => {
   const parsed = Number(value);
@@ -191,6 +192,7 @@ const statusOptions = [
 ];
 
 export function DevolucionesView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, customers = [], invoices = [], products = [], warehouses = [], pagination, onSearchChange, dateFrom = '', dateTo = '', selectedBranchId, onDateRangeChange, targetReturnId, onClearTargetReturnId, onCreated, salesAlert }: DevolucionesViewProps) {
+  const guard = useSingleFlight();
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
   const { themeConfig } = useTheme();
@@ -204,6 +206,24 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const [localDoc, setLocalDoc] = useState<any>(null);
   const [editorInvoice, setEditorInvoice] = useState<Invoice | null>(null);
   const [detailReturn, setDetailReturn] = useState<SalesReturn | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailReturn((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   useEffect(() => {
     if (!targetReturnId || !data.some((row) => row.id === targetReturnId)) return;
@@ -356,7 +376,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     Number(item.quantity || 0) + 0.0001 < Number(item.originalQuantity || item.quantity || 0),
   ));
 
-  const handleSave = async () => {
+  const handleSave = guard('handleSave', async () => {
     if (!localDoc) return;
     if (!localDoc.customerId) { toast.error('Selecciona un cliente'); return; }
     if (!localDoc.invoiceId) { toast.error('Selecciona la factura de origen'); return; }
@@ -430,7 +450,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
       localDocRef.current = null;
       setIsCreating(false); setEditingId(null); commitLocalDoc(null); await onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'No se pudo guardar', { id: saveToastId }); }
-  };
+  });
 
   const handleExportPDF = async (row: SalesReturn, format: PdfDownloadFormat = 'configured') => {
     const previewToastId = toast.loading('Preparando la previsualización de la nota de crédito...');
@@ -485,7 +505,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     reason: row.reason,
   });
 
-  const handleApprove = async (id: string) => {
+  const handleApprove = guard('handleApprove', async (id: string) => {
     if (!canPerform('SALES_RETURNS', 'approve')) return;
     const approveToastId = toast.loading('Aprobando nota de crédito...');
     try {
@@ -493,9 +513,9 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
       toast.success('Nota de crédito aprobada; lista para aplicar', { id: approveToastId });
       onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al aprobar', { id: approveToastId }); }
-  };
+  });
 
-  const handleProcess = async (id: string) => {
+  const handleProcess = guard('handleProcess', async (id: string) => {
     if (!canPerform('SALES_RETURNS', 'process')) return;
     const processToastId = toast.loading('Aplicando saldo y actualizando inventario...');
     try {
@@ -503,7 +523,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
       toast.success('Nota de crédito aplicada; inventario y saldo actualizados', { id: processToastId });
       onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al aplicar la nota de crédito', { id: processToastId }); }
-  };
+  });
 
   // Get invoices for selected customer
   const invoiceCatalog = editorInvoice && !invoices.some((invoice) => invoice.id === editorInvoice.id)

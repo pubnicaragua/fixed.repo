@@ -42,6 +42,7 @@ import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { SalesListToolbar } from '../ventas/SalesListToolbar';
 import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/ProductCatalogOptions';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface Props {
   data: SupplierInvoice[];
@@ -83,6 +84,7 @@ function calcItemTax(item: any): { taxBase: number; taxRate: number; taxAmount: 
 }
 
 export function FacturasProveedorView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, draftInvoiceFromOrder, onDraftConsumed, onRegisterPaymentFromInvoice, supplierCatalog = [], productCatalog = [], pagination, onSearchChange, onStatusChange, purchaseAlert, targetId, onClearTargetId, selectedBranchId }: Props) {
+  const guard = useSingleFlight();
   const { units: measureUnits } = useProductCatalogOptions();
   const itemAllowsFractions = (item: any) => unitAllowsFractions(item?.unit || productCatalog.find((product: any) => String(product.id) === String(item?.productId))?.unit, measureUnits);
   const { canPerform, user } = useAuth();
@@ -262,7 +264,7 @@ export function FacturasProveedorView({ data, summaryData, summaryLoading, summa
     catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al actualizar', { id: updateToastId }); }
   };
 
-  const handleCancelConfirm = async () => {
+  const handleCancelConfirm = guard('handleCancelConfirm', async () => {
     if (!pendingCancelIds?.length || !canPerform('PURCHASES_RECEIPTS', 'read') || !canPerform('PURCHASES_RECEIPTS', 'cancelInvoice')) return;
     if (!cancelReason.trim()) { setCancelReasonAttempted(true); return false; }
     const ids = pendingCancelIds;
@@ -284,9 +286,9 @@ export function FacturasProveedorView({ data, summaryData, summaryLoading, summa
     } finally {
       setCancelLoading(false);
     }
-  };
+  });
 
-  const handleSaveDoc = async () => {
+  const handleSaveDoc = guard('handleSaveDoc', async () => {
     const canSaveInvoice = editingId === 'NEW'
       ? canPerform('PURCHASES_RECEIPTS', 'read') && canPerform('PURCHASES_RECEIPTS', 'registerInvoice')
       : canPerform('PURCHASES_RECEIPTS', 'read') && canPerform('PURCHASES_RECEIPTS', 'edit');
@@ -364,7 +366,7 @@ export function FacturasProveedorView({ data, summaryData, summaryLoading, summa
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'Error al guardar la factura', { id: saveToastId });
     }
-  };
+  });
 
   const uploadInvoiceAttachments = async (invoiceId: string) => {
     for (const file of attachmentFiles) {

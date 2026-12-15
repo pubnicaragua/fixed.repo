@@ -54,6 +54,7 @@ import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { fetchAllReportPages } from '../../hooks/useTenantQuery';
 import { firstReadable } from '../../utils/displayText';
 import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/ProductCatalogOptions';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface Props { data: PurchaseReceipt[]; summaryData?: PurchaseReceiptSummary; summaryLoading?: boolean; summaryError?: boolean; summarySearch?: string; loading: boolean; onRefresh: () => void; supplierCatalog?: Supplier[]; accountCatalog?: any[]; warehouseCatalog?: Warehouse[]; orderCatalog?: PurchaseOrder[]; productCatalog?: any[]; productCategories?: any[]; selectedBranchId?: string; pagination?: SalesPaginationControls; onSearchChange?: (value: string) => void; purchaseAlert?: PurchaseAlertDetail; targetId?: string | null; onClearTargetId?: () => void; }
 
@@ -310,6 +311,7 @@ async function uploadReceiptPaymentEvidence(files: File[], invoiceId: string, pa
 }
 
 function ReceiptPaymentDialog({ draft, onClose, onSaved, onRegisterInvoice, accountingConnectionEnabled, financeConnectionEnabled, canPay, canRegisterInvoice }: { draft: ReceiptPaymentDraft | null; onClose: () => void; onSaved: () => void; onRegisterInvoice: (payload: { draft: ReceiptPaymentDraft; number: string; date: string; dueDate: string; files: File[] }) => Promise<any>; accountingConnectionEnabled: boolean; financeConnectionEnabled: boolean; canPay: boolean; canRegisterInvoice: boolean }) {
+  const guard = useSingleFlight();
   const { displayCurrency, baseCurrency, exchangeRate: globalRate, convertBetweenCurrencies, toBaseAmount, formatConvertedAmount, formatExplicitAmount } = useCurrency();
   const [paymentLines, setPaymentLines] = useState<ReceiptPaymentLine[]>([]);
   const [partialPaymentEnabled, setPartialPaymentEnabled] = useState(false);
@@ -358,7 +360,7 @@ function ReceiptPaymentDialog({ draft, onClose, onSaved, onRegisterInvoice, acco
     onClose();
   };
 
-  const handleRegisterInvoice = async () => {
+  const handleRegisterInvoice = guard('handleRegisterInvoice', async () => {
     if (!draft) return;
     if (!canRegisterInvoice) return toast.error('Tu rol no permite registrar facturas de proveedor.');
     setInvoiceValidationAttempted(true);
@@ -385,9 +387,9 @@ function ReceiptPaymentDialog({ draft, onClose, onSaved, onRegisterInvoice, acco
     } finally {
       setInvoiceSaving(false);
     }
-  };
+  });
 
-  const handleSubmit = async () => {
+  const handleSubmit = guard('handleSubmit', async () => {
     if (!draft) return;
     if (!canPay) return toast.error('Tu rol no permite registrar pagos a proveedores.');
     setPaymentValidationAttempted(true);
@@ -459,7 +461,7 @@ function ReceiptPaymentDialog({ draft, onClose, onSaved, onRegisterInvoice, acco
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const paymentBaseAmount = draft
     ? Number(paymentLines.reduce((sum, line) => sum + toBaseAmount(
@@ -616,6 +618,7 @@ function ReceiptPaymentDialog({ draft, onClose, onSaved, onRegisterInvoice, acco
 }
 
 export function RecepcionesCompraView({ data, summaryData, summaryLoading, summaryError, summarySearch, loading, onRefresh, supplierCatalog = [], warehouseCatalog = [], orderCatalog = [], productCatalog = [], productCategories = [], selectedBranchId = '', pagination, onSearchChange, purchaseAlert, targetId, onClearTargetId }: Props) {
+  const guard = useSingleFlight();
   const { units: measureUnits } = useProductCatalogOptions();
   const itemAllowsFractions = (item: any) => unitAllowsFractions(item?.unit || productCatalog.find((product: any) => String(product.id) === String(item?.productId))?.unit, measureUnits);
   const { canPerform, user } = useAuth();
@@ -648,6 +651,24 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
   
   const [editingId, setEditingId] = useState<string | null>(null);
   const [detailReceipt, setDetailReceipt] = useState<PurchaseReceipt | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailReceipt((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [localDoc, setLocalDoc] = useState<Partial<PurchaseReceipt> | null>(null);
   const [receiptValidationAttempted, setReceiptValidationAttempted] = useState(false);
   const [warehouseValidationAttempted, setWarehouseValidationAttempted] = useState(false);
@@ -1102,7 +1123,7 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
     catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al actualizar', updateToastId ? { id: updateToastId } : undefined); throw new Error('Update failed'); }
   };
 
-  const handleReceiveReceipt = async (receiptId: string) => {
+  const handleReceiveReceipt = guard('handleReceiveReceipt', async (receiptId: string) => {
     if (!canPerform('PURCHASES_RECEIPTS', 'read') || !canPerform('PURCHASES_RECEIPTS', 'receive')) return;
     const receiveToastId = toast.loading('Procesando recepción e inventario...');
     try {
@@ -1117,9 +1138,9 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo procesar la recepción', { id: receiveToastId });
     }
-  };
+  });
 
-  const handleCancelConfirm = async () => {
+  const handleCancelConfirm = guard('handleCancelConfirm', async () => {
     if (!pendingCancelIds?.length || !canPerform('PURCHASES_RECEIPTS', 'read') || !canPerform('PURCHASES_RECEIPTS', 'cancel')) return;
     if (!cancelReason.trim()) { setCancelReasonAttempted(true); return false; }
     const ids = pendingCancelIds;
@@ -1156,7 +1177,7 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
     } finally {
       setCancelLoading(false);
     }
-  };
+  });
 
   const openPaymentModal = (receipt: any, invoice?: any, invoiceOnly = false) => {
     const canRegisterInvoice = canPerform('PURCHASES_RECEIPTS', 'read') && canPerform('PURCHASES_RECEIPTS', 'registerInvoice');
@@ -1215,7 +1236,7 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
     setCreditQuantities(Object.fromEntries((receipt.items || []).map((item: any) => [item.id, 0])));
   };
 
-  const handleCreateCreditFromReceipt = async () => {
+  const handleCreateCreditFromReceipt = guard('handleCreateCreditFromReceipt', async () => {
     if (!creditDraft || !canPerform('PURCHASES_RECEIPTS', 'read') || !canPerform('PURCHASES_RETURNS', 'create')) return;
     setCreditCreationAttempted(true);
     const items = Object.entries(creditQuantities)
@@ -1249,9 +1270,9 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
     } finally {
       setCreditLoading(false);
     }
-  };
+  });
 
-  const handleSaveDoc = async () => {
+  const handleSaveDoc = guard('handleSaveDoc', async () => {
     const canEdit = editingId === 'NEW'
       ? canPerform('PURCHASES_RECEIPTS', 'create')
       : canPerform('PURCHASES_RECEIPTS', 'read') && canPerform('PURCHASES_RECEIPTS', 'edit');
@@ -1331,9 +1352,9 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'Error al guardar la recepción', { id: saveToastId });
     }
-  };
+  });
 
-  const registerInvoiceFromPaymentModal = async ({ draft, number, date, dueDate, files }: { draft: ReceiptPaymentDraft; number: string; date: string; dueDate: string; files: File[] }) => {
+  const registerInvoiceFromPaymentModal = guard('registerInvoiceFromPaymentModal', async ({ draft, number, date, dueDate, files }: { draft: ReceiptPaymentDraft; number: string; date: string; dueDate: string; files: File[] }) => {
     if (!canPerform('PURCHASES_RECEIPTS', 'read') || !canPerform('PURCHASES_RECEIPTS', 'registerInvoice')) {
       throw new Error('Tu rol no permite registrar facturas de proveedor.');
     }
@@ -1376,7 +1397,7 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
     onRefresh();
     void queryClient.invalidateQueries({ queryKey: ['purchases'] });
     return response;
-  };
+  });
 
   const handleDeleteItem = (idx: number) => {
     setLocalDoc((current) => {

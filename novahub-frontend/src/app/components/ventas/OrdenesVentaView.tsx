@@ -68,6 +68,7 @@ import { flotaService, type TripCostInput } from '../../services/flota.service';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { roundDecimal } from '../../utils/currency';
 import { cajaService } from '../../services/caja.service';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface OrdenesVentaViewProps {
   data: SalesOrder[];
@@ -130,6 +131,7 @@ const getOrderWorkflowIssues = (order: SalesOrder | null | undefined): string[] 
 };
 
 export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, onGenerateInvoice, targetOrderId, onClearTargetOrderId, customers = [], products = [], productsLoading = false, productsError = false, warehouses = [], employees = [], pagination, onSearchChange, dateFrom = '', dateTo = '', onDateRangeChange, selectedBranchId = '', statusFilter: controlledStatusFilter, onStatusFilterChange, salesAlert }: OrdenesVentaViewProps) {
+  const guard = useSingleFlight();
   const destinationPricingEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount, formatAmount } = useCurrency();
   const { user, canPerform } = useAuth();
@@ -152,6 +154,24 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
   const [localDoc, setLocalDoc] = useState<SalesOrder | null>(null);
   const [salesProductPickerItemId, setSalesProductPickerItemId] = useState<string | null>(null);
   const [detailOrder, setDetailOrder] = useState<SalesOrder | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailOrder((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const [columnConfigOpen, setColumnConfigOpen] = useState(false);
   const tablePreferences = useUserViewPreferences('sales.orders');
@@ -273,7 +293,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
   }, [highlightedAlertId]);
 
   const [approvingOrderId, setApprovingOrderId] = useState('');
-  const handleApproveOrder = async (order: SalesOrder) => {
+  const handleApproveOrder = guard('handleApproveOrder', async (order: SalesOrder) => {
     if (!canPerform('SALES_ORDERS', 'approve') || approvingOrderId) return;
     setApprovingOrderId(order.id);
     try {
@@ -286,9 +306,9 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       setApprovingOrderId('');
     }
-  };
+  });
 
-  const handleInvoiceOrder = async (order: SalesOrder, toCash = false) => {
+  const handleInvoiceOrder = guard('handleInvoiceOrder', async (order: SalesOrder, toCash = false) => {
     if (!canPerform('SALES_ORDERS', 'convert')) {
       toast.error('No tienes permiso para convertir órdenes en facturas');
       return;
@@ -365,7 +385,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       setInvoicingOrderId(null);
     }
-  };
+  });
 
   const handleWhatsApp = async (order: SalesOrder) => {
     const phone = resolveCustomerPhone(order.customerId, order.customer, customers, order.customCustomerPhone);
@@ -613,7 +633,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
     status,
   } as Partial<SalesOrder>);
 
-  const handleSaveOrder = async (status: OrderWorkflowStatus, options?: { sendToCash?: boolean; onPersisted?: (order: SalesOrder) => Promise<void> }): Promise<boolean> => {
+  const handleSaveOrder = guard('handleSaveOrder', async (status: OrderWorkflowStatus, options?: { sendToCash?: boolean; onPersisted?: (order: SalesOrder) => Promise<void> }): Promise<boolean> => {
     if (!localDoc) return false;
     const sendToCash = options?.sendToCash === true;
     const saveStatus: OrderWorkflowStatus = sendToCash ? 'DRAFT' : status;
@@ -711,7 +731,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
     } finally {
       savingOrderRef.current = false;
     }
-  };
+  });
 
   const calculateRates = (doc: any) => {
     const sub = Number(doc?.subtotal || 0);

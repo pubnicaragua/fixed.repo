@@ -83,6 +83,7 @@ import { VoiceSaleComposer } from './VoiceSaleComposer';
 import { SalesImportWizard } from './importacion/SalesImportWizard';
 import { formatQuantityNumber, getCurrencyDecimalPlaces } from '../../utils/currency';
 import { firstReadable } from '../../utils/displayText';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface CartItem extends PosInvoiceItem {
   productId: string;
@@ -449,6 +450,7 @@ interface FacturacionCajaViewProps {
 }
 
 export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employees = [] }: FacturacionCajaViewProps) {
+  const guard = useSingleFlight();
   const { formatConvertedAmount: formatCurrency, formatExplicitAmount, displayCurrency, baseCurrency, exchangeRate: globalRate, convertBetweenCurrencies, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
   const salesIntegrationQuery = useSalesIntegrationPolicy();
@@ -770,7 +772,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     };
   }, [hasOpenCashSession, loadCashQueue, user?.tenantId]);
 
-  const handleClaimCashQueue = async (queue: InvoiceCashQueue) => {
+  const handleClaimCashQueue = guard('handleClaimCashQueue', async (queue: InvoiceCashQueue) => {
     if (!canClaimPosQueue) return;
     if (queueClaimingRef.current) return;
     if (!selectedRegisterId || !activeSession) {
@@ -798,9 +800,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       queueClaimingRef.current = null;
       setQueueClaimingId(null);
     }
-  };
+  });
 
-  const handleReleaseCashQueue = async (queue: InvoiceCashQueue) => {
+  const handleReleaseCashQueue = guard('handleReleaseCashQueue', async (queue: InvoiceCashQueue) => {
     if (!canReleasePosQueue) return;
     if (queueReleasingRef.current) return;
     queueReleasingRef.current = queue.id;
@@ -823,9 +825,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       queueReleasingRef.current = null;
       setQueueReleasingId(null);
     }
-  };
+  });
 
-  const handleReconcileCashQueue = async () => {
+  const handleReconcileCashQueue = guard('handleReconcileCashQueue', async () => {
     if (!canReconcilePosQueue) return;
     if (reconcilingQueueRef.current) return;
     reconcilingQueueRef.current = true;
@@ -841,7 +843,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       reconcilingQueueRef.current = false;
       setReconcilingQueue(false);
     }
-  };
+  });
 
   useEffect(() => {
     if (!canClaimPosQueue || !queueInvoice || !activeSession || !selectedRegisterId || !queueInvoice.claimToken) return;
@@ -919,7 +921,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     );
   };
 
-  const submitCashQueuePayment = async () => {
+  const submitCashQueuePayment = guard('submitCashQueuePayment', async () => {
     if (!canPayPosQueue) return;
     if (!queueInvoice || !activeSession || !selectedRegisterId || queueSubmittingRef.current) return;
     const queueReceipt = queueInvoice;
@@ -1001,7 +1003,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       queueSubmittingRef.current = false;
       setQueueSubmitting(false);
     }
-  };
+  });
 
   // --- Venta suspendida / reservada inter-sucursal ---
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
@@ -1695,7 +1697,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     }
   }, [selectedWarehouseId, productSearch]);
 
-  const handleHoldReservation = async (selection: HoldReservationSelection) => {
+  const handleHoldReservation = guard('handleHoldReservation', async (selection: HoldReservationSelection) => {
     if (!canCreatePosHold || (selection.payNow && !canPayPos)) return;
     if (holdSubmittingRef.current) return;
     if (!availabilityProduct) return;
@@ -1784,9 +1786,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       holdSubmittingRef.current = false;
       setHoldSubmitting(false);
     }
-  };
+  });
 
-  const submitHoldCreatePayment = async () => {
+  const submitHoldCreatePayment = guard('submitHoldCreatePayment', async () => {
     if (!canPayPos) return;
     if (!holdCreateDto || !activeSession || submittingRef.current) return;
     const holdTotal = calculateInvoiceSummary(
@@ -1877,7 +1879,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       submittingRef.current = false;
       setSubmitting(false);
     }
-  };
+  });
 
   const changePricingMode = (mode: PricingMode) => {
     if (mode === pricingMode) return;
@@ -2018,7 +2020,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     setShowPayment(true);
   };
 
-  const submitPayment = async (confirmedDuplicate = false) => {
+  const submitPayment = guard('submitPayment', async (confirmedDuplicate = false) => {
     if (holdCreateDto) {
       await submitHoldCreatePayment();
       return;
@@ -2200,7 +2202,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       submittingRef.current = false;
       setSubmitting(false);
     }
-  };
+  });
 
   const clearCart = () => {
     setCart([]);

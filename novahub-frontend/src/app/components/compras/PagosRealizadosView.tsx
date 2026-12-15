@@ -47,6 +47,7 @@ import { getPaymentLineDocumentAmount } from '../../utils/paymentSettlement';
 import { createReportWorkbook } from '../../utils/reportWorkbook';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { SupplierLoanPayablesPanel } from '../finanzas/SupplierLoansView';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface Props {
   data: PaymentMade[];
@@ -145,6 +146,7 @@ function groupMadePayments(rows: PaymentMade[], baseCurrency: string, globalRate
 }
 
 export function PagosRealizadosView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, supplierInvoices = [], supplierCatalog = [], draftPaymentFromInvoice, onDraftConsumed, pagination, onSearchChange, selectedBranchId = '', targetId, onClearTargetId }: Props) {
+  const guard = useSingleFlight();
   const { canPerform, user } = useAuth();
   const integrationPolicyQuery = usePurchasesIntegrationPolicy();
   const integrationPolicyReady = !integrationPolicyQuery.isFetching && !integrationPolicyQuery.isError && Boolean(integrationPolicyQuery.data);
@@ -171,6 +173,24 @@ export function PagosRealizadosView({ data, summaryData, summaryLoading, summary
   useSuggestedCheckNumbers(paymentLines, setPaymentLines);
   const [partialPaymentEnabled, setPartialPaymentEnabled] = useState(false);
   const [detailPayment, setDetailPayment] = useState<PaymentMade | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailPayment((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [paymentEvidenceFiles, setPaymentEvidenceFiles] = useState<File[]>([]);
   const consumedInvoiceDraftRef = useRef<Partial<PaymentMade> | null>(null);
   const groupedPayments = useMemo(() => groupMadePayments(data, baseCurrency, globalRate, toBaseAmount), [data, baseCurrency, globalRate, toBaseAmount]);
@@ -588,7 +608,7 @@ export function PagosRealizadosView({ data, summaryData, summaryLoading, summary
     }
   };
 
-  const handleSaveDoc = async () => {
+  const handleSaveDoc = guard('handleSaveDoc', async () => {
     const canSavePayment = editingId === 'NEW'
       ? canPerform('PURCHASES_PAYMENTS', 'read') && canPerform('PURCHASES_PAYMENTS', 'pay')
       : canPerform('PURCHASES_PAYMENTS', 'read') && canPerform('PURCHASES_PAYMENTS', 'edit');
@@ -715,7 +735,7 @@ export function PagosRealizadosView({ data, summaryData, summaryLoading, summary
     } catch (e: any) { 
         toast.error(e?.response?.data?.message || e?.message || 'Error al registrar', { id: saveToastId });
     }
-  };
+  });
 
   const currentBills = paymentInvoiceLookupQuery.data || bills.filter((b) => {
     if (!localDoc?.supplierId) return false;

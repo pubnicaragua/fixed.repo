@@ -73,6 +73,7 @@ import { firstReadable } from '../../utils/displayText';
 import { DEFAULT_EXCHANGE_RATE } from '../../utils/currency';
 import { roundDecimal } from '../../utils/currency';
 import { normalizePurchaseOrderQuantity } from '../../utils/purchaseOrderQuantity';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface Props {
   data: PurchaseOrder[];
@@ -1065,6 +1066,7 @@ const buildPendingPurchaseCatalogFromRow = (row: PurchaseImportRow, priceCurrenc
 });
 
 export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, supplierCatalog = [], warehouseCatalog = [], selectedBranchId = '', productCatalog = [], productCategories = [], isSidebarCollapsed = true, pagination, onSearchChange, onStatusChange, purchaseAlert, targetId, onClearTargetId, initialStatus, prefillDoc, onPrefillHandled, onApprovedToReceipt }: Props) {
+  const guard = useSingleFlight();
   const { canPerform, user } = useAuth();
   const { units: measureUnits } = useProductCatalogOptions();
   const { data: cancellationRows } = useOrderCancellations('PURCHASE_ORDER');
@@ -1782,7 +1784,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     toast.success('Reporte de incidencias descargado');
   }, [importData]);
 
-  const handlePurchaseImportConfirm = async () => {
+  const handlePurchaseImportConfirm = guard('handlePurchaseImportConfirm', async () => {
     const validRows = importData.filter((row) => !row._hasError);
     if (!validRows.length) return toast.error('No hay filas válidas para importar');
     if (similarPurchaseGroups.length > 0) {
@@ -1810,7 +1812,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     }
     setImportConfirmText('');
     setImportConfirmOpen(true);
-  };
+  });
 
   const resolvePurchaseSimilarity = useCallback((group: SimilarProductGroup, match?: SimilarProductMatch, variant?: { id: string; sku: string }) => {
     if (!match?.id) return;
@@ -1903,7 +1905,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     toast.info('La fila se creará como un producto nuevo al recepcionar la orden.');
   }, [importData, importProductIndex, products, similarPurchaseGroups, validateImportRows]);
 
-  const handleFinalPurchaseImport = async () => {
+  const handleFinalPurchaseImport = guard('handleFinalPurchaseImport', async () => {
     if (importConfirmText !== 'IMPORTAR' || !localDoc) return;
     const validRows = importData.filter((row) => !row._hasError);
     const skipped = importData.length - validRows.length;
@@ -1976,7 +1978,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
       setImporting(false);
       setImportProgress(0);
     }
-  };
+  });
 
   useEffect(() => {
     if (editingId) {
@@ -2333,7 +2335,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al actualizar', { id: updateToastId }); throw new Error('Update failed'); }
   };
 
-  const handleCancelConfirm = async () => {
+  const handleCancelConfirm = guard('handleCancelConfirm', async () => {
     if (!canPerform('PURCHASES_ORDERS', 'read') || !canPerform('PURCHASES_ORDERS', 'reject')) return;
     const requestedCancelIds = [...(pendingCancelId ? [pendingCancelId] : []), ...pendingBulkCancelIds];
     const cancelIds = requestedCancelIds.filter((id) => {
@@ -2359,9 +2361,9 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     } finally {
       setCancelLoading(false);
     }
-  };
+  });
 
-  const handleApproveOrder = async (orderId: string) => {
+  const handleApproveOrder = guard('handleApproveOrder', async (orderId: string) => {
     if (!canPerform('PURCHASES_ORDERS', 'read') || !canPerform('PURCHASES_ORDERS', 'approve')) return;
     if (!pendingApproveOrder || String(pendingApproveOrder.id) !== String(orderId) || !isPurchaseOrderInProcess(pendingApproveOrder.status)) return;
     setApproving(true);
@@ -2386,9 +2388,9 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     } finally {
       setApproving(false);
     }
-  };
+  });
 
-  const handleSubmitOrder = async (orderId: string) => {
+  const handleSubmitOrder = guard('handleSubmitOrder', async (orderId: string) => {
     if (!canPerform('PURCHASES_ORDERS', 'read') || !canPerform('PURCHASES_ORDERS', 'submit')) return;
     setSubmittingOrderId(orderId);
     const submitToastId = toast.loading('Enviando orden de compra a proceso...');
@@ -2403,7 +2405,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     } finally {
       setSubmittingOrderId(null);
     }
-  };
+  });
 
   const handleDownloadOrderPdf = async (order: Partial<PurchaseOrder>, format: PdfDownloadFormat = 'configured') => {
     const pdfToastId = toast.loading('Generando PDF de la orden de compra...');
@@ -2489,7 +2491,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
   });
 
   // Órdenes aprobadas cuya recepción quedó sin procesar (empresas con ingreso directo).
-  const handleEnterStock = async (orderId: string) => {
+  const handleEnterStock = guard('handleEnterStock', async (orderId: string) => {
     const toastId = toast.loading('Ingresando al inventario...');
     try {
       await purchaseOrdersService.approve(orderId);
@@ -2500,7 +2502,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     } finally {
       onRefresh();
     }
-  };
+  });
 
   const renderOrderDetailPanel = () => (<>
     <PriceUnlockDialog open={Boolean(previewOrder) && pricesLocked(previewOrder?.id)} onUnlock={() => setUnlockedOrderId(String(previewOrder?.id))} onClose={() => setPreviewOrder(null)} />
@@ -2528,7 +2530,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     />
   </>);
 
-  const handleSaveDoc = async (newStatus: 'DRAFT' | 'IN_PROCESS' = 'DRAFT') => {
+  const handleSaveDoc = guard('handleSaveDoc', async (newStatus: 'DRAFT' | 'IN_PROCESS' = 'DRAFT') => {
     if (editingId === 'NEW' ? !canPerform('PURCHASES_ORDERS', 'create') : !canPerform('PURCHASES_ORDERS', 'edit')) return;
     if (!localDoc?.supplierId) return toast.error('Debe seleccionar un proveedor');
     if (!fuelTrace && !String(localDoc.address || '').trim()) return toast.error('Debe ingresar la dirección');
@@ -2660,7 +2662,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
         toast.error(msg || 'Error al guardar la orden de compra', { id: saveToastId });
       }
     }
-  };
+  });
 
   const handleDeleteItem = (idx: number) => {
     if (!localDoc) return;

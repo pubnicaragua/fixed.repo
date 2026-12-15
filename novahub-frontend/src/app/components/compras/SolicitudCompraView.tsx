@@ -40,6 +40,7 @@ import { beginNotificationAction, completeNotificationAction } from '../../servi
 import { WORKFLOW_DEPENDENCIES, workflowDependencyState } from '../../types/workflow-dependencies';
 import { createReportWorkbook } from '../../utils/reportWorkbook';
 import { SalesListToolbar } from '../ventas/SalesListToolbar';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 const STATUS_STYLES: Record<string, string> = {
   DRAFT: 'bg-primary/10 text-primary',
@@ -114,6 +115,7 @@ interface SolicitudCompraViewProps {
 }
 
 export function SolicitudCompraView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, pagination, onSearchChange, onStatusChange, purchaseAlert, warehouseCatalog: _warehouseCatalog, supplierCatalog = [], selectedBranchId = '', supplierCatalogLoading = false, supplierCatalogError = false }: SolicitudCompraViewProps) {
+  const guard = useSingleFlight();
   const { user, canPerform } = useAuth();
   const canReadRequests = canPerform('PURCHASES_REQUESTS', 'read');
   const canExportRequests = canPerform('PURCHASES_REQUESTS', 'export');
@@ -144,6 +146,24 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
     return () => window.clearTimeout(timeout);
   }, [highlightedAlertId]);
   const [detailOpen, setDetailOpen] = useState<PurchaseRequest | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailOpen((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const fuelTrace = useEnabledTenantFeatures().has('SALES_FUEL_TRACE_REPORT');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [pendingApproveManagement, setPendingApproveManagement] = useState<PurchaseManagement | null>(null);
@@ -389,7 +409,7 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
     setPendingDeleteManagement(mgmt);
   };
 
-  const confirmDeleteManagement = async () => {
+  const confirmDeleteManagement = guard('confirmDeleteManagement', async () => {
     if (!canDeleteManagement || !pendingDeleteManagement || pendingDeleteManagement.status !== 'DRAFT') return;
     const mgmt = pendingDeleteManagement;
     setActionLoading(mgmt.id);
@@ -404,9 +424,9 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'Error al eliminar la gestión de compra', { id: deleteToastId });
     } finally { completeNotificationAction(actionToken); setActionLoading(null); }
-  };
+  });
 
-  const confirmSubmitManagement = async () => {
+  const confirmSubmitManagement = guard('confirmSubmitManagement', async () => {
     if (!canSubmitManagement || !pendingSubmitManagement) return;
     const mgmt = pendingSubmitManagement;
     setActionLoading(mgmt.id);
@@ -420,9 +440,9 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || 'Error al enviar la gestión a aprobación', { id: submitToastId });
     } finally { completeNotificationAction(actionToken); setActionLoading(null); }
-  };
+  });
 
-  const confirmApproveManagement = async () => {
+  const confirmApproveManagement = guard('confirmApproveManagement', async () => {
     if (!canApproveManagement) return;
     if (!pendingApproveManagement) return;
     const mgmt = pendingApproveManagement;
@@ -432,14 +452,14 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
     try { await purchaseManagementService.approve(mgmt.id); toast.success('Gestión aprobada', { id: approveToastId }); setPendingApproveManagement(null); onRefresh(); }
     catch (e: any) { toast.error(e?.message || 'Error al aprobar', { id: approveToastId }); }
     finally { completeNotificationAction(actionToken); setActionLoading(null); }
-  };
+  });
 
-  const handleRejectManagement = async (mgmt: PurchaseManagement) => {
+  const handleRejectManagement = guard('handleRejectManagement', async (mgmt: PurchaseManagement) => {
     if (!canRejectManagement) return;
     setPendingRejectManagement(mgmt);
-  };
+  });
 
-  const confirmRejectManagement = async (rejectReason: string) => {
+  const confirmRejectManagement = guard('confirmRejectManagement', async (rejectReason: string) => {
     if (!canRejectManagement) return;
     if (!pendingRejectManagement) return;
     const mgmt = pendingRejectManagement;
@@ -449,14 +469,14 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
     try { await purchaseManagementService.reject(mgmt.id, rejectReason || undefined); toast.success('Gestión rechazada', { id: rejectToastId }); setPendingRejectManagement(null); onRefresh(); }
     catch (e: any) { toast.error(e?.message || 'Error al rechazar', { id: rejectToastId }); }
     finally { completeNotificationAction(actionToken); setActionLoading(null); }
-  };
+  });
 
-  const handleConvertToOrder = async (mgmt: PurchaseManagement) => {
+  const handleConvertToOrder = guard('handleConvertToOrder', async (mgmt: PurchaseManagement) => {
     if (!canConvertManagement) return;
     setPendingConvertManagement(mgmt);
-  };
+  });
 
-  const confirmConvertToOrder = async () => {
+  const confirmConvertToOrder = guard('confirmConvertToOrder', async () => {
     if (!canConvertManagement) return;
     if (!pendingConvertManagement) return;
     const mgmt = pendingConvertManagement;
@@ -470,7 +490,7 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
       onRefresh();
     } catch (e: any) { toast.error(e?.message || 'Error al convertir', { id: convertToastId }); }
     finally { completeNotificationAction(actionToken); setActionLoading(null); }
-  };
+  });
 
   const handleRequestApprove = (req: PurchaseRequest) => {
     if (!canApproveRequests) return;
@@ -492,7 +512,7 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
     setPendingRequestAction(action);
   };
 
-  const confirmRequestAction = async (): Promise<boolean> => {
+  const confirmRequestAction = guard('confirmRequestAction', async (): Promise<boolean> => {
     if (!pendingRequestAction) return false;
     const { request: req, action } = pendingRequestAction;
     if (action === 'approve' && !canApproveRequests) return false;
@@ -524,7 +544,7 @@ export function SolicitudCompraView({ data, summaryData, summaryLoading, summary
       return false;
     }
     finally { completeNotificationAction(actionToken); setActionLoading(null); }
-  };
+  });
 
   const formatRequestAmount = (amount: number | string | undefined | null, currency?: string, rate?: number) =>
     formatConvertedAmount(Number(amount || 0), (currency || displayCurrency) as any, rate ?? globalRate);

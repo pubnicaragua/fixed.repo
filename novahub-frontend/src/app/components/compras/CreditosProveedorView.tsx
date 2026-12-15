@@ -40,6 +40,7 @@ import { fetchAllPaginatedRows } from '../../utils/export-utils';
 import { createReportWorkbook } from '../../utils/reportWorkbook';
 import { SalesListToolbar } from '../ventas/SalesListToolbar';
 import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/ProductCatalogOptions';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 interface Props { data: SupplierCredit[]; loading: boolean; onRefresh: () => void; supplierCatalog?: Supplier[]; supplierInvoices?: SupplierInvoice[]; productCatalog?: any[]; selectedBranchId?: string; pagination?: SalesPaginationControls; onSearchChange?: (value: string) => void; }
 
@@ -142,6 +143,7 @@ const statusOpts = [
 ];
 
 export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalog = [], supplierInvoices = [], productCatalog = [], selectedBranchId = '', pagination, onSearchChange }: Props) {
+  const guard = useSingleFlight();
   const { units: measureUnits } = useProductCatalogOptions();
   const itemAllowsFractions = (item: any) => unitAllowsFractions(item?.unit || productCatalog.find((product: any) => String(product.id) === String(item?.productId))?.unit, measureUnits);
   const { canPerform, user } = useAuth();
@@ -185,6 +187,24 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
   const openInvoicesQuery = useTenantQuery(['supplier-open-invoices', applyTarget?.supplierId || ''], (signal) => supplierInvoicesService.getAll({ supplierId: applyTarget?.supplierId, pageSize: 100 } as any, signal), { enabled: couponNeedsInvoice && Boolean(applyTarget?.supplierId) });
   const openInvoices = ((openInvoicesQuery.data as any)?.data || []).filter((invoice: any) => invoice.supplierId === applyTarget?.supplierId && String(invoice.status).toUpperCase() !== 'CANCELLED' && Number(invoice.balance || 0) > 0);
   const [detailCredit, setDetailCredit] = useState<SupplierCredit | null>(null);
+
+  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
+
+  useEffect(() => {
+
+    if (!Array.isArray(data)) return;
+
+    setDetailCredit((current) => {
+
+      if (!current) return current;
+
+      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
+
+      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
+
+    });
+
+  }, [data]);
   const [applyLoading, setApplyLoading] = useState(false);
   const [itemTypeFilter, setItemTypeFilter] = useState<'PRODUCT' | 'SERVICE'>('PRODUCT');
   const [importOpen, setImportOpen] = useState(false);
@@ -501,7 +521,7 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
     catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al actualizar'); throw new Error('Update failed', { cause: e }); }
   };
 
-  const handleIssueConfirm = async () => {
+  const handleIssueConfirm = guard('handleIssueConfirm', async () => {
     if (!pendingIssueId || !canPerform('PURCHASES_RETURNS', 'read') || !canPerform('PURCHASES_RETURNS', 'issue')) return;
     setIssueLoading(true);
     const toastId = toast.loading('Emitiendo crédito de proveedor...');
@@ -515,9 +535,9 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
     } finally {
       setIssueLoading(false);
     }
-  };
+  });
 
-  const handleApplyConfirm = async () => {
+  const handleApplyConfirm = guard('handleApplyConfirm', async () => {
     if (!applyTarget || !canPerform('PURCHASES_RETURNS', 'read') || !canPerform('PURCHASES_RETURNS', 'apply')) return;
     setApplyLoading(true);
     const toastId = toast.loading('Aplicando crédito de proveedor...');
@@ -532,7 +552,7 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
     } finally {
       setApplyLoading(false);
     }
-  };
+  });
 
   const recalculatedTotal = (localDoc?.items || []).reduce((acc, it) => acc + (Number(it.quantity || 0) * Number(it.unitPrice || 0)), 0);
   const creditSubtotal = recalculatedTotal;
@@ -551,7 +571,7 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
   const creditWithholdingTotal = creditTaxBase * creditWithholdingRate / 100;
   const creditGrandTotal = Math.max(0, creditTaxBase + creditTaxAmount - creditWithholdingTotal);
   
-  const handleSaveDoc = async () => {
+  const handleSaveDoc = guard('handleSaveDoc', async () => {
     if (editingId === 'NEW') {
       if (!canPerform('PURCHASES_RETURNS', 'create')) return;
     } else if (!canPerform('PURCHASES_RETURNS', 'read') || !canPerform('PURCHASES_RETURNS', 'edit')) return;
@@ -597,9 +617,9 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
     } catch (e: any) { 
         toast.error(e?.response?.data?.message || e?.message || 'Error al registrar', { id: saveToastId });
     }
-  };
+  });
 
-  const handleVoidConfirm = async () => {
+  const handleVoidConfirm = guard('handleVoidConfirm', async () => {
     if (!pendingVoidId || !canPerform('PURCHASES_RETURNS', 'read') || !canPerform('PURCHASES_RETURNS', 'void')) return;
     if (!voidReason.trim()) { setVoidReasonAttempted(true); return false; }
     setVoidLoading(true);
@@ -615,9 +635,9 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
     } finally {
       setVoidLoading(false);
     }
-  };
+  });
 
-  const handleDeleteCreditConfirm = async () => {
+  const handleDeleteCreditConfirm = guard('handleDeleteCreditConfirm', async () => {
     if (!pendingDeleteCreditId || !canPerform('PURCHASES_RETURNS', 'read') || !canPerform('PURCHASES_RETURNS', 'delete')) return;
     setDeleteCreditLoading(true);
     const deleteToastId = toast.loading('Eliminando crédito en borrador...');
@@ -633,7 +653,7 @@ export function CreditosProveedorView({ data, loading, onRefresh, supplierCatalo
     } finally {
       setDeleteCreditLoading(false);
     }
-  };
+  });
 
   const handleDeleteItem = (idx: number) => {
     if (!localDoc) return;
