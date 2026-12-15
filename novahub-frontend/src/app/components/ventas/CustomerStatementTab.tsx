@@ -4,7 +4,7 @@ import { Download, Loader2, Printer } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row, loadCustomerLedger, downloadLedgerExcel, printLedgerPdf, ledgerPeriod } from '../../utils/customerStatementReport';
-import { closingDetail, filterLedger, filterLedgerDocs, type LedgerDocKind, type LedgerGroup } from '../../utils/customerLedger';
+import { closingDetail, filterLedger, filterLedgerDocs, type LedgerDocKind, type LedgerGroup, type LedgerProduct, LEDGER_PRODUCT_LABEL } from '../../utils/customerLedger';
 
 /** Hasta esta fecha el saldo viene de la carga de saldos del sistema anterior; después, de facturas registradas en el ERP. */
 const BALANCE_LOAD_CUTOFF = '2026-11-30';
@@ -19,6 +19,7 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
   const branding = useMemo(() => ({ tenantName, tenantLogo, branchName }), [tenantName, tenantLogo, branchName]);
   const [docKind, setDocKind] = useState<LedgerDocKind>('all');
   const [docQuery, setDocQuery] = useState('');
+  const [product, setProduct] = useState<LedgerProduct>('all');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -46,12 +47,12 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
 
   const groups = useMemo(() => groupStatementByCurrency(rows || []), [rows]);
 
-  const shown = useMemo(() => filterLedgerDocs(filterLedger(ledger || [], from, to), docKind, docQuery), [ledger, from, to, docKind, docQuery]);
+  const shown = useMemo(() => filterLedgerDocs(filterLedger(ledger || [], from, to), docKind, docQuery, product), [ledger, from, to, docKind, docQuery, product]);
   const closings = useMemo(() => (to ? (ledger || []).map((group) => ({ currency: group.currency, to, ...closingDetail(group, to) })).filter((closing) => closing.pending.length || closing.advances) : []), [ledger, to]);
   const sum = (list: Row[], key: 'total' | 'paid' | 'balance') => list.reduce((acc, row) => acc + row[key], 0);
 
-  const docFilterActive = docKind !== 'all' || !!docQuery.trim();
-  const period = ledgerPeriod(from, to) + (docFilterActive ? ` · ${DOC_KIND_LABEL[docKind]}${docQuery.trim() ? ` «${docQuery.trim()}»` : ''}` : '');
+  const docFilterActive = docKind !== 'all' || !!docQuery.trim() || product !== 'all';
+  const period = ledgerPeriod(from, to) + (docFilterActive ? ` · ${DOC_KIND_LABEL[docKind]}${docQuery.trim() ? ` «${docQuery.trim()}»` : ''}${product !== 'all' ? ` · ${LEDGER_PRODUCT_LABEL[product]}` : ''}` : '');
   const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, period, closings, branding) : downloadStatementExcel(customerName, customerDoc, rows || [], branding);
   const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, period, closings, branding) : printStatementPdf(customerName, customerDoc, rows || [], branding);
   const canExport = full ? !!shown.length : !!rows?.length;
@@ -81,8 +82,12 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
               {(Object.keys(DOC_KIND_LABEL) as LedgerDocKind[]).map((kind) => <option key={kind} value={kind}>{DOC_KIND_LABEL[kind]}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1 font-bold">Número<input type="search" value={docQuery} placeholder="Ej. 1024" onChange={(event) => setDocQuery(event.target.value)} className="h-9 w-32 rounded-xl border border-border bg-background px-2 font-normal" /></label>
-          {(from || to || docFilterActive) && <Button type="button" variant="ghost" size="sm" className="rounded-xl text-xs font-bold" onClick={() => { setFrom(''); setTo(''); setDocKind('all'); setDocQuery(''); }}>Quitar filtros</Button>}
+          <label className="flex flex-col gap-1 font-bold">Producto
+            <select value={product} onChange={(event) => setProduct(event.target.value as LedgerProduct)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal">
+              {(Object.keys(LEDGER_PRODUCT_LABEL) as LedgerProduct[]).map((key) => <option key={key} value={key}>{LEDGER_PRODUCT_LABEL[key]}</option>)}
+            </select>
+          </label>
+          {(from || to || docFilterActive) && <Button type="button" variant="ghost" size="sm" className="rounded-xl text-xs font-bold" onClick={() => { setFrom(''); setTo(''); setDocKind('all'); setDocQuery(''); setProduct('all'); }}>Quitar filtros</Button>}
         </div>
       )}
       {full && ledger === null && !ledgerFailed && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando historial…</p>}
@@ -91,27 +96,29 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
       {full && shown.map((group) => (
         <div key={group.currency} className="mb-5 overflow-x-auto">
           <p className="mb-1 text-sm font-black">{currencyName(group.currency)}</p>
-          <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[760px] border-collapse text-xs">
+          <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[900px] table-fixed border-collapse text-xs">
+            <colgroup><col className="w-[92px]" /><col className="w-[150px]" /><col className="w-[150px]" /><col className="w-[150px]" /><col className="w-[160px]" /><col /></colgroup>
             <thead>
               <tr className="border-b border-foreground/70 text-left font-black">
-                <th className="px-2 py-1.5">Fecha</th><th className="px-2 py-1.5">Documento</th><th className="px-2 py-1.5">Detalle</th>
-                <th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Abono</th><th className="px-2 py-1.5 text-right">Saldo</th>
+                <th className="px-2 py-1.5">Fecha</th><th className="px-2 py-1.5">Documento</th>
+                <th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Abono</th><th className="px-2 py-1.5 text-right">Saldo</th><th className="py-1.5 pl-4 pr-2">Detalle</th>
               </tr>
             </thead>
             <tbody>
               {group.lines.map((line, index) => (
-                <tr key={`${line.number}-${index}`} className="border-b border-border/40 tabular-nums">
-                  <td className="px-2 py-1.5">{shortDate(line.date)}</td><td className="px-2 py-1.5 font-semibold">{line.number}</td><td className="px-2 py-1.5">{line.detail}</td>
-                  <td className="px-2 py-1.5 text-right">{line.charge ? money(line.charge, group.currency) : ''}</td>
-                  <td className="px-2 py-1.5 text-right text-emerald-700">{line.credit ? money(line.credit, group.currency) : ''}</td>
-                  <td className="px-2 py-1.5 text-right font-bold">{money(line.balance, group.currency)}</td>
+                <tr key={`${line.number}-${index}`} className="border-b border-border/40 align-top tabular-nums">
+                  <td className="whitespace-nowrap px-2 py-1.5">{shortDate(line.date)}</td><td className="break-words px-2 py-1.5 font-semibold">{line.number}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right">{line.charge ? money(line.charge, group.currency) : ''}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-emerald-700">{line.credit ? money(line.credit, group.currency) : ''}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right font-bold">{money(line.balance, group.currency)}</td>
+                  <td className="break-words py-1.5 pl-4 pr-2">{line.detail}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr className="border-t border-foreground/70 font-black tabular-nums">
-                <td colSpan={3} className="px-2 py-1.5 text-right">Totales y saldo</td>
-                <td className="px-2 py-1.5 text-right">{money(group.charged, group.currency)}</td><td className="px-2 py-1.5 text-right">{money(group.credited, group.currency)}</td><td className="px-2 py-1.5 text-right">{money(group.balance, group.currency)}</td>
+                <td colSpan={2} className="px-2 py-1.5 text-right">Totales y saldo</td>
+                <td className="whitespace-nowrap px-2 py-1.5 text-right">{money(group.charged, group.currency)}</td><td className="whitespace-nowrap px-2 py-1.5 text-right">{money(group.credited, group.currency)}</td><td className="whitespace-nowrap px-2 py-1.5 text-right">{money(group.balance, group.currency)}</td><td />
               </tr>
             </tfoot>
           </Table>

@@ -1,12 +1,21 @@
 import { ledgerReceiptLabel } from './receiptNumber';
 /** Historial completo de un cliente: cada factura (cargo) y cada recibo (abono), con saldo corrido por moneda. */
-export type LedgerLine = { date: string; number: string; detail: string; charge: number; credit: number; balance: number; invoice?: string; settled?: number };
+export type LedgerLine = { date: string; number: string; detail: string; charge: number; credit: number; balance: number; invoice?: string; settled?: number; products?: string[] };
 export type ClosingDetail = { pending: { date: string; number: string; total: number; paid: number; open: number }[]; invoices: number; advances: number; balance: number };
 export type LedgerGroup = { currency: string; lines: LedgerLine[]; charged: number; credited: number; balance: number };
 
 const day = (value?: string | null) => String(value || '').slice(0, 10);
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const HIDDEN = new Set(['VOIDED', 'CANCELLED', 'DRAFT']);
+
+export type LedgerProduct = 'all' | 'diesel' | 'bunker' | 'gasolina';
+export const LEDGER_PRODUCT_LABEL: Record<LedgerProduct, string> = { all: 'Todos', diesel: 'Diésel', bunker: 'Bunker', gasolina: 'Gasolina' };
+const PRODUCT_PATTERNS: [Exclude<LedgerProduct, 'all'>, RegExp][] = [['diesel', /di[eé]sel/i], ['bunker', /b[uú]nker/i], ['gasolina', /gasolina/i]];
+/** Combustibles que trae una factura, según la descripción, el nombre o la categoría de cada línea. */
+export const invoiceProducts = (invoice: any): string[] => {
+  const text = (Array.isArray(invoice?.items) ? invoice.items : []).map((item: any) => `${item?.description || ''} ${item?.product?.name || ''} ${item?.product?.category?.name || ''}`).join(' ');
+  return PRODUCT_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([key]) => key);
+};
 
 /** Banco o caja donde entró el dinero, según la cuenta del recibo («Banpro Cordobas» → «Banpro»). */
 export const paymentBank = (payment: any) => String(payment?.account?.name || '').replace(/\s+(c[oó]rdobas|d[oó]lares)\s*$/i, '').trim();
@@ -107,6 +116,8 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
 
   moves.sort((a, b) => a.date.localeCompare(b.date) || a.kind - b.kind || a.number.localeCompare(b.number, 'es', { numeric: true }));
   markReceipts(moves, valid, payments);
+  const productsByInvoice = new Map<string, string[]>(valid.map((invoice) => [String(invoice.number || ''), invoiceProducts(invoice)]));
+  for (const move of moves) if (move.invoice) move.products = productsByInvoice.get(move.invoice) || [];
   const groups = new Map<string, LedgerGroup>();
   for (const { currency, kind: _kind, ...move } of moves) {
     const group = groups.get(currency) || { currency, lines: [], charged: 0, credited: 0, balance: 0 };
@@ -142,13 +153,14 @@ export const ledgerLineKind = (line: LedgerLine): Exclude<LedgerDocKind, 'all'> 
   line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' ? 'invoice' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
 
 /** Filtra por tipo de documento (factura, recibo, nota/ajuste) y por número. El saldo corrido de cada línea se conserva. */
-export function filterLedgerDocs(groups: LedgerGroup[], kind: LedgerDocKind = 'all', query = ''): LedgerGroup[] {
+export function filterLedgerDocs(groups: LedgerGroup[], kind: LedgerDocKind = 'all', query = '', product: LedgerProduct = 'all'): LedgerGroup[] {
   const text = query.trim().toLowerCase();
-  if (kind === 'all' && !text) return groups;
+  if (kind === 'all' && !text && product === 'all') return groups;
   return groups.map((group) => {
     const lines = group.lines.filter((line) => {
       const lineKind = ledgerLineKind(line);
       if (lineKind === 'opening') return true;
+      if (product !== 'all' && !line.products?.includes(product)) return false;
       return (kind === 'all' || lineKind === kind) && (!text || `${line.number} ${line.invoice || ''}`.toLowerCase().includes(text));
     });
     const real = lines.filter((line) => ledgerLineKind(line) !== 'opening');

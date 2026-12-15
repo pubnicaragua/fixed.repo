@@ -638,7 +638,7 @@ export function CustomerDetailDrawer({
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="customer-detail-panel erp-detail-panel erp-detail-panel--wide w-full overflow-hidden p-0 flex flex-col gap-0 border-l border-border/50 bg-background"
+        className={`customer-detail-panel erp-detail-panel erp-detail-panel--wide w-full overflow-hidden p-0 flex flex-col gap-0 border-l border-border/50 bg-background${activeTab === 'estado-cuenta' ? ' !w-screen !max-w-none sm:!max-w-none' : ''}`}
       >
         <Tabs
           value={activeTab}
