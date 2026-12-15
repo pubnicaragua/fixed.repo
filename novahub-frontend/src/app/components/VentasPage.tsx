@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import {
   Users, FileSpreadsheet, ClipboardList, FileText,
   RotateCcw, CreditCard, FileOutput, FileMinus, Banknote,
-  Calculator, Coins, Tags, Target, FileCog, Settings2
+  Calculator, Coins, Tags, Target, Settings2
 } from 'lucide-react';
 import { useEnabledTenantFeatures } from '../hooks/useEnabledTenantFeatures';
 import { InvoiceNumberDialog } from './ventas/InvoiceNumberDialog';
@@ -58,7 +58,6 @@ import { CustomerLoansView } from './ventas/CustomerLoansView';
 import { FacturacionCajaView } from './ventas/FacturacionCajaView';
 import { ControlDashboardCajaView } from './ventas/ControlDashboardCajaView';
 import { PriceListsView } from './ventas/PriceListsView';
-import { InvoiceSeriesSettings } from './ventas/caja/InvoiceSeriesSettings';
 import { ConfiguracionVentasView } from './ventas/ConfiguracionVentasView';
 import { VendedoresView } from './ventas/VendedoresView';
 
@@ -74,7 +73,6 @@ const SALES_SECTIONS = [
   { id: 'notas-credito', label: 'Créditos', icon: FileMinus, description: 'Productos y servicios a crédito', requiredModules: ['SALES_CREDIT_NOTES'] },
   { id: 'prestamos', label: 'Préstamos', icon: Banknote, description: 'Cartera de préstamos a clientes', requiredModules: ['SALES_CUSTOMER_LOANS'] },
   { id: 'listas-precios', label: 'Listas de Precios', icon: Tags, description: 'Tarifas de venta', requiredModules: ['SALES_PRICE_LISTS'] },
-  { id: 'series-facturacion', label: 'Series de facturación', icon: FileCog, description: 'Nombre y consecutivo de las facturas', requiredModules: ['SALES_INVOICES'] },
   { id: 'facturacion-caja', label: 'Facturación por Caja', icon: Calculator, description: 'POS y facturación directa', requiredModules: ['SALES'] },
   { id: 'control-caja', label: 'Control de Caja', icon: Coins, description: 'Apertura, arqueo y dashboard', requiredModules: ['SALES'] },
   { id: 'vendedores', label: 'Vendedores', icon: Users, description: 'Comisiones, metas y liquidaciones', requiredModules: ['SALES_COMMISSIONS'] },
@@ -87,6 +85,8 @@ interface VentasPageProps {
   isSidebarCollapsed?: boolean;
   onSubModuleChange?: (sub: string) => void;
 }
+
+const normalizeSalesSection = (section?: string) => section === 'series-facturacion' ? 'ventas-configuracion' : section;
 
 export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollapsed }: VentasPageProps) {
   const { user, canPerform } = useAuth();
@@ -105,11 +105,11 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
     if (sectionId === 'vendedores' && hrSellerDirectoryEnabled) return false;
     if (sectionId === 'leads' && !leadsEnabled) return false;
     if (sectionId === 'prestamos' && !customerLoansEnabled) return false;
-    if ((sectionId === 'series-facturacion' || sectionId === 'ventas-configuracion') && !(user?.isTenantAdmin || user?.isPlatformAdmin)) return false;
+    if (sectionId === 'ventas-configuracion' && !(user?.isTenantAdmin || user?.isPlatformAdmin)) return false;
     return Boolean(section?.requiredModules.some((module) => canPerform(module, 'view')));
   }, [canPerform, customerLoansEnabled, hrSellerDirectoryEnabled, leadsEnabled]);
   const queryClient = useQueryClient();
-  const [activeSection, setActiveSection] = useState(activeSubModule || 'clientes');
+  const [activeSection, setActiveSection] = useState(normalizeSalesSection(activeSubModule) || 'clientes');
   const [invoiceDraft, setInvoiceDraft] = useState<Partial<Invoice> | null>(null);
   const [targetInvoiceId, setTargetInvoiceId] = useState<string | null>(null);
   const [targetReturnId, setTargetReturnId] = useState<string | null>(null);
@@ -124,13 +124,15 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
 
   // Sync section with Sidebar prop
   useEffect(() => {
-    if (activeSubModule) {
-      const exists = VISIBLE_SALES_SECTIONS.some(s => s.id === activeSubModule) && canViewSalesSection(activeSubModule);
+    const requestedSection = normalizeSalesSection(activeSubModule);
+    if (requestedSection) {
+      const exists = VISIBLE_SALES_SECTIONS.some(s => s.id === requestedSection) && canViewSalesSection(requestedSection);
       if (exists) {
-        setActiveSection(activeSubModule);
+        setActiveSection(requestedSection);
+        if (activeSubModule !== requestedSection) onSubModuleChange?.(requestedSection);
       }
     }
-  }, [activeSubModule, canViewSalesSection]);
+  }, [activeSubModule, canViewSalesSection, onSubModuleChange]);
 
   useEffect(() => {
     if (canViewSalesSection(activeSection)) return;
@@ -792,7 +794,6 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
               )}
               {activeSection === 'prestamos' && customerLoansEnabled && <CustomerLoansView enabled={customerLoansEnabled} selectedBranchId={selectedBranchId || undefined} />}
               {activeSection === 'leads' && <LeadsPanel />}
-              {activeSection === 'series-facturacion' && <InvoiceSeriesSettings />}
               {activeSection === 'ventas-configuracion' && <ConfiguracionVentasView onOpenDocument={openNumberedDocument} />}
               {activeSection === 'listas-precios' && (
                 <PriceListsView products={data.productos} onRefresh={fetchData} isSidebarCollapsed={isSidebarCollapsed} />

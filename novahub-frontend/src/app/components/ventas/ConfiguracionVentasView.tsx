@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ChevronRight, ListOrdered, Settings2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileCog, ListOrdered, Settings2 } from 'lucide-react';
 import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -10,9 +10,10 @@ import type { OpenDocument } from './configuracion-numeracion';
 import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 import { numberingService } from './configuracion-numeracion';
+import { InvoiceSeriesSettings } from './caja/InvoiceSeriesSettings';
 
 type Policies = Awaited<ReturnType<typeof invoicesService.getNumberPolicies>>;
-type Task = 'home' | 'settings' | 'census';
+type Task = 'home' | 'settings' | 'census' | 'series';
 
 const AUTOMATIC_SERIES = [
   { id: 'INVOICE', label: 'Facturas' },
@@ -139,6 +140,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
 
   const tasks = [
     { id: 'settings' as const, icon: Settings2, title: 'Definir cuándo se asignan los números', description: 'Configura las reglas y mínimos de cada serie.' },
+    { id: 'series' as const, icon: FileCog, title: 'Series de facturación', description: 'Configura los prefijos de facturación normal y Caja.' },
     { id: 'census' as const, icon: ListOrdered, title: 'Consultar números utilizados y libres', description: 'Busca consecutivos, veta números libres y revisa el historial.' },
   ];
 
@@ -230,6 +232,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
             </CardContent>
           </Card>
         )}
+        {task === 'series' && <InvoiceSeriesSettings />}
         {task === 'census' && <ConsecutivosView onOpenDocument={onOpenDocument} />}
       </div>
     );
