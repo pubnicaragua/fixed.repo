@@ -27,18 +27,18 @@ export function EditInvoiceNumberButton({ invoiceId, number, onSaved }: { invoic
       open={open}
       onOpenChange={(next) => { if (!saving) setOpen(next); }}
       title={`Cambiar el número de ${number}`}
-      description="Escribe el número completo y el motivo. Otra persona administradora debe aprobar el cambio."
-      confirmLabel="Solicitar cambio"
+      description="Escribe el número completo y el motivo. El cambio se aplicará inmediatamente y quedará en el historial."
+      confirmLabel="Guardar número"
       loading={saving}
       children={<div className="space-y-3"><Input value={value} maxLength={30} onChange={(event) => setValue(event.target.value)} aria-label="Nuevo número de factura" disabled={saving} /><Textarea value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} aria-label="Motivo del cambio de número" placeholder="Motivo del cambio (mínimo 5 caracteres)" disabled={saving} /></div>}
       onConfirm={async () => {
         if (!value.trim() || value.trim() === number || reason.trim().length < 5) return false;
         setSaving(true);
         try {
-          await api.put(`/sales/invoices/${invoiceId}/number`, { expectedNumber: number, number: value.trim(), reason: reason.trim() });
-          toast.success('Solicitud enviada a aprobación. El número cambiará cuando otra persona la apruebe.');
+          const result: any = await api.put(`/sales/invoices/${invoiceId}/number`, { expectedNumber: number, number: value.trim(), reason: reason.trim() });
+          toast.success(`La factura ahora es ${result.number}. Se guardó el motivo en el historial.`);
           setOpen(false);
-          await onSaved(number);
+          await onSaved(result.number);
         } catch (error) {
           toast.error(getApiErrorMessage(error, 'No se pudo cambiar el número.'));
           return false;

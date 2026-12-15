@@ -40,18 +40,20 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [pageSize, setPageSize] = useState(20);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [listMinimum, setListMinimum] = useState('');
-  const [listMinimumReason, setListMinimumReason] = useState('');
   const [minimumSaving, setMinimumSaving] = useState(false);
   const [result, setResult] = useState<{ key: string; data?: Census; error?: string }>({ key: '' });
   const [vetoDialog, setVetoDialog] = useState(false);
   const [vetoTarget, setVetoTarget] = useState<string | null>(null);
   const [vetoReason, setVetoReason] = useState('');
   const [vetoSaving, setVetoSaving] = useState(false);
-  const [vetoTab, setVetoTab] = useState<'active' | 'history'>('active');
+  const [vetoTab, setVetoTab] = useState<'active' | 'history' | 'corrections'>('active');
   const [vetoPage, setVetoPage] = useState(1);
   const [vetoPageSize, setVetoPageSize] = useState(20);
   const [vetoes, setVetoes] = useState<NumberVeto[]>([]);
   const [vetoEvents, setVetoEvents] = useState<NumberVetoEvent[]>([]);
+  const [correctionEvents, setCorrectionEvents] = useState<Array<{ eventOrder: number; number: string; documentType: string; documentId: string; actorName: string; reason: string | null; createdAt: string }>>([]);
+  const [correctionNextCursor, setCorrectionNextCursor] = useState<number | null>(null);
+  const [correctionCursors, setCorrectionCursors] = useState<Array<number | undefined>>([undefined]);
   const [vetoTotal, setVetoTotal] = useState(0);
   const [vetoResultKey, setVetoResultKey] = useState('');
   const [vetoError, setVetoError] = useState('');
@@ -79,7 +81,8 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const data = result.key === key ? result.data : undefined;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const vetoPages = Math.max(1, Math.ceil(vetoTotal / vetoPageSize));
-  const vetoRequestKey = JSON.stringify([vetoTab, type, data?.prefix, vetoPage, vetoPageSize, refreshVersion]);
+  const correctionCursor = correctionCursors[vetoPage - 1];
+  const vetoRequestKey = JSON.stringify([vetoTab, type, data?.prefix, vetoPage, vetoPageSize, correctionCursor, refreshVersion]);
   const vetoLoading = vetoDialog && Boolean(data?.prefix) && vetoRequestKey !== vetoResultKey;
   const searchedPrefix = search.trim().toUpperCase().match(/^(.*)-\d{1,10}(?:-ANUL\d*)?$/)?.[1];
   const searchPrefixMismatch = Boolean(data && searchedPrefix !== undefined && searchedPrefix !== data.prefix);
@@ -134,6 +137,24 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   useEffect(() => {
     if (!vetoDialog || !data?.prefix) return;
     let active = true;
+    if (vetoTab === 'corrections') {
+      invoicesService.getNumberEvents({
+        seriesKey: `${type}:GLOBAL:${data.prefix}`, eventType: 'CORRECTED', limit: vetoPageSize,
+        ...(correctionCursor ? { before: correctionCursor } : {}),
+      }).then((result) => {
+        if (!active) return;
+        setCorrectionEvents(result.items);
+        setCorrectionNextCursor(result.nextCursor);
+        setVetoTotal(0);
+        setVetoError('');
+        setVetoResultKey(vetoRequestKey);
+      }).catch((err) => {
+        if (!active) return;
+        setVetoError(getApiErrorMessage(err, 'No se pudo cargar el historial de correcciones.'));
+        setVetoResultKey(vetoRequestKey);
+      });
+      return () => { active = false; };
+    }
     const request = vetoTab === 'active'
       ? numberingService.getVetoes(type, data.prefix, vetoPage, vetoPageSize)
       : numberingService.getVetoEvents(type, data.prefix, vetoPage, vetoPageSize);
@@ -151,7 +172,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
       setVetoResultKey(vetoRequestKey);
     });
     return () => { active = false; };
-  }, [vetoDialog, vetoRequestKey, vetoTab, vetoPage, vetoPageSize, type, data?.prefix, refreshVersion]);
+  }, [vetoDialog, vetoRequestKey, vetoTab, vetoPage, vetoPageSize, correctionCursor, type, data?.prefix, refreshVersion]);
 
   const editable = DOCUMENT_TYPES.find((item) => item.id === type)?.editable;
   const dateTime = (value: string) => new Date(value).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' });
@@ -171,7 +192,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     if (!correction || !correctionCanSave || correctionReason.trim().length < 5 || !correctionConfirmed) return;
     setCorrectionSaving(true);
     try {
-      await numberingService.correct({
+      const updated = await numberingService.correct({
         type: correction.type,
         id: correction.id,
         expectedNumber: correction.number,
@@ -179,7 +200,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
         reason: correctionReason.trim(),
         confirmed: correctionConfirmed,
       }, correctionRequestKey);
-      toast.success('Solicitud de corrección enviada a aprobación. El cambio se aplicará cuando otra persona la apruebe.');
+      toast.success(`${updated.previousNumber} pasó a ${updated.number}.`);
       setCorrection(null);
       setRefreshVersion((value) => value + 1);
     } catch (err) {
@@ -197,11 +218,11 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     }
     setMinimumSaving(true);
     try {
-      await invoicesService.saveNumberingSettings({ listingMinimumValue: minimumValue, reason: listMinimumReason.trim() });
-      setListMinimumReason('');
+      const updated = await invoicesService.saveNumberingSettings({ listingMinimumValue: minimumValue });
+      setListMinimum(String(updated.listingMinimumValue));
       setPage(1);
       setRefreshVersion((value) => value + 1);
-      toast.success('Solicitud para cambiar el mínimo enviada a aprobación.');
+      toast.success('Mínimo del listado guardado para esta sucursal.');
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'No se pudo guardar el mínimo del listado.'));
     } finally {
@@ -299,16 +320,13 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">El rango se aplica al consecutivo de la serie seleccionada. La fecha filtra documentos por su fecha de uso.</p>
 
-          <div className="grid min-w-0 gap-3 rounded-xl border border-border/60 bg-muted/20 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
-            <label className="w-full min-w-0 text-sm">Mínimo del listado para esta sucursal
+          <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-muted/20 p-3 sm:flex-row sm:items-end sm:justify-between">
+            <label className="w-full min-w-0 text-sm sm:max-w-xs">Mínimo del listado para esta sucursal
               <Input type="number" min="0" max="2147483647" step="1" value={listMinimum} onChange={(event) => setListMinimum(event.target.value)} />
               <span className="mt-1 block text-xs text-muted-foreground">Mínimo con esta serie: <strong className="font-mono text-foreground">{formattedMinimum}</strong></span>
             </label>
-            <label className="min-w-0 text-sm">Motivo del cambio
-              <Textarea className="mt-1 min-h-10" value={listMinimumReason} maxLength={500} onChange={(event) => setListMinimumReason(event.target.value)} />
-            </label>
-            <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
-              <Button variant="outline" size="icon" aria-label="Solicitar cambio del mínimo" title={minimumSaving ? 'Enviando solicitud' : 'Solicitar cambio del mínimo'} onClick={() => void saveMinimum()} disabled={minimumSaving || listMinimum === '' || listMinimumReason.trim().length < 5}>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Button variant="outline" size="icon" aria-label="Guardar mínimo" title={minimumSaving ? 'Guardando mínimo' : 'Guardar mínimo'} onClick={() => void saveMinimum()} disabled={minimumSaving || listMinimum === ''}>
                 <Save className="size-4" />
               </Button>
               <div className="relative">
@@ -443,12 +461,13 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
       <Dialog open={vetoDialog} onOpenChange={(open) => { setVetoDialog(open); if (!open) setVetoPage(1); }}>
         <DialogContent className="w-[calc(100%-1rem)] sm:!max-w-3xl">
           <DialogHeader>
-            <DialogTitle>Vetos de la serie {data?.prefix}</DialogTitle>
-            <DialogDescription>Consulta quién vetó cada número y cuándo. El historial conserva los vetos levantados.</DialogDescription>
+          <DialogTitle>Vetos e historial de la serie {data?.prefix}</DialogTitle>
+            <DialogDescription>Consulta los vetos y las correcciones con motivo, usuario y fecha y hora.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap gap-2">
-            <Button variant={vetoTab === 'active' ? 'default' : 'outline'} aria-pressed={vetoTab === 'active'} onClick={() => { setVetoTab('active'); setVetoPage(1); }}>Activos</Button>
-            <Button variant={vetoTab === 'history' ? 'default' : 'outline'} aria-pressed={vetoTab === 'history'} onClick={() => { setVetoTab('history'); setVetoPage(1); }}>Historial</Button>
+            <Button variant={vetoTab === 'active' ? 'default' : 'outline'} aria-pressed={vetoTab === 'active'} onClick={() => { setVetoTab('active'); setVetoPage(1); setCorrectionCursors([undefined]); }}>Vetos activos</Button>
+            <Button variant={vetoTab === 'history' ? 'default' : 'outline'} aria-pressed={vetoTab === 'history'} onClick={() => { setVetoTab('history'); setVetoPage(1); setCorrectionCursors([undefined]); }}>Historial de vetos</Button>
+            <Button variant={vetoTab === 'corrections' ? 'default' : 'outline'} aria-pressed={vetoTab === 'corrections'} onClick={() => { setVetoTab('corrections'); setVetoPage(1); setCorrectionCursors([undefined]); }}>Correcciones</Button>
           </div>
           {vetoError && <p role="alert" className="text-sm text-destructive">{vetoError}</p>}
           {vetoLoading && <p className="text-sm text-muted-foreground">Cargando vetos…</p>}
@@ -482,16 +501,37 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
               {!vetoEvents.length && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Todavía no hay movimientos de veto para esta serie.</p>}
             </div>
           )}
+          {!vetoLoading && vetoTab === 'corrections' && (
+            <div className="space-y-2">
+              {correctionEvents.map((event) => (
+                <article key={`${event.eventOrder}-${event.documentId}`} className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 p-3 sm:flex-row sm:items-start">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-semibold">{event.number}</span>
+                      <Badge variant="secondary">{DOCUMENT_NAME[event.documentType] || event.documentType}</Badge>
+                    </div>
+                    <p className="mt-1 break-words text-sm text-muted-foreground">{event.reason || 'Sin motivo registrado'}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{event.actorName} · {dateTime(event.createdAt)}</p>
+                  </div>
+                  <Button variant="outline" size="icon" className="size-8 shrink-0" aria-label={`Ver documento ${event.number}`} title="Ver documento" onClick={() => onOpenDocument(event.documentType, event.documentId, event.number)}><Eye className="size-4" /></Button>
+                </article>
+              ))}
+              {!correctionEvents.length && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Todavía no hay correcciones registradas para esta serie.</p>}
+            </div>
+          )}
           {!vetoLoading && !vetoError && (
             <div className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border/70 bg-background/95 p-3 text-sm shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.5)] backdrop-blur">
-              <span className="mr-auto text-muted-foreground">{vetoTotal.toLocaleString('es-NI')} {vetoTab === 'active' ? 'vetos' : 'movimientos'} · página {vetoPage} de {vetoPages}</span>
+              <span className="mr-auto text-muted-foreground">{vetoTab === 'corrections' ? `Correcciones · página ${vetoPage}${correctionNextCursor ? ' · hay más resultados' : ''}` : `${vetoTotal.toLocaleString('es-NI')} ${vetoTab === 'active' ? 'vetos' : 'movimientos'} · página ${vetoPage} de ${vetoPages}`}</span>
               <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">Por página
-                <select className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={vetoPageSize} onChange={(event) => { setVetoPageSize(Number(event.target.value)); setVetoPage(1); }} aria-label="Vetos por página">
+                <select className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={vetoPageSize} onChange={(event) => { setVetoPageSize(Number(event.target.value)); setVetoPage(1); setCorrectionCursors([undefined]); }} aria-label={vetoTab === 'corrections' ? 'Correcciones por página' : 'Vetos por página'}>
                   {PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
                 </select>
               </label>
-              <Button variant="outline" size="icon" aria-label="Página anterior de vetos" title="Página anterior" disabled={vetoPage <= 1} onClick={() => setVetoPage(vetoPage - 1)}><ChevronLeft className="size-4" /></Button>
-              <Button variant="outline" size="icon" aria-label="Página siguiente de vetos" title="Página siguiente" disabled={vetoPage >= vetoPages} onClick={() => setVetoPage(vetoPage + 1)}><ChevronRight className="size-4" /></Button>
+              <Button variant="outline" size="icon" aria-label="Página anterior" title="Página anterior" disabled={vetoPage <= 1} onClick={() => setVetoPage(vetoPage - 1)}><ChevronLeft className="size-4" /></Button>
+              <Button variant="outline" size="icon" aria-label="Página siguiente" title="Página siguiente" disabled={vetoTab === 'corrections' ? !correctionNextCursor : vetoPage >= vetoPages} onClick={() => {
+                if (vetoTab === 'corrections' && correctionNextCursor) setCorrectionCursors((current) => [...current.slice(0, vetoPage), correctionNextCursor]);
+                setVetoPage(vetoPage + 1);
+              }}><ChevronRight className="size-4" /></Button>
             </div>
           )}
         </DialogContent>

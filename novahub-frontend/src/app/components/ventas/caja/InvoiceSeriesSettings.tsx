@@ -5,7 +5,6 @@ import { Badge } from '../../ui/badge';
 import { Button } from '../../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card';
 import { Input } from '../../ui/input';
-import { Textarea } from '../../ui/textarea';
 import { Switch } from '../../ui/switch';
 import { getApiErrorMessage } from '../../../services/api';
 import { invoicesService, type InvoiceSeriesConfiguration } from '../../../services/ventas.service';
@@ -19,7 +18,6 @@ export function InvoiceSeriesSettings() {
   const [configuration, setConfiguration] = useState<InvoiceSeriesConfiguration | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sharePrefix, setSharePrefix] = useState(true);
-  const [changeReason, setChangeReason] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -62,10 +60,6 @@ export function InvoiceSeriesSettings() {
       toast.error('Escribe un prefijo o usa Restaurar predeterminado.');
       return;
     }
-    if (changeReason.trim().length < 5) {
-      toast.error('Escribe un motivo de al menos cinco caracteres.');
-      return;
-    }
     const useSharedSeries = sharePrefix && item.documentType === 'SALES_INVOICE' && Boolean(normalItem && posItem);
     setSaving(useSharedSeries ? normalKey + ':shared' : key);
     setError('');
@@ -74,10 +68,8 @@ export function InvoiceSeriesSettings() {
         documentType: useSharedSeries ? 'SALES_INVOICE' : item.documentType,
         prefix,
         shareWithOtherType: useSharedSeries,
-        reason: changeReason.trim(),
       });
-      setChangeReason('');
-      toast.success('Solicitud de cambio de serie enviada a aprobación.');
+      toast.success(reset ? 'Prefijo predeterminado restaurado.' : useSharedSeries ? 'Serie compartida guardada para facturación y Caja.' : 'Prefijo de facturación guardado.');
       await load();
     } catch (err) {
       const message = getApiErrorMessage(err, 'No se pudo guardar el prefijo.');
@@ -124,10 +116,6 @@ export function InvoiceSeriesSettings() {
                 <Switch id="share-invoice-series" checked={sharePrefix} onCheckedChange={toggleSharing} aria-label="Usar el mismo prefijo y consecutivo en facturación normal y Caja" />
               </div>}
 
-              <label className="block min-w-0 text-sm font-semibold">Motivo del cambio de prefijo o serie
-                <Textarea className="mt-1 min-h-20 font-normal" value={changeReason} maxLength={500} onChange={(event) => setChangeReason(event.target.value)} placeholder="Explica por qué debe cambiar la serie. La solicitud requiere aprobación de otra persona." />
-              </label>
-
               <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
                 {visibleItems.map((item) => {
                   const key = item.scopeKey + ':' + item.documentType;
@@ -144,8 +132,8 @@ export function InvoiceSeriesSettings() {
                       </div>
                       <p className="text-xs leading-5 text-muted-foreground">{isSharedPos ? 'Heredado de Facturación normal. Una factura enviada a Caja se cobra sobre el mismo registro.' : <>Predeterminado: <span className="font-mono font-semibold">{item.defaultPrefix}-001</span>. El consecutivo no se puede duplicar dentro de la empresa.</>}</p>
                       <div className="flex flex-wrap gap-2">
-                        {(!isSharedPos || item.documentType === 'SALES_INVOICE') && <Button className="gap-2" onClick={() => void save(item)} disabled={isSaving || changeReason.trim().length < 5 || !String(displayedPrefix || '').trim()}>{isSaving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {sharePrefix && item.documentType === 'SALES_INVOICE' ? 'Solicitar serie compartida' : 'Solicitar cambio de prefijo'}</Button>}
-                        {item.configured && !isSharedPos && <Button variant="outline" className="gap-2" onClick={() => void save(item, true)} disabled={isSaving || changeReason.trim().length < 5}><RotateCcw className="size-4" /> Solicitar restauración</Button>}
+                        {(!isSharedPos || item.documentType === 'SALES_INVOICE') && <Button className="gap-2" onClick={() => void save(item)} disabled={isSaving || !String(displayedPrefix || '').trim()}>{isSaving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {sharePrefix && item.documentType === 'SALES_INVOICE' ? 'Guardar serie compartida' : 'Guardar prefijo'}</Button>}
+                        {item.configured && !isSharedPos && <Button variant="outline" className="gap-2" onClick={() => void save(item, true)} disabled={isSaving}><RotateCcw className="size-4" /> Restaurar predeterminado</Button>}
                       </div>
                     </CardContent>
                   </Card>;
