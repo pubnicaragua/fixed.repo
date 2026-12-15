@@ -7,6 +7,7 @@ import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Input } from '../ui/input';
+import { Textarea } from '../ui/textarea';
 
 /** Ajuste temporal de arranque: el administrador o quien tenga «Cambiar número», con la numeración habilitada para la empresa. */
 export function EditInvoiceNumberButton({ invoiceId, number, onSaved }: { invoiceId: string; number: string; onSaved: (number: string) => unknown }) {
@@ -14,29 +15,30 @@ export function EditInvoiceNumberButton({ invoiceId, number, onSaved }: { invoic
   const enabled = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(number);
+  const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   if (!enabled || !(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'))) return null;
 
   return <>
-    <Button type="button" variant="outline" className="rounded-xl" onClick={() => { setValue(number); setOpen(true); }}>
+    <Button type="button" variant="outline" className="rounded-xl" onClick={() => { setValue(number); setReason(''); setOpen(true); }}>
       <Hash className="mr-2 size-4" />Editar número
     </Button>
     <ConfirmDialog
       open={open}
       onOpenChange={(next) => { if (!saving) setOpen(next); }}
       title={`Cambiar el número de ${number}`}
-      description="Escriba el número completo. No puede ser uno que ya tenga otra factura."
-      confirmLabel="Guardar número"
+      description="Escribe el número completo y el motivo. Otra persona administradora debe aprobar el cambio."
+      confirmLabel="Solicitar cambio"
       loading={saving}
-      children={<Input value={value} maxLength={30} onChange={(event) => setValue(event.target.value)} aria-label="Nuevo número de factura" disabled={saving} />}
+      children={<div className="space-y-3"><Input value={value} maxLength={30} onChange={(event) => setValue(event.target.value)} aria-label="Nuevo número de factura" disabled={saving} /><Textarea value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} aria-label="Motivo del cambio de número" placeholder="Motivo del cambio (mínimo 5 caracteres)" disabled={saving} /></div>}
       onConfirm={async () => {
-        if (!value.trim()) return false;
+        if (!value.trim() || value.trim() === number || reason.trim().length < 5) return false;
         setSaving(true);
         try {
-          const result: any = await api.put(`/sales/invoices/${invoiceId}/number`, { number: value.trim() });
-          toast.success(`La factura ahora es ${result.number}`);
+          await api.put(`/sales/invoices/${invoiceId}/number`, { expectedNumber: number, number: value.trim(), reason: reason.trim() });
+          toast.success('Solicitud enviada a aprobación. El número cambiará cuando otra persona la apruebe.');
           setOpen(false);
-          await onSaved(result.number);
+          await onSaved(number);
         } catch (error) {
           toast.error(getApiErrorMessage(error, 'No se pudo cambiar el número.'));
           return false;

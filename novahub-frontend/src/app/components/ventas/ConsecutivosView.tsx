@@ -40,6 +40,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [pageSize, setPageSize] = useState(20);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [listMinimum, setListMinimum] = useState('');
+  const [listMinimumReason, setListMinimumReason] = useState('');
   const [minimumSaving, setMinimumSaving] = useState(false);
   const [result, setResult] = useState<{ key: string; data?: Census; error?: string }>({ key: '' });
   const [vetoDialog, setVetoDialog] = useState(false);
@@ -170,7 +171,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     if (!correction || !correctionCanSave || correctionReason.trim().length < 5 || !correctionConfirmed) return;
     setCorrectionSaving(true);
     try {
-      const updated = await numberingService.correct({
+      await numberingService.correct({
         type: correction.type,
         id: correction.id,
         expectedNumber: correction.number,
@@ -178,7 +179,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
         reason: correctionReason.trim(),
         confirmed: correctionConfirmed,
       }, correctionRequestKey);
-      toast.success(`${updated.previousNumber} pasó a ${updated.number}.`);
+      toast.success('Solicitud de corrección enviada a aprobación. El cambio se aplicará cuando otra persona la apruebe.');
       setCorrection(null);
       setRefreshVersion((value) => value + 1);
     } catch (err) {
@@ -196,11 +197,11 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     }
     setMinimumSaving(true);
     try {
-      const updated = await invoicesService.saveNumberingSettings({ listingMinimumValue: minimumValue });
-      setListMinimum(String(updated.listingMinimumValue));
+      await invoicesService.saveNumberingSettings({ listingMinimumValue: minimumValue, reason: listMinimumReason.trim() });
+      setListMinimumReason('');
       setPage(1);
       setRefreshVersion((value) => value + 1);
-      toast.success('Mínimo del listado guardado para esta sucursal.');
+      toast.success('Solicitud para cambiar el mínimo enviada a aprobación.');
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'No se pudo guardar el mínimo del listado.'));
     } finally {
@@ -298,13 +299,16 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
           </div>
           <p className="-mt-2 text-xs text-muted-foreground">El rango se aplica al consecutivo de la serie seleccionada. La fecha filtra documentos por su fecha de uso.</p>
 
-          <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-muted/20 p-3 sm:flex-row sm:items-end sm:justify-between">
-            <label className="w-full min-w-0 text-sm sm:max-w-xs">Mínimo del listado para esta sucursal
+          <div className="grid min-w-0 gap-3 rounded-xl border border-border/60 bg-muted/20 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+            <label className="w-full min-w-0 text-sm">Mínimo del listado para esta sucursal
               <Input type="number" min="0" max="2147483647" step="1" value={listMinimum} onChange={(event) => setListMinimum(event.target.value)} />
               <span className="mt-1 block text-xs text-muted-foreground">Mínimo con esta serie: <strong className="font-mono text-foreground">{formattedMinimum}</strong></span>
             </label>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Button variant="outline" size="icon" aria-label="Guardar mínimo" title={minimumSaving ? 'Guardando mínimo' : 'Guardar mínimo'} onClick={() => void saveMinimum()} disabled={minimumSaving || listMinimum === ''}>
+            <label className="min-w-0 text-sm">Motivo del cambio
+              <Textarea className="mt-1 min-h-10" value={listMinimumReason} maxLength={500} onChange={(event) => setListMinimumReason(event.target.value)} />
+            </label>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
+              <Button variant="outline" size="icon" aria-label="Solicitar cambio del mínimo" title={minimumSaving ? 'Enviando solicitud' : 'Solicitar cambio del mínimo'} onClick={() => void saveMinimum()} disabled={minimumSaving || listMinimum === '' || listMinimumReason.trim().length < 5}>
                 <Save className="size-4" />
               </Button>
               <div className="relative">

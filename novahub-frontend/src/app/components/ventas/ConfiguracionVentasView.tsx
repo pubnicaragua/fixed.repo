@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ChevronRight, FileCog, ListOrdered, Settings2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileCog, ListOrdered, Settings2, ShieldCheck } from 'lucide-react';
 import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -11,9 +11,10 @@ import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 import { numberingService } from './configuracion-numeracion';
 import { InvoiceSeriesSettings } from './caja/InvoiceSeriesSettings';
+import { ApprovalRequestsView } from './ApprovalRequestsView';
 
 type Policies = Awaited<ReturnType<typeof invoicesService.getNumberPolicies>>;
-type Task = 'home' | 'settings' | 'census' | 'series';
+type Task = 'home' | 'settings' | 'census' | 'series' | 'approvals';
 
 const AUTOMATIC_SERIES = [
   { id: 'INVOICE', label: 'Facturas' },
@@ -52,6 +53,8 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   const [seriesType, setSeriesType] = useState<string>('INVOICE');
   const [seriesPrefix, setSeriesPrefix] = useState('');
   const [seriesMinimum, setSeriesMinimum] = useState('1');
+  const [seriesMinimumReason, setSeriesMinimumReason] = useState('');
+  const [listingMinimumReason, setListingMinimumReason] = useState('');
   const [loadedSeriesKey, setLoadedSeriesKey] = useState('');
   const [seriesSaving, setSeriesSaving] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -123,8 +126,9 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
     }
     setSeriesSaving(true);
     try {
-      await numberingService.saveSeriesMinimum({ type: seriesType, prefix: seriesPrefix, minimumValue: value });
-      toast.success(`Mínimo automático de la serie ${seriesPrefix} guardado.`);
+      await numberingService.saveSeriesMinimum({ type: seriesType, prefix: seriesPrefix, minimumValue: value, reason: seriesMinimumReason.trim() });
+      toast.success(`Solicitud para cambiar el mínimo de ${seriesPrefix} enviada a aprobación.`);
+      setSeriesMinimumReason('');
     } catch (err) {
       toast.error(getApiErrorMessage(err, 'No se pudo guardar el mínimo de la serie.'));
     } finally {
@@ -132,16 +136,29 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
     }
   };
 
-  const saveListingMinimum = () => save(async () => {
+  const saveListingMinimum = async () => {
     const value = Number(settings?.listingMinimumValue);
-    if (!Number.isSafeInteger(value) || value < 0 || value > 2147483647) throw new Error('El mínimo del listado debe ser un entero entre 0 y 2147483647.');
-    setSettings(await invoicesService.saveNumberingSettings({ listingMinimumValue: value }));
-  });
+    if (!Number.isSafeInteger(value) || value < 0 || value > 2147483647) {
+      toast.error('El mínimo del listado debe ser un entero entre 0 y 2147483647.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await invoicesService.saveNumberingSettings({ listingMinimumValue: value, reason: listingMinimumReason.trim() });
+      setListingMinimumReason('');
+      toast.success('Solicitud de cambio del mínimo enviada a aprobación.');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'No se pudo solicitar el cambio del mínimo.'));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const tasks = [
     { id: 'settings' as const, icon: Settings2, title: 'Definir cuándo se asignan los números', description: 'Configura las reglas y mínimos de cada serie.' },
     { id: 'series' as const, icon: FileCog, title: 'Series de facturación', description: 'Configura los prefijos de facturación normal y Caja.' },
     { id: 'census' as const, icon: ListOrdered, title: 'Consultar números utilizados y libres', description: 'Busca consecutivos, veta números libres y revisa el historial.' },
+    { id: 'approvals' as const, icon: ShieldCheck, title: 'Aprobaciones e historial', description: 'Revisa cambios sensibles solicitados por el equipo.' },
   ];
 
   const returnHome = () => setTask('home');
@@ -193,10 +210,11 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
                       <h3 id="listing-minimum-heading" className="text-sm font-semibold">Mínimo del listado para esta sucursal</h3>
                       <p className="mt-1 text-sm leading-6 text-muted-foreground">El censo se comparte con quienes consultan esta sucursal y llega hasta este número, incluido.</p>
                     </div>
-                    <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                    <div className="flex min-w-0 flex-col gap-2">
                       <Input aria-label="Mínimo del listado" type="number" min="0" max="2147483647" step="1" value={settings.listingMinimumValue}
                         disabled={saving} onChange={(event) => setSettings({ ...settings, listingMinimumValue: Number(event.target.value) })} />
-                      <Button className="shrink-0" disabled={saving} onClick={() => void saveListingMinimum()}>Guardar mínimo</Button>
+                      <Input aria-label="Motivo del cambio del mínimo" value={listingMinimumReason} maxLength={500} placeholder="Motivo del cambio" disabled={saving} onChange={(event) => setListingMinimumReason(event.target.value)} />
+                      <Button className="shrink-0 self-start" disabled={saving || listingMinimumReason.trim().length < 5} onClick={() => void saveListingMinimum()}>Solicitar cambio</Button>
                     </div>
                   </section>
 
@@ -220,9 +238,12 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
                         <Input className="mt-1" type="number" min="1" max="2147483647" step="1" value={seriesMinimum} disabled={seriesLoading || !seriesPrefix}
                           onChange={(event) => setSeriesMinimum(event.target.value)} />
                       </label>
+                      <label className="min-w-0 text-sm sm:col-span-3">Motivo del cambio
+                        <Input className="mt-1" value={seriesMinimumReason} maxLength={500} placeholder="Motivo del cambio" disabled={seriesLoading || !seriesPrefix || seriesSaving} onChange={(event) => setSeriesMinimumReason(event.target.value)} />
+                      </label>
                       <div className="sm:col-span-3 sm:flex sm:justify-end">
-                        <Button disabled={!seriesPrefix || seriesLoading || seriesSaving} onClick={() => void saveSeriesMinimum()}>
-                          {seriesSaving ? 'Guardando…' : 'Guardar mínimo de la serie'}
+                        <Button disabled={!seriesPrefix || seriesLoading || seriesSaving || seriesMinimumReason.trim().length < 5} onClick={() => void saveSeriesMinimum()}>
+                          {seriesSaving ? 'Enviando…' : 'Solicitar cambio de mínimo'}
                         </Button>
                       </div>
                     </div>
@@ -234,6 +255,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
         )}
         {task === 'series' && <InvoiceSeriesSettings />}
         {task === 'census' && <ConsecutivosView onOpenDocument={onOpenDocument} />}
+        {task === 'approvals' && <ApprovalRequestsView />}
       </div>
     );
   }

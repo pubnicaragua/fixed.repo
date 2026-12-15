@@ -370,7 +370,7 @@ export interface SalesNumberingSettings {
 
 export const invoicesService = {
   getNumberingSettings: () => api.get<SalesNumberingSettings>('/sales/numbering-settings'),
-  saveNumberingSettings: (data: Partial<SalesNumberingSettings>) => api.put<SalesNumberingSettings>('/sales/numbering-settings', data),
+  saveNumberingSettings: (data: Partial<SalesNumberingSettings> & { reason?: string }) => api.put<SalesNumberingSettings & { approvalRequest?: { id: string; status: 'PENDING'; changeType: string }; requestedMinimumValue?: number }>('/sales/numbering-settings', data),
   getNumberPolicies: () => api.get<Array<{ seriesKey: string; allowReuse: boolean; reason: string | null; reviewedById: string | null; reviewedAt: string | null }>>('/sales/document-number-policy'),
   saveNumberPolicy: (data: { seriesKey: string; allowReuse: boolean; reason?: string }) => api.put('/sales/document-number-policy', data),
   getNumberSeries: () => api.get<Array<{ seriesKey: string; seriesType: string; prefix: string; _max: { value: number | null }; _count: { _all: number } }>>('/sales/document-number-series'),
@@ -386,8 +386,8 @@ export const invoicesService = {
   assignNumber: (id: string) => api.post<{ id: string; number: string }>(`/sales/invoices/${id}/assign-number`, {}),
   setNextNumber: (next: number) => api.put<{ nextNumber: string }>('/sales/invoices/next-number', { next }),
   getSeriesConfiguration: () => api.get<InvoiceSeriesConfiguration>('/sales/invoice-series'),
-  saveSeriesConfiguration: (data: { documentType: 'SALES_INVOICE' | 'POS_INVOICE'; prefix?: string | null; shareWithOtherType?: boolean }) =>
-    api.put<any>('/sales/invoice-series', data),
+  saveSeriesConfiguration: (data: { documentType: 'SALES_INVOICE' | 'POS_INVOICE'; prefix?: string | null; shareWithOtherType?: boolean; reason: string }) =>
+    api.put<{ id: string; status: 'PENDING'; changeType: string; requestedAt: string }>('/sales/invoice-series', data),
   getById: (id: string, signal?: AbortSignal) => api.get<Invoice>(`/sales/invoices/${id}`, signal ? { signal } : undefined),
   accountingPreflight: (data: { warehouseId?: string; items?: Array<{ productId?: string; warehouseId?: string }> }) =>
     api.post<{ ready: boolean; hasInventoryItems?: boolean; errors: string[]; warnings: string[]; warehouses?: any[] }>('/sales/invoices/accounting-preflight', data),
