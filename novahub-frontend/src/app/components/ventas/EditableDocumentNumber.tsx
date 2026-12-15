@@ -25,7 +25,7 @@ export function EditableDocumentNumber({ kind, id, number, onSaved, children }: 
     if (!next || next.toUpperCase() === number.toUpperCase()) { setEditing(false); return; }
     setSaving(true);
     try {
-      const result: any = await api.put(`/sales/${kind}/${id}/number`, { number: next });
+      const result: any = await api.put(`/sales/${kind}/${id}/number`, kind === 'invoices' ? { expectedNumber: number, number: next, reason: 'Corrección de número desde la tabla' } : { number: next });
       toast.success(`Número cambiado a ${result.number}`);
       setEditing(false);
       await onSaved();
