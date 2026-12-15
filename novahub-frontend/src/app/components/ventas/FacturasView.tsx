@@ -3948,7 +3948,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         formatDate={formatDateSafe}
         formatDateTime={formatDateTimeSafe}
         extraActions={detailInvoice ? <>
-          {canPerform('SALES_INVOICES', 'export') && String(detailInvoice.status).toUpperCase() !== 'DRAFT' && <DinicoFormButton kind="invoice" resolveNumber={String(detailInvoice.number).startsWith('PEND-') ? async () => {
+          {canPerform('SALES_INVOICES', 'export') && String(detailInvoice.status).toUpperCase() !== 'DRAFT' && <DinicoFormButton kind="invoice" resolveNumber={(!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-')) ? async () => {
             const result = await invoicesService.assignNumber(detailInvoice.id);
             setDetailInvoice({ ...detailInvoice, number: result.number });
             toast.success(`Factura ${result.number}`);
