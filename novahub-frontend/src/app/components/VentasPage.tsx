@@ -37,7 +37,7 @@ import type {
 import type { SalesPageSize, SalesPaginationControls } from '../types';
 import { inventoryService } from '../services/inventario.service';
 import { hrService } from '../services/hr.service';
-import { HIDDEN_DEFERRED_SALES_VIEW_IDS } from '../utils/sidebarPermissions';
+import { HIDDEN_DEFERRED_SALES_VIEW_IDS, hasSalesSettingsAccess } from '../utils/sidebarPermissions';
 import { getLoggedInSellerEmployeeId } from '../utils/salesSeller';
 import { fetchAllReportPages, useTenantQuery } from '../hooks/useTenantQuery';
 import { businessLeadsService } from '../services/business-leads.service';
@@ -105,9 +105,9 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
     if (sectionId === 'vendedores' && hrSellerDirectoryEnabled) return false;
     if (sectionId === 'leads' && !leadsEnabled) return false;
     if (sectionId === 'prestamos' && !customerLoansEnabled) return false;
-    if (sectionId === 'ventas-configuracion' && !(user?.isTenantAdmin || user?.isPlatformAdmin)) return false;
+    if (sectionId === 'ventas-configuracion') return hasSalesSettingsAccess(user, canPerform);
     return Boolean(section?.requiredModules.some((module) => canPerform(module, 'view')));
-  }, [canPerform, customerLoansEnabled, hrSellerDirectoryEnabled, leadsEnabled]);
+  }, [canPerform, customerLoansEnabled, hrSellerDirectoryEnabled, leadsEnabled, user]);
   const queryClient = useQueryClient();
   const [activeSection, setActiveSection] = useState(normalizeSalesSection(activeSubModule) || 'clientes');
   const [invoiceDraft, setInvoiceDraft] = useState<Partial<Invoice> | null>(null);

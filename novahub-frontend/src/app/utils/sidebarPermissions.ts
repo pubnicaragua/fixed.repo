@@ -60,6 +60,8 @@ export const SIDEBAR_PERMISSION_SUBMODULES: SidebarPermissionDefinition[] = [
   { id: 'SALES_CREDIT_NOTES', label: 'Créditos', parent: 'SALES' },
   { id: 'SALES_CUSTOMER_LOANS', label: 'Préstamos', parent: 'SALES', subscription: false },
   { id: 'SALES_PRICE_LISTS', label: 'Listas de precios', parent: 'SALES' },
+  // Vista administrativa de la empresa: se concede por rol, no es un módulo facturable.
+  { id: 'SALES_SETTINGS', label: 'Configuración de ventas', parent: 'SALES', subscription: false },
   { id: 'RETAIL_POS', label: 'Facturación por caja', parent: 'SALES' },
   { id: 'RETAIL_CASH_CONTROL', label: 'Control de Caja', parent: 'SALES' },
 
@@ -542,6 +544,7 @@ export const SIDEBAR_SUBMENU_PERMISSION_MODULES: Record<string, string[]> = {
   'operacion-pos': ['RESTAURANT_ORDERS'],
   'restaurante:entrega-retiro': ['RESTAURANT_ORDERS'],
   'restaurante:configuracion': ['RESTAURANT'],
+  'ventas-configuracion': ['SALES_SETTINGS'],
   'facturacion-caja': ['RETAIL_POS'],
   'control-caja': ['RETAIL_CASH_CONTROL'],
   'creditos-proveedor': ['PURCHASES_RETURNS'],
@@ -569,6 +572,22 @@ export const SIDEBAR_SUBMENU_PERMISSION_MODULES: Record<string, string[]> = {
   'inventario:configuracion': ['INVENTORY_CONFIG'],
   asana: ['ASANA'],
 };
+
+/**
+ * Configuración de ventas es sensible: un rol sin fila propia no la hereda del
+ * módulo Ventas. Solo el administrador de la empresa o un rol con la vista
+ * concedida explícitamente puede abrirla.
+ */
+export function hasSalesSettingsAccess(
+  user: { isTenantAdmin?: boolean; isPlatformAdmin?: boolean; permissions?: Array<{ module?: string }> } | null | undefined,
+  canPerform: (module: string, action: 'view' | 'edit') => boolean,
+  action: 'view' | 'edit' = 'view',
+): boolean {
+  if (!user) return false;
+  if (user.isTenantAdmin || user.isPlatformAdmin) return true;
+  const hasOwnRow = Boolean(user.permissions?.some((permission) => String(permission?.module || '').toUpperCase() === 'SALES_SETTINGS'));
+  return hasOwnRow && canPerform('SALES_SETTINGS', action);
+}
 
 /** Suscripciones equivalentes que exponen una fila de permiso en Roles. */
 export const ROLE_PERMISSION_SCOPE_ALIASES: Record<string, string[]> = {

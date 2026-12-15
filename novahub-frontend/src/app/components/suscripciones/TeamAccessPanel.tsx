@@ -206,6 +206,9 @@ const getViewActionDescription = (module: any, action: PermissionMatrixAction) =
       pay: 'Registra la devolución del crédito y su efecto en pagos recibidos.',
       cancel: 'Cancela el crédito pendiente sin borrar su historial.',
     },
+    SALES_SETTINGS: {
+      edit: 'Permite cambiar la numeración de documentos, series de facturación, consecutivos vetados, correcciones de número y las reglas generales de Ventas.',
+    },
     RETAIL_POS: {
       pay: 'Confirma el cobro de la factura POS.',
       reconcile: 'Libera reservas vencidas y sincroniza operaciones pagadas de la cola.',

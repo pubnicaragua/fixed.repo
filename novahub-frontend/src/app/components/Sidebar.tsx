@@ -97,7 +97,7 @@ import { useTenantQuery } from '../hooks/useTenantQuery';
 import { useHrPaymentRequestIntegrationPolicy } from '../hooks/useHrPaymentRequestIntegrationPolicy';
 import { businessLeadsService } from '../services/business-leads.service';
 import { customerLoansService } from '../services/ventas.service';
-import { HIDDEN_DEFERRED_SALES_VIEW_IDS, SIDEBAR_SUBMENU_MODULE_REQUIREMENTS, SIDEBAR_SUBMENU_PERMISSION_MODULES } from '../utils/sidebarPermissions';
+import { HIDDEN_DEFERRED_SALES_VIEW_IDS, hasSalesSettingsAccess, SIDEBAR_SUBMENU_MODULE_REQUIREMENTS, SIDEBAR_SUBMENU_PERMISSION_MODULES } from '../utils/sidebarPermissions';
 import { canAccessModuleView } from '../utils/moduleViewAccess';
 
 interface SidebarProps {
@@ -923,7 +923,7 @@ export function Sidebar({ activeModule, activeSubModule, onModuleChange, isOpen,
 
   const canShowSubmenuItem = (parentId: Module | 'overview', subItem: SubMenuItem) => {
     const tenantFeatureEnabled = parentId !== 'ventas' || (
-      subItem.id === 'ventas-configuracion' ? Boolean(user?.isTenantAdmin || user?.isPlatformAdmin)
+      subItem.id === 'ventas-configuracion' ? hasSalesSettingsAccess(user, canPerform)
         : subItem.id === 'leads' ? leadsEnabled
         : subItem.id === 'prestamos' ? customerLoansEnabled
           : true
