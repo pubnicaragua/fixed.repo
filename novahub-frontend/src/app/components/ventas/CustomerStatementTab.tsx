@@ -4,7 +4,7 @@ import { Download, Loader2, Printer } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row, loadCustomerLedger, downloadLedgerExcel, printLedgerPdf, ledgerPeriod } from '../../utils/customerStatementReport';
-import { closingDetail, filterLedger, filterLedgerDocs, type LedgerDocKind, type LedgerGroup, type LedgerProduct, LEDGER_PRODUCT_LABEL } from '../../utils/customerLedger';
+import { closingDetail, filterLedger, filterLedgerDocs, filterLedgerProduct, type LedgerDocKind, type LedgerGroup, type LedgerProduct, LEDGER_PRODUCT_LABEL } from '../../utils/customerLedger';
 
 /** Hasta esta fecha el saldo viene de la carga de saldos del sistema anterior; después, de facturas registradas en el ERP. */
 const BALANCE_LOAD_CUTOFF = '2026-11-30';
@@ -47,7 +47,7 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
 
   const groups = useMemo(() => groupStatementByCurrency(rows || []), [rows]);
 
-  const shown = useMemo(() => filterLedgerDocs(filterLedger(ledger || [], from, to), docKind, docQuery, product), [ledger, from, to, docKind, docQuery, product]);
+  const shown = useMemo(() => filterLedgerDocs(filterLedger(filterLedgerProduct(ledger || [], product), from, to), docKind, docQuery), [ledger, from, to, docKind, docQuery, product]);
   const closings = useMemo(() => (to ? (ledger || []).map((group) => ({ currency: group.currency, to, ...closingDetail(group, to) })).filter((closing) => closing.pending.length || closing.advances) : []), [ledger, to]);
   const sum = (list: Row[], key: 'total' | 'paid' | 'balance') => list.reduce((acc, row) => acc + row[key], 0);
 

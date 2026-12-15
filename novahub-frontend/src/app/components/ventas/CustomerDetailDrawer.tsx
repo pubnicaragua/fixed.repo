@@ -279,9 +279,9 @@ export function CustomerDetailDrawer({
   const relatedTransactions: RelatedTransaction[] = movementQuery.data?.pages.flatMap((page) => page.data) || [];
   const history = historyQuery.data?.pages.flatMap((page) => page.data) || [];
   const historicalSummaries = historicalSummaryQuery.data || [];
-  const historyLoading = historyQuery.isPending;
+  const historyLoading = historyQuery.isLoading;
   const loading = overviewQuery.isPending;
-  const loadingRelated = movementQuery.isPending;
+  const loadingRelated = movementQuery.isLoading;
   const selectedDocumentKind = selectedInvoiceId ? 'Factura' : selectedMovement?.kind;
   const selectedDocumentId = selectedInvoiceId || selectedMovement?.id;
   const selectedDocumentQuery = useTenantQuery(

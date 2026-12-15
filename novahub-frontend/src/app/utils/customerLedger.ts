@@ -12,9 +12,12 @@ export type LedgerProduct = 'all' | 'diesel' | 'bunker' | 'gasolina';
 export const LEDGER_PRODUCT_LABEL: Record<LedgerProduct, string> = { all: 'Todos', diesel: 'Diésel', bunker: 'Bunker', gasolina: 'Gasolina' };
 const PRODUCT_PATTERNS: [Exclude<LedgerProduct, 'all'>, RegExp][] = [['diesel', /di[eé]sel/i], ['bunker', /b[uú]nker/i], ['gasolina', /gasolina/i]];
 /** Combustibles que trae una factura, según la descripción, el nombre o la categoría de cada línea. */
-export const invoiceProducts = (invoice: any): string[] => {
-  const text = (Array.isArray(invoice?.items) ? invoice.items : []).map((item: any) => `${item?.description || ''} ${item?.product?.name || ''} ${item?.product?.category?.name || ''}`).join(' ');
-  return PRODUCT_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([key]) => key);
+export const invoiceProducts = (invoice: any, fuelByProductId?: Map<string, string>): string[] => {
+  const items: any[] = Array.isArray(invoice?.items) ? invoice.items : [];
+  const byCatalog = items.map((item) => fuelByProductId?.get(String(item?.productId || ''))).filter(Boolean) as string[];
+  const text = items.map((item) => `${item?.description || ''} ${item?.product?.name || ''} ${item?.product?.category?.name || ''}`).join(' ');
+  const byText = PRODUCT_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([key]) => key);
+  return [...new Set([...byCatalog, ...byText])];
 };
 
 /** Banco o caja donde entró el dinero, según la cuenta del recibo («Banpro Cordobas» → «Banpro»). */
@@ -53,7 +56,7 @@ function markReceipts(moves: { number: string; detail: string; invoice?: string;
   }
 }
 
-export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGroup[] {
+export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProductId?: Map<string, string>): LedgerGroup[] {
   const valid = invoices.filter((invoice) => !HIDDEN.has(String(invoice.status).toUpperCase()));
   const byId = new Map<string, any>(valid.map((invoice) => [invoice.id, invoice]));
   const applied = new Map<string, number>();
@@ -116,7 +119,7 @@ export function buildCustomerLedger(invoices: any[], payments: any[]): LedgerGro
 
   moves.sort((a, b) => a.date.localeCompare(b.date) || a.kind - b.kind || a.number.localeCompare(b.number, 'es', { numeric: true }));
   markReceipts(moves, valid, payments);
-  const productsByInvoice = new Map<string, string[]>(valid.map((invoice) => [String(invoice.number || ''), invoiceProducts(invoice)]));
+  const productsByInvoice = new Map<string, string[]>(valid.map((invoice) => [String(invoice.number || ''), invoiceProducts(invoice, fuelByProductId)]));
   for (const move of moves) if (move.invoice) move.products = productsByInvoice.get(move.invoice) || [];
   const groups = new Map<string, LedgerGroup>();
   for (const { currency, kind: _kind, ...move } of moves) {
@@ -152,15 +155,32 @@ export type LedgerDocKind = 'all' | 'invoice' | 'receipt' | 'adjustment';
 export const ledgerLineKind = (line: LedgerLine): Exclude<LedgerDocKind, 'all'> | 'opening' =>
   line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' ? 'invoice' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
 
+/** Deja solo las facturas de un combustible y sus recibos; el saldo corrido se recalcula con esas líneas (lo que se debe de ese producto). */
+export function filterLedgerProduct(groups: LedgerGroup[], product: LedgerProduct = 'all'): LedgerGroup[] {
+  if (product === 'all') return groups;
+  return groups.map((group) => {
+    let balance = 0;
+    const lines = group.lines.filter((line) => line.products?.includes(product)).map((line) => {
+      balance = round(balance + line.charge - line.credit);
+      return { ...line, balance };
+    });
+    return {
+      currency: group.currency, lines,
+      charged: round(lines.reduce((acc, line) => acc + line.charge, 0)),
+      credited: round(lines.reduce((acc, line) => acc + line.credit, 0)),
+      balance,
+    };
+  }).filter((group) => group.lines.length);
+}
+
 /** Filtra por tipo de documento (factura, recibo, nota/ajuste) y por número. El saldo corrido de cada línea se conserva. */
-export function filterLedgerDocs(groups: LedgerGroup[], kind: LedgerDocKind = 'all', query = '', product: LedgerProduct = 'all'): LedgerGroup[] {
+export function filterLedgerDocs(groups: LedgerGroup[], kind: LedgerDocKind = 'all', query = ''): LedgerGroup[] {
   const text = query.trim().toLowerCase();
-  if (kind === 'all' && !text && product === 'all') return groups;
+  if (kind === 'all' && !text) return groups;
   return groups.map((group) => {
     const lines = group.lines.filter((line) => {
       const lineKind = ledgerLineKind(line);
       if (lineKind === 'opening') return true;
-      if (product !== 'all' && !line.products?.includes(product)) return false;
       return (kind === 'all' || lineKind === kind) && (!text || `${line.number} ${line.invoice || ''}`.toLowerCase().includes(text));
     });
     const real = lines.filter((line) => ledgerLineKind(line) !== 'opening');

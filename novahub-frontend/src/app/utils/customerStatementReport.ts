@@ -2,6 +2,7 @@ import { ledgerReceiptLabel } from './receiptNumber';
 import ExcelJS from 'exceljs';
 import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../services/ventas.service';
+import { inventoryService } from '../services/inventario.service';
 import type { Invoice } from '../types';
 import { formatCurrencyAmount, getCurrencySymbol } from './currency';
 import { buildCustomerLedger, paymentBank, type ClosingDetail, type LedgerGroup } from './customerLedger';
@@ -210,7 +211,15 @@ export async function loadCustomerLedger(customerId: string): Promise<LedgerGrou
     fetchAll((page) => invoicesService.getAll({ customerId, page, pageSize: 200 } as any)),
     fetchAll((page) => paymentsService.getAll({ customerId, page, pageSize: 200, light: true } as any)),
   ]);
-  return buildCustomerLedger(invoices, payments);
+  // Las facturas traen solo el id del producto; el nombre (Diésel, Bunker, Gasolina) sale del catálogo.
+  const fuelByProductId = new Map<string, string>();
+  await Promise.all([['diesel', 'diesel'], ['bunker', 'bunker'], ['gasolina', 'gasolina']].map(async ([key, term]) => {
+    try {
+      const res: any = await inventoryService.getProducts({ search: term, page: 1, pageSize: 100, includeInactive: true } as any);
+      for (const product of (Array.isArray(res) ? res : res?.data || [])) if (product?.id && new RegExp(term, 'i').test(String(product.name || ''))) fuelByProductId.set(String(product.id), key);
+    } catch { /* si el catálogo no responde, se clasifica por el texto de la factura */ }
+  }));
+  return buildCustomerLedger(invoices, payments, fuelByProductId);
 }
 
 const LEDGER_HEAD = ['Fecha', 'Documento', 'Detalle', 'Total', 'Abono', 'Saldo'];
