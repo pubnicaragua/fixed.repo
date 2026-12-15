@@ -1151,8 +1151,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     try {
       const tools = await import('../../utils/allStatementsReport');
       const run = format === 'pdf' ? tools.downloadAllStatementsPdf : tools.downloadAllStatementsExcel;
-      const done = await run({ tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', from: dateFrom, to: dateTo, onProgress: (message) => toast.loading(message, { id: toastId }) });
-      if (!done) toast.info('No hay movimientos en las fechas elegidas.');
+      const done = await run({ tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', userName: user?.name, onProgress: (message) => toast.loading(message, { id: toastId }) });
+      if (!done) toast.info('No hay facturas con saldo pendiente ni saldo a favor.');
     } catch (error: any) {
       console.error('Estados de cuenta de todos', error);
       toast.error(`No se pudieron generar los estados de cuenta. ${error?.response?.data?.message || error?.message || ''}`.trim());

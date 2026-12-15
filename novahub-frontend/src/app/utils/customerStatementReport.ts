@@ -2,55 +2,71 @@ import { ledgerReceiptLabel } from './receiptNumber';
 import ExcelJS from 'exceljs';
 import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../services/ventas.service';
-import type { Invoice } from '../types';
 import { formatCurrencyAmount, getCurrencySymbol } from './currency';
 import { buildCustomerLedger, paymentBank, type ClosingDetail, type LedgerGroup } from './customerLedger';
 
 const OPEN = new Set(['PENDING', 'PARTIAL', 'OVERDUE', 'CREDIT', 'ISSUED', 'SENT', 'UNPAID']);
 const DAY = 86_400_000;
 
-export type StatementRow = { id: string; date: string; number: string; order: string; terms: number; due: string; total: number; paid: number; balance: number; late: number; currency: string; receipts?: string[] };
+export type StatementRow = { id: string; date: string; number: string; order: string; terms: number; due: string; total: number; paid: number; balance: number; late: number; currency: string; receipts?: string[]; kind?: 'invoice' | 'advance' };
 
 const dayOnly = (value?: string | null) => String(value || '').slice(0, 10);
 export const shortDate = (value: string) => { const [y, m, d] = value.split('-'); return d && m && y ? `${d}/${m}/${y}` : value; };
 export const statementMoney = (value: number, currency = 'NIO') => formatCurrencyAmount(value, currency);
 export const currencyName = (code: string) => getCurrencySymbol(code);
 
-/** Facturas con saldo de un cliente, con plazo, vencimiento y días de atraso. */
-export async function loadCustomerStatementRows(customerId: string): Promise<StatementRow[]> {
-  const all: Invoice[] = [];
-  for (let page = 1; page <= 20; page += 1) {
-    const res: any = await invoicesService.getAll({ customerId, page, pageSize: 200 } as any);
-    const batch: Invoice[] = res?.data || [];
-    all.push(...batch);
-    if (batch.length < 200) break;
-  }
-  // Recibos oficiales de caja aplicados a cada factura, con su fecha.
+/**
+ * Lo pendiente de un cliente: facturas con saldo y anticipos sin aplicar (saldo a favor, en negativo).
+ * Sirve igual para un cliente que para todos: se le pasan sus facturas y sus recibos.
+ */
+export function buildPendingRows(invoices: any[], payments: any[]): StatementRow[] {
   const receiptsByInvoice = new Map<string, string[]>();
-  try {
-    for (let page = 1; page <= 20; page += 1) {
-      const res: any = await paymentsService.getAll({ customerId, page, pageSize: 200, light: true } as any);
-      const batch: any[] = res?.data || [];
-      for (const payment of batch) {
-        const invoiceId = payment.invoiceId || payment.invoice?.id;
-        if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
-        const text = `RC ${ledgerReceiptLabel(payment.number).replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
-        receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
+  const advances: StatementRow[] = [];
+  for (const payment of payments) {
+    if (/^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
+    const invoiceId = payment.invoiceId || payment.invoice?.id;
+    const currency = String(payment.currency || 'NIO');
+    if (!invoiceId) {
+      const free = Math.round((Number(payment.amount) - Number(payment.advanceAppliedAmount || 0)) * 100) / 100;
+      if (payment.isCustomerAdvance && free > 0.005) {
+        const label = ledgerReceiptLabel(payment.number).replace(/^0+/, '');
+        const date = dayOnly(payment.date);
+        advances.push({ id: String(payment.id), kind: 'advance', date, number: `ANT-${label}`, order: '', terms: 0, due: date, total: -free, paid: 0, balance: -free, late: 0, currency });
       }
-      if (batch.length < 200) break;
+      continue;
     }
-  } catch { /* el estado de cuenta se muestra aunque no carguen los recibos */ }
+    const text = `RC ${ledgerReceiptLabel(payment.number).replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), currency)}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
+    receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
+  }
   const today = Date.now();
-  return all
+  const open = invoices
     .filter((invoice: any) => Number(invoice.balance) > 0.01 && OPEN.has(String(invoice.status).toUpperCase()))
     .map((invoice: any): StatementRow => {
       const date = dayOnly(invoice.date); const due = dayOnly(invoice.dueDate) || date;
       const terms = Math.max(0, Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY));
       const late = Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY));
       const total = Number(invoice.total || 0); const balance = Number(invoice.balance || 0);
-      return { receipts: receiptsByInvoice.get(invoice.id) || [], id: invoice.id, date, number: String(invoice.number || ''), order: String(invoice.salesOrder?.number || invoice.orderNumber || '0'), terms, due, total, paid: Math.max(0, total - balance), balance, late, currency: String(invoice.currency || 'NIO') };
-    })
-    .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
+      return { kind: 'invoice', receipts: receiptsByInvoice.get(invoice.id) || [], id: invoice.id, date, number: String(invoice.number || `Sin núm. ${invoice.salesOrder?.number || ''}`.trim()), order: String(invoice.salesOrder?.number || invoice.orderNumber || '0'), terms, due, total, paid: Math.max(0, total - balance), balance, late, currency: String(invoice.currency || 'NIO') };
+    });
+  return [...open, ...advances].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number, 'es', { numeric: true }));
+}
+
+/** Facturas con saldo y saldo a favor de un cliente, con plazo, vencimiento y días de atraso. */
+export async function loadCustomerStatementRows(customerId: string): Promise<StatementRow[]> {
+  const fetchAll = async (loader: (page: number) => Promise<any>) => {
+    const all: any[] = [];
+    for (let page = 1; page <= 50; page += 1) {
+      const res: any = await loader(page);
+      const batch: any[] = res?.data || [];
+      all.push(...batch);
+      if (batch.length < 200) break;
+    }
+    return all;
+  };
+  const invoices = await fetchAll((page) => invoicesService.getAll({ customerId, page, pageSize: 200 } as any));
+  // El estado de cuenta se muestra aunque no carguen los recibos.
+  const payments = await fetchAll((page) => paymentsService.getAll({ customerId, page, pageSize: 200, light: true } as any)).catch(() => []);
+  return buildPendingRows(invoices, payments);
 }
 
 export const groupStatementByCurrency = (rows: StatementRow[]) => {
@@ -98,8 +114,8 @@ export function printStatementPdf(customerName: string, customerDoc: string | nu
   const groups = groupStatementByCurrency(rows);
   const money = statementMoney;
   const esc = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  const body = groups.map(([currency, list]) => `<h3>${esc(currencyName(currency))}</h3><table><thead><tr><th>Fecha</th><th>Factura</th><th>Pedido</th><th>Plazo</th><th>Vencimiento</th><th class="n">Total</th><th class="n">Pagos</th><th class="n">Saldo</th><th class="n">Atraso</th></tr></thead><tbody>${list.map((row) => `<tr><td>${shortDate(row.date)}</td><td>${esc(row.number)}</td><td>${esc(row.order)}</td><td>${row.terms}</td><td>${shortDate(row.due)}</td><td class="n">${money(row.total, currency)}</td><td class="n">${money(row.paid, currency)}</td><td class="n">${money(row.balance, currency)}</td><td class="n">${row.late}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5"></td><td class="n">${money(sum(list, 'total'), currency)}</td><td class="n">${money(sum(list, 'paid'), currency)}</td><td class="n">${money(sum(list, 'balance'), currency)}</td><td></td></tr></tfoot></table>`).join('');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title> </title><style>@page{size:auto;margin:0}body{font-family:Arial,sans-serif;font-size:11px;margin:0;padding:14mm}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{padding:3px 6px;text-align:left}th{border-bottom:1px solid #000}.n{text-align:right}tfoot td{border-top:1px solid #000;font-weight:bold}tr{page-break-inside:avoid}</style></head><body>${brandingHeader(branding, esc)}<h2>${esc(title)}</h2><div>Corte al ${shortDate(new Date().toISOString().slice(0, 10))}</div>${body}</body></html>`;
+  const body = groups.map(([currency, list]) => `<h3>${esc(currencyName(currency))}</h3><table><thead><tr><th>Fecha</th><th>Factura</th><th>Pedido</th><th>Plazo</th><th>Vencimiento</th><th class="n">Total</th><th class="n">Pagos</th><th class="n">Saldo</th><th class="n">Atraso</th></tr></thead><tbody>${list.map((row) => `<tr><td>${shortDate(row.date)}</td><td>${esc(row.number)}</td><td>${esc(row.order)}</td><td>${row.terms}</td><td>${shortDate(row.due)}</td><td class="n">${money(row.total, currency)}</td><td class="n">${money(row.paid, currency)}</td><td class="n">${money(row.balance, currency)}</td><td class="n">${row.late || ""}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5"></td><td class="n">${money(sum(list, 'total'), currency)}</td><td class="n">${money(sum(list, 'paid'), currency)}</td><td class="n">${money(sum(list, 'balance'), currency)}</td><td></td></tr></tfoot></table>`).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title> </title><style>@page{size:auto;margin:0}body{font-family:Arial,sans-serif;font-size:11px;margin:0;padding:14mm}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{padding:3px 6px;text-align:left}th{border-bottom:1px solid #000}.n{text-align:right}tfoot td{border-top:1px solid #000;font-weight:bold}tr{page-break-inside:avoid}</style></head><body>${brandingHeader(branding, esc)}<h2>${esc(title)}</h2><div style="font-weight:bold;margin-top:2px">SALDOS DE CARTERA AL ${shortDate(new Date().toISOString().slice(0, 10))}</div>${branding?.note ? `<div>${esc(branding.note)}</div>` : ""}${body}${stampHtml(branding, esc)}</body></html>`;
   printHtmlFrame(html);
 }
 
@@ -264,7 +280,7 @@ export async function downloadLedgerExcel(customerName: string, customerDoc: str
   } catch { toast.error('No se pudo generar el Excel.'); }
 }
 
-export type StatementBranding = { tenantName?: string; tenantLogo?: string | null; branchName?: string | null };
+export type StatementBranding = { tenantName?: string; tenantLogo?: string | null; branchName?: string | null; userName?: string; note?: string };
 
 /** Encabezado con logo, empresa y sucursal. */
 const brandingHeader = (branding: StatementBranding | undefined, esc: (value: string) => string) => {
@@ -273,6 +289,9 @@ const brandingHeader = (branding: StatementBranding | undefined, esc: (value: st
   const text = `<div>${branding.tenantName ? `<div style="font-size:14px;font-weight:bold">${esc(branding.tenantName)}</div>` : ''}${branding.branchName ? `<div>Sucursal: ${esc(branding.branchName)}</div>` : ''}</div>`;
   return `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">${logo}${text}</div>`;
 };
+
+/** Usuario y hora de emisión, al pie del reporte. */
+const stampHtml = (branding: StatementBranding | undefined, esc: (value: string) => string) => `<p style="margin-top:16px;color:#475569">${branding?.userName ? `${esc(branding.userName)} · ` : ""}${new Date().toLocaleString("es-NI")}</p>`;
 
 /** Imprime sin el encabezado/pie del navegador (URL, fecha): @page sin márgenes y el margen va en el cuerpo. */
 function printHtmlFrame(html: string) {
