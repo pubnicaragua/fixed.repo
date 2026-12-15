@@ -39,14 +39,14 @@ export const DOCUMENT_TYPES = [
 ];
 
 export const numberingService = {
-  census: (params: { type: string; prefix?: string; filter: CensusFilter; search?: string; page: number }) => api.get<Census>('/sales/numbering/census', { params }),
+  census: (params: { type: string; prefix?: string; filter: CensusFilter; search?: string; page: number; pageSize?: number }) => api.get<Census>('/sales/numbering/census', { params }),
   documents: (type: string, q: string) => api.get<FoundDocument[]>('/sales/numbering/documents', { params: { type, q } }),
   correct: (data: { type: string; id: string; expectedNumber: string; number: string; reason: string; confirmed: boolean }, key: string) =>
     api.idempotentPost<{ number: string; previousNumber: string }>('/sales/numbering/correct', data, key),
   getSeriesMinimum: (type: string, prefix: string) => api.get<{ type: string; prefix: string; minimumValue: number }>('/sales/numbering/series-minimum', { params: { type, prefix } }),
   saveSeriesMinimum: (data: { type: string; prefix: string; minimumValue: number }) => api.put('/sales/numbering/series-minimum', data),
   veto: (data: { type: string; prefix: string; number: string; reason: string }) => api.post<NumberVeto>('/sales/numbering/vetoes', data),
-  getVetoes: (type: string, prefix: string, page = 1) => api.get<{ items: NumberVeto[]; total: number; page: number; pageSize: number }>('/sales/numbering/vetoes', { params: { type, prefix, page } }),
-  getVetoEvents: (type: string, prefix: string, page = 1) => api.get<{ items: NumberVetoEvent[]; total: number; page: number; pageSize: number }>('/sales/numbering/veto-events', { params: { type, prefix, page } }),
+  getVetoes: (type: string, prefix: string, page = 1, pageSize = 20) => api.get<{ items: NumberVeto[]; total: number; page: number; pageSize: number }>('/sales/numbering/vetoes', { params: { type, prefix, page, pageSize } }),
+  getVetoEvents: (type: string, prefix: string, page = 1, pageSize = 20) => api.get<{ items: NumberVetoEvent[]; total: number; page: number; pageSize: number }>('/sales/numbering/veto-events', { params: { type, prefix, page, pageSize } }),
   liftVeto: (id: string, reason: string) => api.post(`/sales/numbering/vetoes/${id}/lift`, { reason }),
 };

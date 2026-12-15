@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Ban, ChevronLeft, ChevronRight, Eye, History, Pencil, RotateCcw, Save } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
@@ -24,13 +25,14 @@ const STATE_LABEL: Record<NumberState, string> = {
 };
 
 const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
-const PAGE_SIZE = 50;
+const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 
 export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocument }) {
   const [type, setType] = useState('INVOICE');
   const [prefix, setPrefix] = useState<string | undefined>();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [listMinimum, setListMinimum] = useState('');
   const [minimumSaving, setMinimumSaving] = useState(false);
@@ -41,6 +43,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [vetoSaving, setVetoSaving] = useState(false);
   const [vetoTab, setVetoTab] = useState<'active' | 'history'>('active');
   const [vetoPage, setVetoPage] = useState(1);
+  const [vetoPageSize, setVetoPageSize] = useState(20);
   const [vetoes, setVetoes] = useState<NumberVeto[]>([]);
   const [vetoEvents, setVetoEvents] = useState<NumberVetoEvent[]>([]);
   const [vetoTotal, setVetoTotal] = useState(0);
@@ -57,12 +60,12 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [correctionRequestKey, setCorrectionRequestKey] = useState(() => crypto.randomUUID());
   const [targetCheck, setTargetCheck] = useState<{ key: string; data?: Census; error?: string }>({ key: '' });
 
-  const key = JSON.stringify([type, prefix, search, page, refreshVersion]);
+  const key = JSON.stringify([type, prefix, search, page, pageSize, refreshVersion]);
   const loading = result.key !== key;
   const data = result.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-  const vetoPages = Math.max(1, Math.ceil(vetoTotal / PAGE_SIZE));
-  const vetoRequestKey = JSON.stringify([vetoTab, type, data?.prefix, vetoPage, refreshVersion]);
+  const vetoPages = Math.max(1, Math.ceil(vetoTotal / vetoPageSize));
+  const vetoRequestKey = JSON.stringify([vetoTab, type, data?.prefix, vetoPage, vetoPageSize, refreshVersion]);
   const vetoLoading = vetoDialog && Boolean(data?.prefix) && vetoRequestKey !== vetoResultKey;
   const searchedPrefix = search.trim().toUpperCase().match(/^(.*)-\d{1,10}(?:-ANUL\d*)?$/)?.[1];
   const searchPrefixMismatch = Boolean(data && searchedPrefix !== undefined && searchedPrefix !== data.prefix);
@@ -84,7 +87,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
-      numberingService.census({ type, prefix, filter: 'ALL', search: search || undefined, page })
+      numberingService.census({ type, prefix, filter: 'ALL', search: search || undefined, page, pageSize })
         .then((value) => {
           if (!active) return;
           setResult({ key, data: value });
@@ -93,7 +96,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
         .catch((err) => { if (active) setResult({ key, error: getApiErrorMessage(err, 'No se pudieron cargar los consecutivos.') }); });
     }, search ? 300 : 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [key, type, prefix, search, page, refreshVersion]);
+  }, [key, type, prefix, search, page, pageSize, refreshVersion]);
 
   useEffect(() => {
     if (!correction || !replacementMatchesSeries || !data?.prefix) return;
@@ -110,11 +113,12 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     if (!vetoDialog || !data?.prefix) return;
     let active = true;
     const request = vetoTab === 'active'
-      ? numberingService.getVetoes(type, data.prefix, vetoPage)
-      : numberingService.getVetoEvents(type, data.prefix, vetoPage);
+      ? numberingService.getVetoes(type, data.prefix, vetoPage, vetoPageSize)
+      : numberingService.getVetoEvents(type, data.prefix, vetoPage, vetoPageSize);
     request.then((result) => {
       if (!active) return;
       setVetoTotal(result.total);
+      setVetoPageSize(result.pageSize);
       setVetoError('');
       if (vetoTab === 'active') setVetoes(result.items as NumberVeto[]);
       else setVetoEvents(result.items as NumberVetoEvent[]);
@@ -125,7 +129,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
       setVetoResultKey(vetoRequestKey);
     });
     return () => { active = false; };
-  }, [vetoDialog, vetoRequestKey, vetoTab, vetoPage, type, data?.prefix, refreshVersion]);
+  }, [vetoDialog, vetoRequestKey, vetoTab, vetoPage, vetoPageSize, type, data?.prefix, refreshVersion]);
 
   const editable = DOCUMENT_TYPES.find((item) => item.id === type)?.editable;
   const dateTime = (value: string) => new Date(value).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' });
@@ -255,13 +259,15 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
               <span className="mt-1 block text-xs text-muted-foreground">Mínimo con esta serie: <strong className="font-mono text-foreground">{formattedMinimum}</strong></span>
             </label>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Button variant="outline" onClick={() => void saveMinimum()} disabled={minimumSaving || listMinimum === ''}>
-                {minimumSaving ? 'Guardando…' : 'Guardar mínimo'}
+              <Button variant="outline" size="icon" aria-label="Guardar mínimo" title={minimumSaving ? 'Guardando mínimo' : 'Guardar mínimo'} onClick={() => void saveMinimum()} disabled={minimumSaving || listMinimum === ''}>
+                <Save className="size-4" />
               </Button>
-              <Button variant="outline" onClick={openVetoDialog} disabled={!data?.prefix}>
-                Ver vetados
-                {data?.summary?.vetoed ? <Badge className="ml-2" variant="secondary">{data.summary.vetoed}</Badge> : null}
-              </Button>
+              <div className="relative">
+                <Button variant="outline" size="icon" aria-label="Ver vetados e historial" title="Ver vetados e historial" onClick={openVetoDialog} disabled={!data?.prefix}>
+                  <History className="size-4" />
+                </Button>
+                {data?.summary?.vetoed ? <Badge className="absolute -right-2 -top-2 px-1.5" variant="secondary">{data.summary.vetoed}</Badge> : null}
+              </div>
             </div>
           </div>
 
@@ -283,7 +289,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
                 </div>
               )}
 
-              <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-8" aria-live="polite">
+              <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" aria-live="polite">
                 {data.rows.map((row) => (
                   <article key={row.from} className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/60 bg-card p-3 shadow-sm">
                     <span className="break-all font-mono text-base font-bold">{row.number}</span>
@@ -293,30 +299,34 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
                       return (
                         <div key={document.id} className="min-w-0 space-y-1 text-xs text-muted-foreground">
                           <span className="block break-words">Es {DOCUMENT_NAME[documentType] || 'un documento'}{document.date ? ' · ' + new Date(document.date).toLocaleDateString('es-NI') : ''}</span>
-                          <Button className="w-full" variant="outline" size="sm" onClick={() => onOpenDocument(documentType, document.id, document.number)}>Ver detalle</Button>
-                          {DOCUMENT_TYPES.find((item) => item.id === documentType)?.editable && (
-                            <Button className="w-full" variant="ghost" size="sm" onClick={() => openCorrection(documentType, document.id, document.number)}>Corregir aquí</Button>
-                          )}
+                          <div className="flex flex-wrap gap-1">
+                            <Button variant="outline" size="icon" className="size-8" aria-label={`Ver detalle de ${DOCUMENT_NAME[documentType] || 'documento'} ${document.number}`} title="Ver detalle" onClick={() => onOpenDocument(documentType, document.id, document.number)}><Eye className="size-4" /></Button>
+                            {DOCUMENT_TYPES.find((item) => item.id === documentType)?.editable && (
+                              <Button variant="ghost" size="icon" className="size-8" aria-label={`Corregir ${document.number}`} title="Corregir número" onClick={() => openCorrection(documentType, document.id, document.number)}><Pencil className="size-4" /></Button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
                     {editable && ['UNUSED', 'FREED'].includes(row.state) && (
-                      <Button variant="outline" size="sm" onClick={() => { setVetoTarget(row.number); setVetoReason(''); }}>Vetar número</Button>
+                      <Button variant="outline" size="icon" className="size-8" aria-label={`Vetar número ${row.number}`} title="Vetar número" onClick={() => { setVetoTarget(row.number); setVetoReason(''); }}><Ban className="size-4" /></Button>
                     )}
-                    {row.state === 'VETOED' && <Button variant="ghost" size="sm" onClick={openVetoDialog}>Ver registro</Button>}
+                    {row.state === 'VETOED' && <Button variant="ghost" size="icon" className="size-8" aria-label={`Ver historial del veto ${row.number}`} title="Ver registro del veto" onClick={openVetoDialog}><History className="size-4" /></Button>}
                   </article>
                 ))}
                 {!data.rows.length && <p className="col-span-full rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No hay números para esta búsqueda y rango.</p>}
               </div>
 
-              {pages > 1 && (
-                <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
-                  <span className="mr-auto text-muted-foreground">{data.total.toLocaleString('es-NI')} números</span>
-                  <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</Button>
-                  <span>{page} de {pages}</span>
-                  <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Siguiente</Button>
-                </div>
-              )}
+              <div className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border/70 bg-card/95 p-3 text-sm shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.5)] backdrop-blur">
+                <span className="mr-auto text-muted-foreground">{data.total.toLocaleString('es-NI')} códigos · página {page} de {pages}</span>
+                <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">Por página
+                  <select className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="Códigos por página">
+                    {PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
+                  </select>
+                </label>
+                <Button variant="outline" size="icon" aria-label="Página anterior" title="Página anterior" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-4" /></Button>
+                <Button variant="outline" size="icon" aria-label="Página siguiente" title="Página siguiente" disabled={page >= pages} onClick={() => setPage(page + 1)}><ChevronRight className="size-4" /></Button>
+              </div>
             </>
           )}
         </CardContent>
@@ -358,7 +368,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
                 const documentType = document.documentType || correction?.type || type;
                 return <div key={`${documentType}-${document.id}`} className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="min-w-0 flex-1 break-words">{DOCUMENT_NAME[documentType] || 'Documento'} · <span className="font-mono">{document.number}</span></span>
-                  <Button variant="outline" size="sm" onClick={() => onOpenDocument(documentType, document.id, document.number)}>Abrir documento</Button>
+                  <Button variant="outline" size="icon" className="size-8" aria-label={`Abrir ${DOCUMENT_NAME[documentType] || 'documento'} ${document.number}`} title="Abrir documento" onClick={() => onOpenDocument(documentType, document.id, document.number)}><Eye className="size-4" /></Button>
                 </div>;
               })}
             </div>
@@ -402,7 +412,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
                     <p className="break-words text-sm text-muted-foreground">{veto.reason}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{veto.actorName} · {dateTime(veto.createdAt)}</p>
                   </div>
-                  <Button variant="outline" size="sm" className="shrink-0" onClick={() => { setLiftTarget(veto); setLiftReason(''); }}>Levantar veto</Button>
+                  <Button variant="outline" size="icon" className="size-8 shrink-0" aria-label={`Levantar veto de ${veto.number}`} title="Levantar veto" onClick={() => { setLiftTarget(veto); setLiftReason(''); }}><RotateCcw className="size-4" /></Button>
                 </div>
               ))}
               {!vetoes.length && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">No hay números vetados activos en esta serie.</p>}
@@ -423,11 +433,16 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
               {!vetoEvents.length && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Todavía no hay movimientos de veto para esta serie.</p>}
             </div>
           )}
-          {vetoPages > 1 && (
-            <div className="flex flex-wrap items-center justify-end gap-3 text-sm">
-              <Button variant="outline" size="sm" disabled={vetoPage <= 1} onClick={() => setVetoPage(vetoPage - 1)}>Anterior</Button>
-              <span>{vetoPage} de {vetoPages}</span>
-              <Button variant="outline" size="sm" disabled={vetoPage >= vetoPages} onClick={() => setVetoPage(vetoPage + 1)}>Siguiente</Button>
+          {!vetoLoading && !vetoError && (
+            <div className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border/70 bg-background/95 p-3 text-sm shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.5)] backdrop-blur">
+              <span className="mr-auto text-muted-foreground">{vetoTotal.toLocaleString('es-NI')} {vetoTab === 'active' ? 'vetos' : 'movimientos'} · página {vetoPage} de {vetoPages}</span>
+              <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">Por página
+                <select className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={vetoPageSize} onChange={(event) => { setVetoPageSize(Number(event.target.value)); setVetoPage(1); }} aria-label="Vetos por página">
+                  {PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+              <Button variant="outline" size="icon" aria-label="Página anterior de vetos" title="Página anterior" disabled={vetoPage <= 1} onClick={() => setVetoPage(vetoPage - 1)}><ChevronLeft className="size-4" /></Button>
+              <Button variant="outline" size="icon" aria-label="Página siguiente de vetos" title="Página siguiente" disabled={vetoPage >= vetoPages} onClick={() => setVetoPage(vetoPage + 1)}><ChevronRight className="size-4" /></Button>
             </div>
           )}
         </DialogContent>
