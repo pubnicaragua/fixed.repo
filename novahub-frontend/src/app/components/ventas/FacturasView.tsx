@@ -1,5 +1,6 @@
 import { api } from '../../services/api';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { receiptFormData } from './dinico/formData';
 import { matchesSalesDocumentSearch, purchaseLinkDetails } from './purchaseLinks';
@@ -244,6 +245,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const hasOpenCash = cashAvailabilityQuery.data === true;
   const lineIncome = useSalesLineIncome();
   const salesIntegrationQuery = useSalesIntegrationPolicy();
+  const salesGeneralSettingsQuery = useSalesGeneralSettings();
+  const allowCreditWithoutCustomerLimit = salesGeneralSettingsQuery.data?.allowCreditWithoutCustomerLimit === true;
   const salesAccountingRequired = salesIntegrationQuery.data?.accountingRequired ?? true;
   const salesFinanceEnabled = salesIntegrationQuery.data?.financeEnabled ?? true;
   const quickVoiceEnabled = Boolean(user?.isPlatformAdmin || user?.enabledModules?.includes('SALES_VOICE_QUICK'));
@@ -956,8 +959,16 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     }
   };
 
+  const invoiceCanProceedWithoutCreditLimit = (invoice: Invoice) => {
+    const customer = customers.find((item) => item.id === invoice.customerId) || invoice.customer;
+    return allowCreditWithoutCustomerLimit
+      && customer?.creditLimit !== undefined
+      && customer?.creditLimit !== null
+      && Number(customer.creditLimit) <= 0;
+  };
+
   const invoiceFitsAvailableCredit = (invoice: Invoice) =>
-    getInvoiceCreditAvailable(invoice) + 0.01 >= toBaseAmount(
+    invoiceCanProceedWithoutCreditLimit(invoice) || getInvoiceCreditAvailable(invoice) + 0.01 >= toBaseAmount(
       getInvoiceActionBalance(invoice),
       invoice.currency,
       Number(invoice.exchangeRate || 1),
@@ -1012,14 +1023,23 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     const customer = creditCustomerOf(invoice);
     const limit = Number(creditNewLimit);
     const days = creditNewDays.trim() === '' ? null : Number(creditNewDays);
-    if (!Number.isFinite(limit) || limit <= 0) { toast.error('Escribe el límite de crédito del cliente.'); return false; }
+    const canOmitMissingLimit = allowCreditWithoutCustomerLimit
+      && Number(customer?.creditLimit || 0) <= 0
+      && !creditNewLimit.trim();
+    const hasValidLimit = Number.isFinite(limit) && limit > 0;
+    if (!hasValidLimit && !canOmitMissingLimit) {
+      toast.error('Escribe el límite de crédito del cliente.');
+      return false;
+    }
     if (days !== null && (!Number.isInteger(days) || days < 0)) { toast.error('El plazo debe ser un número entero de días.'); return false; }
-    if (limit === Number(customer?.creditLimit || 0) && days === (customer?.creditDays ?? null)) return true;
+    if ((!hasValidLimit || limit === Number(customer?.creditLimit || 0)) && days === (customer?.creditDays ?? null)) return true;
     try {
       setCreditLoading(true);
       await customersService.update(invoice.customerId, {
-        creditLimit: limit,
-        creditLimitCurrency: customer?.creditLimitCurrency === 'USD' ? 'USD' : 'NIO',
+        ...(hasValidLimit ? {
+          creditLimit: limit,
+          creditLimitCurrency: customer?.creditLimitCurrency === 'USD' ? 'USD' : 'NIO',
+        } : {}),
         creditDays: days,
         confirmMissingRuc: true,
       } as any);
@@ -1306,7 +1326,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       Number(paymentInvoice.exchangeRate || 1),
     );
     const availableCreditBase = getInvoiceCreditAvailable(paymentInvoice);
-    if (remaining > 0.01 && !hasActiveCredit && remainingBase > availableCreditBase + 0.01) {
+    if (remaining > 0.01 && !hasActiveCredit && !invoiceCanProceedWithoutCreditLimit(paymentInvoice) && remainingBase > availableCreditBase + 0.01) {
       toast.error('El saldo restante supera el crédito disponible del cliente, considerando sus créditos y facturas pendientes');
       return;
     }
@@ -1878,7 +1898,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     ? toBaseAmount(paymentRemainingInInvoiceCurrency, paymentInvoice.currency, Number(paymentInvoice.exchangeRate || 1))
     : 0;
   const paymentCreditAfterBase = Math.max(0, Number((paymentCreditAvailableBase - paymentRemainingBase).toFixed(getCurrencyDecimalPlaces())));
-  const paymentPartialCreditFits = paymentHasActiveCredit || paymentRemainingBase <= paymentCreditAvailableBase + 0.01;
+  const paymentPartialCreditFits = paymentHasActiveCredit
+    || Boolean(paymentInvoice && invoiceCanProceedWithoutCreditLimit(paymentInvoice))
+    || paymentRemainingBase <= paymentCreditAvailableBase + 0.01;
   const paymentPartialActive = partialPaymentEnabled && paymentPartialCreditFits;
   const paymentCustomer = paymentInvoice?.customer || (paymentInvoice?.customerId ? customers.find((customer) => customer.id === paymentInvoice.customerId) : undefined);
   const paymentCustomerFavorBase = getCustomerFavorAmount(paymentCustomer);
@@ -2953,7 +2975,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           )}
           <DialogFooter className="shrink-0">
             <Button type="button" variant="outline" onClick={closeInvoicePayment} disabled={paymentLoading}>Cancelar</Button>
-            <Button onClick={() => void handleInvoicePayment()} disabled={paymentLoading || cashLoading || paymentChangeUnsupported || paymentCustomerFavorExceeded || paymentCreditPlanInvalid || (paymentCreditPlanEnabled && paymentCreditPlanCalculationMode === 'AMOUNT' && paymentCreditInstallmentAmount !== deferredPaymentCreditInstallmentAmount) || (paymentTermOverrideRequired && !paymentCreditTermOverrideConfirmed) || (!paymentHasActiveCredit && paymentRemainingBase > paymentCreditAvailableBase + 0.01) || paymentLines.some((line) => requiresPaymentReference(line.method) && !line.reference?.trim()) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))} className="bg-primary font-black">
+            <Button onClick={() => void handleInvoicePayment()} disabled={paymentLoading || cashLoading || paymentChangeUnsupported || paymentCustomerFavorExceeded || paymentCreditPlanInvalid || (paymentCreditPlanEnabled && paymentCreditPlanCalculationMode === 'AMOUNT' && paymentCreditInstallmentAmount !== deferredPaymentCreditInstallmentAmount) || (paymentTermOverrideRequired && !paymentCreditTermOverrideConfirmed) || (!paymentPartialCreditFits && !paymentHasActiveCredit) || paymentLines.some((line) => requiresPaymentReference(line.method) && !line.reference?.trim()) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))} className="bg-primary font-black">
               {paymentLoading ? 'Registrando...' : 'Confirmar pago'}
             </Button>
           </DialogFooter>

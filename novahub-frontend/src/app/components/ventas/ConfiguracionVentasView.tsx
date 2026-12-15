@@ -11,9 +11,10 @@ import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 import { numberingService } from './configuracion-numeracion';
 import { InvoiceSeriesSettings } from './caja/InvoiceSeriesSettings';
+import { ConfiguracionesGeneralesVentasView } from './ConfiguracionesGeneralesVentasView';
 
 type Policies = Awaited<ReturnType<typeof invoicesService.getNumberPolicies>>;
-type Task = 'home' | 'settings' | 'census' | 'series';
+type Task = 'home' | 'general' | 'settings' | 'census' | 'series';
 
 const AUTOMATIC_SERIES = [
   { id: 'INVOICE', label: 'Facturas' },
@@ -139,6 +140,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   });
 
   const tasks = [
+    { id: 'general' as const, icon: Settings2, title: 'Configuraciones generales de ventas', description: 'Define cómo se aplican las condiciones de crédito de los clientes.' },
     { id: 'settings' as const, icon: Settings2, title: 'Definir cuándo se asignan los números', description: 'Configura las reglas y mínimos de cada serie.' },
     { id: 'series' as const, icon: FileCog, title: 'Series de facturación', description: 'Configura los prefijos de facturación normal y Caja.' },
     { id: 'census' as const, icon: ListOrdered, title: 'Consultar números utilizados y libres', description: 'Busca consecutivos, veta números libres y revisa el historial.' },
@@ -148,7 +150,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   const pageHeader = (
     <header className="min-w-0">
       <h1 className="nh-module-title text-foreground">Configuración</h1>
-      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Administra las reglas y herramientas de numeración de Ventas.</p>
+      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Administra reglas generales, numeración y herramientas de Ventas.</p>
     </header>
   );
 
@@ -234,6 +236,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
         )}
         {task === 'series' && <InvoiceSeriesSettings />}
         {task === 'census' && <ConsecutivosView onOpenDocument={onOpenDocument} />}
+        {task === 'general' && <ConfiguracionesGeneralesVentasView />}
       </div>
     );
   }

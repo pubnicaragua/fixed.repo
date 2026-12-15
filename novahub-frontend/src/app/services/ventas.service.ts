@@ -368,6 +368,15 @@ export interface SalesNumberingSettings {
   listingMinimumValue: number;
 }
 
+export interface SalesGeneralSettings {
+  allowCreditWithoutCustomerLimit: boolean;
+}
+
+export const salesGeneralSettingsService = {
+  get: () => api.get<SalesGeneralSettings>('/sales/general-settings'),
+  save: (data: SalesGeneralSettings) => api.put<SalesGeneralSettings>('/sales/general-settings', data),
+};
+
 export const invoicesService = {
   getNumberingSettings: () => api.get<SalesNumberingSettings>('/sales/numbering-settings'),
   saveNumberingSettings: (data: Partial<SalesNumberingSettings>) => api.put<SalesNumberingSettings>('/sales/numbering-settings', data),

@@ -22,6 +22,7 @@ import { printThermalPaymentTicket } from '../../utils/thermalPaymentTicket';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNotificationDomainRefresh } from '../../hooks/useNotificationDomainRefresh';
 import { useSalesIntegrationPolicy } from '../../hooks/useSalesIntegrationPolicy';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '../ui/utils';
 import { buildSalesPdfFileName } from '../../utils/exportFileNames';
@@ -451,6 +452,8 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   const { formatConvertedAmount: formatCurrency, formatExplicitAmount, displayCurrency, baseCurrency, exchangeRate: globalRate, convertBetweenCurrencies, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
   const salesIntegrationQuery = useSalesIntegrationPolicy();
+  const salesGeneralSettingsQuery = useSalesGeneralSettings();
+  const allowCreditWithoutCustomerLimit = salesGeneralSettingsQuery.data?.allowCreditWithoutCustomerLimit === true;
   const salesAccountingRequired = salesIntegrationQuery.data?.accountingRequired ?? true;
   const salesFinanceEnabled = salesIntegrationQuery.data?.financeEnabled ?? true;
   const quickVoiceEnabled = Boolean(user?.isPlatformAdmin || user?.enabledModules?.includes('SALES_VOICE_QUICK'));
@@ -2041,12 +2044,16 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     );
     const sendBalanceToCredit = Boolean(posCreditEnabled && !holdCreateDto);
     const customerForCredit = selectedCustomerId ? customers.find((customer) => customer.id === selectedCustomerId) : null;
+    const creditLimitIsOptional = allowCreditWithoutCustomerLimit
+      && customerForCredit?.creditLimit !== undefined
+      && customerForCredit?.creditLimit !== null
+      && Number(customerForCredit.creditLimit) <= 0;
     const remainingCreditBase = roundPaymentAmount(Math.max(0, totalBase - receivedBase));
     if (sendBalanceToCredit && !selectedCustomerId) {
       toast.error('Selecciona un cliente antes de enviar el saldo a crédito.');
       return;
     }
-    if (sendBalanceToCredit && remainingCreditBase > Number(customerForCredit?.availableCredit || 0) + 0.01) {
+    if (sendBalanceToCredit && !creditLimitIsOptional && remainingCreditBase > Number(customerForCredit?.availableCredit || 0) + 0.01) {
       toast.error(`El saldo a crédito supera el límite disponible del cliente (${formatCurrency(Number(customerForCredit?.availableCredit || 0), baseCurrency)}).`);
       return;
     }
@@ -3460,33 +3467,37 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                   {!holdCreateDto && canPayPos && (() => {
                     const creditCustomer = selectedCustomerId ? customers.find((customer) => customer.id === selectedCustomerId) : null;
                     const availableCredit = Number(creditCustomer?.availableCredit || 0);
+                    const creditLimitIsOptional = allowCreditWithoutCustomerLimit
+                      && creditCustomer?.creditLimit !== undefined
+                      && creditCustomer?.creditLimit !== null
+                      && Number(creditCustomer.creditLimit) <= 0;
                     return (
                       <div className="mb-3 space-y-3 rounded-xl border border-primary/20 bg-primary/[0.04] p-3">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="min-w-0">
                             <p className="text-[10px] font-black uppercase tracking-widest text-foreground">Enviar saldo a crédito</p>
-                            <p className="mt-1 text-[10px] text-muted-foreground">El cliente debe tener límite disponible. Se puede dejar un abono inicial o financiar toda la factura.</p>
+                            <p className="mt-1 text-[10px] text-muted-foreground">{creditLimitIsOptional ? 'La configuración permite financiar sin límite configurado. Se puede dejar un abono inicial o financiar toda la factura.' : 'El cliente debe tener límite disponible. Se puede dejar un abono inicial o financiar toda la factura.'}</p>
                           </div>
                           <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-bold">
                             <Switch
                               checked={posCreditEnabled}
                               onCheckedChange={setPosCreditEnabled}
-                              disabled={submitting || !selectedCustomerId || pendingBase <= 0.01 || availableCredit <= 0}
+                              disabled={submitting || !selectedCustomerId || pendingBase <= 0.01 || (availableCredit <= 0 && !creditLimitIsOptional)}
                               aria-label="Enviar saldo pendiente a crédito"
                             />
                             Crédito
                           </label>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <span className="text-muted-foreground">{creditCustomer ? `Límite disponible de ${creditCustomer.name}` : 'Selecciona un cliente en la venta para consultar su límite'}</span>
-                          {creditCustomer && <span className={cn('font-black', availableCredit > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600')}>{formatCurrency(availableCredit, baseCurrency)}</span>}
+                          <span className="text-muted-foreground">{creditCustomer ? (creditLimitIsOptional ? `Límite no configurado para ${creditCustomer.name}` : `Límite disponible de ${creditCustomer.name}`) : 'Selecciona un cliente en la venta para consultar su límite'}</span>
+                          {creditCustomer && <span className={cn('font-black', availableCredit > 0 || creditLimitIsOptional ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600')}>{creditLimitIsOptional ? 'Sin límite' : formatCurrency(availableCredit, baseCurrency)}</span>}
                         </div>
                         {posCreditEnabled && <div className="grid min-w-0 gap-2 sm:grid-cols-2">
                           <div className="space-y-1">
                             <Label htmlFor="pos-credit-due-date" className="text-[10px] font-bold">Vencimiento del saldo</Label>
                             <Input id="pos-credit-due-date" type="date" value={posCreditDueDate} min={emitDate} onChange={(event) => setPosCreditDueDate(event.target.value)} disabled={submitting} />
                           </div>
-                          <p className="self-end text-[10px] font-semibold text-muted-foreground">Saldo por enviar a crédito: {formatExplicitAmount(pendingDocument, paymentCurrency)}. El servidor vuelve a validar el límite antes de emitir.</p>
+                          <p className="self-end text-[10px] font-semibold text-muted-foreground">Saldo por enviar a crédito: {formatExplicitAmount(pendingDocument, paymentCurrency)}. El servidor vuelve a validar el límite si está configurado.</p>
                         </div>}
                       </div>
                     );

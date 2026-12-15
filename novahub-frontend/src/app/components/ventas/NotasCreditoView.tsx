@@ -19,6 +19,7 @@ import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { creditNotesService, customerCreditCalendarService, customerLoansService } from '../../services/ventas.service';
 import { createIdempotencyKey } from '../../services/api';
 import { useSalesIntegrationPolicy } from '../../hooks/useSalesIntegrationPolicy';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { toast } from '@/app/services/toast';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
@@ -149,6 +150,8 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   const queryClient = useQueryClient();
   const canConfigureCustomerCredit = canPerform('SALES_CLIENTS', 'edit') && canPerform('SALES_CLIENTS', 'view');
   const salesIntegrationQuery = useSalesIntegrationPolicy();
+  const salesGeneralSettingsQuery = useSalesGeneralSettings();
+  const allowCreditWithoutCustomerLimit = salesGeneralSettingsQuery.data?.allowCreditWithoutCustomerLimit === true;
   const salesAccountingRequired = salesIntegrationQuery.data?.accountingRequired ?? true;
   const salesFinanceEnabled = salesIntegrationQuery.data?.financeEnabled ?? true;
   const { themeConfig } = useTheme();
@@ -459,6 +462,10 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     return Math.max(0, creditLimitBaseFor(customer) - getCustomerDebtAmount(customer));
   };
 
+  const customerNeedsCreditLimit = (customer?: Customer) =>
+    Number(customer?.creditLimit || 0) <= 0
+    && (!allowCreditWithoutCustomerLimit || customer?.creditLimit == null);
+
   const goToCustomers = () => {
     window.dispatchEvent(new CustomEvent('navigate-module', { detail: { module: 'ventas', subModule: 'clientes' } }));
   };
@@ -582,7 +589,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     if (localDoc.items.some((item: any) => item.priceMissing)) return void toast.error('Algunos productos no tienen precio en la lista seleccionada. Elige otra lista de precios.');
     if (localDoc.items.some((item: any) => toNonNegativeQuantity(item.quantity) <= 0)) return void toast.error('Las cantidades deben ser mayores que cero');
     const customer = customerFor(localDoc.customerId);
-    if (Number(customer?.creditLimit || 0) <= 0) return void showCreditLimitRequired();
+    if (customerNeedsCreditLimit(customer)) return void showCreditLimitRequired();
     const interestModeForPlan = String(localDoc.interestMode || 'NONE');
     const interestValueForPlan = Number(localDoc.interestValue || 0);
     const planInterest = interestModeForPlan === 'PERCENTAGE'
@@ -1064,7 +1071,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   });
 
   const addItem = (itemType: 'PRODUCT' | 'SERVICE') => {
-    if (Number(customerFor(localDoc?.customerId)?.creditLimit || 0) <= 0) {
+    if (customerNeedsCreditLimit(customerFor(localDoc?.customerId))) {
       showCreditLimitRequired();
       return;
     }
@@ -1287,7 +1294,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
                 </div>
               </div>
               <RequiredReasonField id="credit-note-reason" label="Descripción / motivo del crédito" value={String(localDoc.reason || '')} onChange={(reason) => setLocalDoc({ ...localDoc, reason })} attempted={creditReasonAttempted} placeholder="Ej. Venta de productos con pago a 30 días..." errorMessage="Describe por qué se emite este crédito." /></CardContent></Card>
-          <Card className="rounded-2xl border-border/50"><CardContent className="space-y-4 p-6"><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Capacidad de pago</p><div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3"><div className="min-w-0 rounded-xl border border-border/50 bg-muted/10 p-3"><p className="break-words text-[9px] font-black uppercase leading-tight text-muted-foreground">Límite de crédito <span className="whitespace-nowrap">({normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency)})</span></p><p className="mt-1 break-words text-lg font-black leading-tight tabular-nums">{formatCurrencyAmount(Number(selectedCustomer?.creditLimit || 0), normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency))}</p>{normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency) !== baseCurrency && <p className="break-words text-[10px] text-muted-foreground">Equivale a {formatConvertedAmount(Number(selectedCustomer?.creditLimit || 0), normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency), globalRate)}</p>}</div><div className="min-w-0 rounded-xl border border-border/50 bg-muted/10 p-3"><p className="break-words text-[9px] font-black uppercase leading-tight text-muted-foreground">Disponible</p><p className={cn('mt-1 break-words text-lg font-black leading-tight tabular-nums', availableCredit > 0 ? 'text-emerald-500' : 'text-rose-500')}>{formatConvertedAmount(availableCredit, baseCurrency)}</p></div></div><div className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400">Saldo pendiente</p><p className="mt-1 text-2xl font-black text-rose-600 dark:text-rose-400">{formatConvertedAmount(getCustomerDebtAmount(selectedCustomer), baseCurrency)}</p></div><div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Saldo a favor</p><p className="mt-1 text-2xl font-black text-emerald-600 dark:text-emerald-400">{formatConvertedAmount(getCustomerFavorAmount(selectedCustomer), baseCurrency)}</p></div></div>{selectedCustomer && Number(selectedCustomer.creditLimit || 0) <= 0 && <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /><span>Este cliente no tiene límite de crédito. {customerCreditLimitInstruction()}</span></div>}<div className="flex items-start gap-2 text-[10px] text-muted-foreground"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />La emisión valida que el total no supere el límite disponible.</div></CardContent></Card>
+          <Card className="rounded-2xl border-border/50"><CardContent className="space-y-4 p-6"><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Capacidad de pago</p><div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3"><div className="min-w-0 rounded-xl border border-border/50 bg-muted/10 p-3"><p className="break-words text-[9px] font-black uppercase leading-tight text-muted-foreground">Límite de crédito <span className="whitespace-nowrap">({normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency)})</span></p><p className="mt-1 break-words text-lg font-black leading-tight tabular-nums">{formatCurrencyAmount(Number(selectedCustomer?.creditLimit || 0), normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency))}</p>{normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency) !== baseCurrency && <p className="break-words text-[10px] text-muted-foreground">Equivale a {formatConvertedAmount(Number(selectedCustomer?.creditLimit || 0), normalizeCurrency(selectedCustomer?.creditLimitCurrency, baseCurrency), globalRate)}</p>}</div><div className="min-w-0 rounded-xl border border-border/50 bg-muted/10 p-3"><p className="break-words text-[9px] font-black uppercase leading-tight text-muted-foreground">Disponible</p><p className={cn('mt-1 break-words text-lg font-black leading-tight tabular-nums', availableCredit > 0 ? 'text-emerald-500' : 'text-rose-500')}>{formatConvertedAmount(availableCredit, baseCurrency)}</p></div></div><div className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400">Saldo pendiente</p><p className="mt-1 text-2xl font-black text-rose-600 dark:text-rose-400">{formatConvertedAmount(getCustomerDebtAmount(selectedCustomer), baseCurrency)}</p></div><div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Saldo a favor</p><p className="mt-1 text-2xl font-black text-emerald-600 dark:text-emerald-400">{formatConvertedAmount(getCustomerFavorAmount(selectedCustomer), baseCurrency)}</p></div></div>{selectedCustomer && customerNeedsCreditLimit(selectedCustomer) && <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[10px] text-amber-700 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /><span>Este cliente no tiene límite de crédito. {customerCreditLimitInstruction()}</span></div>}<div className="flex items-start gap-2 text-[10px] text-muted-foreground"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />{Number(selectedCustomer?.creditLimit || 0) > 0 ? 'La emisión valida que el total no supere el límite disponible.' : allowCreditWithoutCustomerLimit ? 'La configuración permite emitir este crédito sin límite. Si no hay días pactados, indica una fecha de pago.' : 'La emisión valida que el total no supere el límite disponible.'}</div></CardContent></Card>
         </div>
         <div className="flex justify-end" data-tour="sales-form-actions"><SalesViewTutorial view="credit-notes" context="form" /></div>
         <Card className="rounded-2xl border-border/50" data-tour="sales-form-items">
