@@ -190,9 +190,13 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
           reference: reference.trim() || undefined, notes: applied.length ? `Anticipo del pago a varias facturas ${note}` : 'Anticipo del cliente (saldo a favor)',
         });
       }
-      // Si se editó el número, el primer cobro lo toma y los demás siguen en consecutivo (PAG-100, PAG-101…); si no, la serie los asigna sola.
-      const typed = receiptNumber.trim().toUpperCase();
-      if (canTypeReceiptNumber && typed && typed !== suggestedReceiptNumber) lines.forEach((line, index) => { line.number = nextReceiptNumber(typed, index); });
+      // Un recibo es un solo número: la primera factura lo toma y las demás llevan el mismo con sufijo (31800, 31800-2, 31800-3),
+      // como se ven los recibos del sistema anterior. Con una sola factura se respeta el número tal cual (o lo asigna la serie).
+      const typed = (receiptNumber.trim() || suggestedReceiptNumber).toUpperCase();
+      if (canTypeReceiptNumber && typed) {
+        if (lines.length > 1) lines.forEach((line, index) => { line.number = index === 0 ? typed : `${typed}-${index + 1}`; });
+        else if (typed !== suggestedReceiptNumber) lines[0].number = typed;
+      }
       // Un solo envío: o se registran todos los cobros del recibo o no queda ninguno.
       await paymentsService.createBatch(lines);
       toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? "" : "s"}${advanceAmount > 0 ? " y anticipo por el sobrante" : ""}.` : "Anticipo registrado como saldo a favor del cliente.");
@@ -245,7 +249,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
                 />
               ) : <p className="mt-1 font-mono text-sm font-black">{suggestedReceiptNumber}</p>}
               <p className="mt-1 text-[10px] font-normal text-muted-foreground">
-                {applied.length > 1 ? 'Cada factura lleva su recibo: el primero toma este número y los demás siguen en consecutivo. ' : ''}
+                {applied.length > 1 ? 'Todas las facturas van en un solo recibo: la primera lleva este número y las demás el mismo con sufijo (-2, -3). ' : ''}
                 {canTypeReceiptNumber ? 'Puede editarlo; se valida que no esté usado ni vetado. Si lo deja vacío vuelve el siguiente de la serie.' : 'Se asigna automáticamente al registrar.'}
               </p>
             </div>
