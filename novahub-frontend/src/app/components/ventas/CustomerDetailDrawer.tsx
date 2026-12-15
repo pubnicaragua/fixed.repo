@@ -925,7 +925,7 @@ export function CustomerDetailDrawer({
               </TabsContent>
 
               <TabsContent value="estado-cuenta" className="mt-0 min-w-0 space-y-4 outline-none">
-                {activeTab === 'estado-cuenta' && customerId && <CustomerStatementTab customerId={customerId} customerName={getCustomerDisplayName(customer)} customerDoc={(customer as any)?.taxId || (customer as any)?.ruc || null} />}
+                {activeTab === 'estado-cuenta' && customerId && <CustomerStatementTab customerId={customerId} customerName={getCustomerDisplayName(customer)} customerDoc={(customer as any)?.taxId || (customer as any)?.ruc || null} tenantName={user?.sessionBranding?.name || user?.tenantName || ''} tenantLogo={themeConfig?.logo || user?.sessionBranding?.logo || null} branchName={(customer as any)?.branchName || null} />}
               </TabsContent>
 
               <TabsContent value="recordatorios" className="mt-0 min-w-0 space-y-4 outline-none">

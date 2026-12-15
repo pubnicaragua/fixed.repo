@@ -62,12 +62,14 @@ export const groupStatementByCurrency = (rows: StatementRow[]) => {
 const sum = (list: StatementRow[], key: 'total' | 'paid' | 'balance') => list.reduce((acc, row) => acc + row[key], 0);
 export const statementTitle = (customerName: string, customerDoc?: string | null) => `${customerName}${customerDoc ? `  ${customerDoc}` : ''}`;
 
-export async function downloadStatementExcel(customerName: string, customerDoc: string | null | undefined, rows: StatementRow[]) {
+export async function downloadStatementExcel(customerName: string, customerDoc: string | null | undefined, rows: StatementRow[], branding?: StatementBranding) {
   const title = statementTitle(customerName, customerDoc);
   const groups = groupStatementByCurrency(rows);
   try {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Estado de cuenta');
+    if (branding?.tenantName) sheet.addRow([branding.tenantName]).font = { bold: true, size: 12, name: 'Arial' };
+    if (branding?.branchName) sheet.addRow([`Sucursal: ${branding.branchName}`]);
     sheet.addRow([title]).font = { bold: true, size: 14, name: 'Arial' };
     sheet.addRow([`Corte al ${shortDate(new Date().toISOString().slice(0, 10))}`]);
     groups.forEach(([currency, list]) => {
@@ -91,21 +93,14 @@ export async function downloadStatementExcel(customerName: string, customerDoc: 
   } catch { toast.error('No se pudo generar el Excel.'); }
 }
 
-export function printStatementPdf(customerName: string, customerDoc: string | null | undefined, rows: StatementRow[]) {
+export function printStatementPdf(customerName: string, customerDoc: string | null | undefined, rows: StatementRow[], branding?: StatementBranding) {
   const title = statementTitle(customerName, customerDoc);
   const groups = groupStatementByCurrency(rows);
   const money = statementMoney;
   const esc = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const body = groups.map(([currency, list]) => `<h3>${esc(currencyName(currency))}</h3><table><thead><tr><th>Fecha</th><th>Factura</th><th>Pedido</th><th>Plazo</th><th>Vencimiento</th><th class="n">Total</th><th class="n">Pagos</th><th class="n">Saldo</th><th class="n">Atraso</th></tr></thead><tbody>${list.map((row) => `<tr><td>${shortDate(row.date)}</td><td>${esc(row.number)}</td><td>${esc(row.order)}</td><td>${row.terms}</td><td>${shortDate(row.due)}</td><td class="n">${money(row.total, currency)}</td><td class="n">${money(row.paid, currency)}</td><td class="n">${money(row.balance, currency)}</td><td class="n">${row.late}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5"></td><td class="n">${money(sum(list, 'total'), currency)}</td><td class="n">${money(sum(list, 'paid'), currency)}</td><td class="n">${money(sum(list, 'balance'), currency)}</td><td></td></tr></tfoot></table>`).join('');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estado de cuenta</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{padding:3px 6px;text-align:left}th{border-bottom:1px solid #000}.n{text-align:right}tfoot td{border-top:1px solid #000;font-weight:bold}</style></head><body><h2>${esc(title)}</h2><div>Corte al ${shortDate(new Date().toISOString().slice(0, 10))}</div>${body}</body></html>`;
-  const frame = document.createElement('iframe');
-  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument; const view = frame.contentWindow;
-  if (!doc || !view) { frame.remove(); toast.error('No se pudo abrir la impresión.'); return; }
-  doc.open(); doc.write(html); doc.close();
-  view.addEventListener('afterprint', () => frame.remove());
-  setTimeout(() => { view.focus(); view.print(); }, 200);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title> </title><style>@page{size:auto;margin:0}body{font-family:Arial,sans-serif;font-size:11px;margin:0;padding:14mm}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{padding:3px 6px;text-align:left}th{border-bottom:1px solid #000}.n{text-align:right}tfoot td{border-top:1px solid #000;font-weight:bold}tr{page-break-inside:avoid}</style></head><body>${brandingHeader(branding, esc)}<h2>${esc(title)}</h2><div>Corte al ${shortDate(new Date().toISOString().slice(0, 10))}</div>${body}</body></html>`;
+  printHtmlFrame(html);
 }
 
 /* ───────── Reporte PDF de cuentas por cobrar (uno o varios clientes) ───────── */
@@ -225,10 +220,12 @@ export const ledgerPeriod = (from: string, to: string) => from && to ? `Del ${sh
 export type Closing = ClosingDetail & { currency: string; to: string };
 const closingTitle = (to: string) => `Cierre al ${shortDate(to)}`;
 
-export async function downloadLedgerExcel(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', ''), closings: Closing[] = []) {
+export async function downloadLedgerExcel(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', ''), closings: Closing[] = [], branding?: StatementBranding) {
   try {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Historial');
+    if (branding?.tenantName) sheet.addRow([branding.tenantName]).font = { bold: true, size: 12, name: 'Arial' };
+    if (branding?.branchName) sheet.addRow([`Sucursal: ${branding.branchName}`]);
     sheet.addRow([statementTitle(customerName, customerDoc)]).font = { bold: true, size: 14, name: 'Arial' };
     sheet.addRow([period]);
     groups.forEach((group) => {
@@ -267,7 +264,33 @@ export async function downloadLedgerExcel(customerName: string, customerDoc: str
   } catch { toast.error('No se pudo generar el Excel.'); }
 }
 
-export function printLedgerPdf(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', ''), closings: Closing[] = []) {
+export type StatementBranding = { tenantName?: string; tenantLogo?: string | null; branchName?: string | null };
+
+/** Encabezado con logo, empresa y sucursal. */
+const brandingHeader = (branding: StatementBranding | undefined, esc: (value: string) => string) => {
+  if (!branding || (!branding.tenantLogo && !branding.tenantName && !branding.branchName)) return '';
+  const logo = branding.tenantLogo ? `<img src="${esc(branding.tenantLogo)}" alt="" style="max-height:48px;max-width:140px;object-fit:contain">` : '';
+  const text = `<div>${branding.tenantName ? `<div style="font-size:14px;font-weight:bold">${esc(branding.tenantName)}</div>` : ''}${branding.branchName ? `<div>Sucursal: ${esc(branding.branchName)}</div>` : ''}</div>`;
+  return `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">${logo}${text}</div>`;
+};
+
+/** Imprime sin el encabezado/pie del navegador (URL, fecha): @page sin márgenes y el margen va en el cuerpo. */
+function printHtmlFrame(html: string) {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
+  document.body.appendChild(frame);
+  const view = frame.contentWindow; const doc = frame.contentDocument;
+  if (!doc || !view) { frame.remove(); toast.error('No se pudo abrir la impresión.'); return; }
+  doc.open(); doc.write(html); doc.close();
+  const images = [...doc.images];
+  const ready = Promise.race([
+    Promise.all(images.map((img) => img.complete ? null : new Promise((resolve) => { img.onload = img.onerror = () => resolve(null); }))),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]);
+  void ready.then(() => { view.focus(); view.print(); setTimeout(() => frame.remove(), 60000); });
+}
+
+export function printLedgerPdf(customerName: string, customerDoc: string | null | undefined, groups: LedgerGroup[], period = ledgerPeriod('', ''), closings: Closing[] = [], branding?: StatementBranding) {
   const esc = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const title = esc(statementTitle(customerName, customerDoc));
   const body = groups.map((group) => {
@@ -281,11 +304,6 @@ export function printLedgerPdf(customerName: string, customerDoc: string | null 
     const total = (label: string, value: number) => `<tr class="t"><td colspan="4">${label}</td><td class="n">${money(value)}</td></tr>`;
     return `<h3>${closingTitle(closing.to)} · ${esc(currencyName(closing.currency))}</h3><table><thead><tr><th>Fecha</th><th>Factura</th><th class="n">Total</th><th class="n">Abonado</th><th class="n">Pendiente</th></tr></thead><tbody>${rows}${total('Facturas pendientes', closing.invoices)}${total('Menos saldo a favor (anticipos)', closing.advances)}${total('Saldo al cierre', closing.balance)}</tbody></table>`;
   }).join('');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estado de cuenta</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:24px}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:3px 6px;text-align:left}thead{display:table-header-group}.n{text-align:right}.t td{font-weight:bold;border-top:1px solid #000}</style></head><body><h2>${title}</h2><p>Estado de cuenta · ${period}</p>${body}${closingHtml}</body></html>`;
-  const frame = document.createElement('iframe');
-  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
-  document.body.appendChild(frame);
-  const doc = frame.contentWindow!.document;
-  doc.open(); doc.write(html); doc.close();
-  setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 60000); }, 200);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title> </title><style>@page{size:auto;margin:0}body{font-family:Arial,sans-serif;font-size:11px;margin:0;padding:14mm}h2{margin:0}h3{margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #ddd;padding:3px 6px;text-align:left}thead{display:table-header-group}tr{page-break-inside:avoid}.n{text-align:right}.t td{font-weight:bold;border-top:1px solid #000}</style></head><body>${brandingHeader(branding, esc)}<h2>${title}</h2><p>Estado de cuenta · ${esc(period)}</p>${body}${closingHtml}</body></html>`;
+  printHtmlFrame(html);
 }

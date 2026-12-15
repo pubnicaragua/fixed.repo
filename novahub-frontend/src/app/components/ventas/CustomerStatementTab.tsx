@@ -4,7 +4,7 @@ import { Download, Loader2, Printer } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row, loadCustomerLedger, downloadLedgerExcel, printLedgerPdf, ledgerPeriod } from '../../utils/customerStatementReport';
-import { closingDetail, filterLedger, type LedgerGroup } from '../../utils/customerLedger';
+import { closingDetail, filterLedger, filterLedgerDocs, type LedgerDocKind, type LedgerGroup } from '../../utils/customerLedger';
 
 /** Hasta esta fecha el saldo viene de la carga de saldos del sistema anterior; después, de facturas registradas en el ERP. */
 const BALANCE_LOAD_CUTOFF = '2026-11-30';
@@ -12,8 +12,13 @@ const supportLabel = (date: string) => date <= BALANCE_LOAD_CUTOFF
   ? { text: 'Soportada por saldo cargado al 30/11', className: 'text-emerald-700' }
   : { text: 'Factura registrada en diciembre', className: 'text-sky-700' };
 
+const DOC_KIND_LABEL: Record<LedgerDocKind, string> = { all: 'Todos', invoice: 'Facturas', receipt: 'Recibos', adjustment: 'Notas de crédito / ajustes' };
+
 /** Estado de cuenta del cliente: facturas con saldo, plazo, vencimiento y días de atraso, por moneda. */
-export function CustomerStatementTab({ customerId, customerName, customerDoc }: { customerId: string; customerName: string; customerDoc?: string | null }) {
+export function CustomerStatementTab({ customerId, customerName, customerDoc, tenantName, tenantLogo, branchName }: { customerId: string; customerName: string; customerDoc?: string | null; tenantName?: string; tenantLogo?: string | null; branchName?: string | null }) {
+  const branding = useMemo(() => ({ tenantName, tenantLogo, branchName }), [tenantName, tenantLogo, branchName]);
+  const [docKind, setDocKind] = useState<LedgerDocKind>('all');
+  const [docQuery, setDocQuery] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -41,12 +46,14 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc }: 
 
   const groups = useMemo(() => groupStatementByCurrency(rows || []), [rows]);
 
-  const shown = useMemo(() => filterLedger(ledger || [], from, to), [ledger, from, to]);
+  const shown = useMemo(() => filterLedgerDocs(filterLedger(ledger || [], from, to), docKind, docQuery), [ledger, from, to, docKind, docQuery]);
   const closings = useMemo(() => (to ? (ledger || []).map((group) => ({ currency: group.currency, to, ...closingDetail(group, to) })).filter((closing) => closing.pending.length || closing.advances) : []), [ledger, to]);
   const sum = (list: Row[], key: 'total' | 'paid' | 'balance') => list.reduce((acc, row) => acc + row[key], 0);
 
-  const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, ledgerPeriod(from, to), closings) : downloadStatementExcel(customerName, customerDoc, rows || []);
-  const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, ledgerPeriod(from, to), closings) : printStatementPdf(customerName, customerDoc, rows || []);
+  const docFilterActive = docKind !== 'all' || !!docQuery.trim();
+  const period = ledgerPeriod(from, to) + (docFilterActive ? ` · ${DOC_KIND_LABEL[docKind]}${docQuery.trim() ? ` «${docQuery.trim()}»` : ''}` : '');
+  const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, period, closings, branding) : downloadStatementExcel(customerName, customerDoc, rows || [], branding);
+  const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, period, closings, branding) : printStatementPdf(customerName, customerDoc, rows || [], branding);
   const canExport = full ? !!shown.length : !!rows?.length;
 
   return (
@@ -69,12 +76,18 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc }: 
         <div className="mb-3 flex flex-wrap items-end gap-2 text-xs">
           <label className="flex flex-col gap-1 font-bold">Desde<input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal" /></label>
           <label className="flex flex-col gap-1 font-bold">Hasta<input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal" /></label>
-          {(from || to) && <Button type="button" variant="ghost" size="sm" className="rounded-xl text-xs font-bold" onClick={() => { setFrom(''); setTo(''); }}>Quitar fechas</Button>}
+          <label className="flex flex-col gap-1 font-bold">Documento
+            <select value={docKind} onChange={(event) => setDocKind(event.target.value as LedgerDocKind)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal">
+              {(Object.keys(DOC_KIND_LABEL) as LedgerDocKind[]).map((kind) => <option key={kind} value={kind}>{DOC_KIND_LABEL[kind]}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 font-bold">Número<input type="search" value={docQuery} placeholder="Ej. 1024" onChange={(event) => setDocQuery(event.target.value)} className="h-9 w-32 rounded-xl border border-border bg-background px-2 font-normal" /></label>
+          {(from || to || docFilterActive) && <Button type="button" variant="ghost" size="sm" className="rounded-xl text-xs font-bold" onClick={() => { setFrom(''); setTo(''); setDocKind('all'); setDocQuery(''); }}>Quitar filtros</Button>}
         </div>
       )}
       {full && ledger === null && !ledgerFailed && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando historial…</p>}
       {full && ledgerFailed && <p className="text-xs font-bold text-rose-600">No se pudo cargar el historial. Intente de nuevo.</p>}
-      {full && ledger && !shown.length && <p className="text-xs text-muted-foreground">No hay facturas ni recibos{from || to ? ' en esas fechas' : ''}.</p>}
+      {full && ledger && !shown.length && <p className="text-xs text-muted-foreground">No hay facturas ni recibos{from || to || docFilterActive ? ' con esos filtros' : ''}.</p>}
       {full && shown.map((group) => (
         <div key={group.currency} className="mb-5 overflow-x-auto">
           <p className="mb-1 text-sm font-black">{currencyName(group.currency)}</p>

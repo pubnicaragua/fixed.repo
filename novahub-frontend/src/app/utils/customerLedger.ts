@@ -136,6 +136,31 @@ export function filterLedger(groups: LedgerGroup[], from = '', to = ''): LedgerG
   }).filter((group) => group.lines.length);
 }
 
+export type LedgerDocKind = 'all' | 'invoice' | 'receipt' | 'adjustment';
+
+export const ledgerLineKind = (line: LedgerLine): Exclude<LedgerDocKind, 'all'> | 'opening' =>
+  line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' ? 'invoice' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
+
+/** Filtra por tipo de documento (factura, recibo, nota/ajuste) y por número. El saldo corrido de cada línea se conserva. */
+export function filterLedgerDocs(groups: LedgerGroup[], kind: LedgerDocKind = 'all', query = ''): LedgerGroup[] {
+  const text = query.trim().toLowerCase();
+  if (kind === 'all' && !text) return groups;
+  return groups.map((group) => {
+    const lines = group.lines.filter((line) => {
+      const lineKind = ledgerLineKind(line);
+      if (lineKind === 'opening') return true;
+      return (kind === 'all' || lineKind === kind) && (!text || `${line.number} ${line.invoice || ''}`.toLowerCase().includes(text));
+    });
+    const real = lines.filter((line) => ledgerLineKind(line) !== 'opening');
+    return {
+      currency: group.currency, lines: real.length ? lines : [],
+      charged: round(real.reduce((acc, line) => acc + line.charge, 0)),
+      credited: round(real.reduce((acc, line) => acc + line.credit, 0)),
+      balance: real.length ? real[real.length - 1].balance : 0,
+    };
+  }).filter((group) => group.lines.length);
+}
+
 /** Cierre a una fecha: qué facturas seguían pendientes, cuánto había a favor y el saldo neto. */
 export function closingDetail(group: LedgerGroup, to: string): ClosingDetail {
   const lines = group.lines.filter((line) => line.date <= to);
