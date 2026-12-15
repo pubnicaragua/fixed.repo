@@ -409,6 +409,13 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     void invoicesService.getNextNumber().then((next) => { if (alive && next) setDetailSuggestedNumber(String(next).toUpperCase()); }).catch(() => undefined);
     return () => { alive = false; };
   }, [detailNeedsNumber, detailInvoice?.id]);
+  // Con la opción de Configuración de ventas, imprimir (en cualquier formato) asigna el número a la factura que aún no lo tiene.
+  const [numberOnPrint, setNumberOnPrint] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void invoicesService.getNumberOnPrint().then((result) => { if (alive) setNumberOnPrint(Boolean(result?.invoiceOnPrint)); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
   const [salesImportOpen, setSalesImportOpen] = useState(false);
   const [paylinkInvoice, setPaylinkInvoice] = useState<Invoice | null>(null);
   const [poketAppInvoice, setPoketAppInvoice] = useState<Invoice | null>(null);
@@ -2224,7 +2231,16 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const handleDownloadInvoicePdf = async (invoice: Invoice, format: PdfDownloadFormat = 'configured') => {
     const previewToastId = toast.loading('Preparando la previsualización de la factura...');
     try {
-      const completeInvoice = invoice.id ? await invoicesService.getById(invoice.id).catch(() => invoice) : invoice;
+      let completeInvoice = invoice.id ? await invoicesService.getById(invoice.id).catch(() => invoice) : invoice;
+      const needsPrintNumber = numberOnPrint && completeInvoice.id
+        && (!completeInvoice.number || String(completeInvoice.number).startsWith('PEND-'))
+        && !['DRAFT', 'CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(completeInvoice.status).toUpperCase());
+      if (needsPrintNumber) {
+        const assigned = await invoicesService.assignNumber(completeInvoice.id);
+        completeInvoice = { ...completeInvoice, number: assigned.number };
+        setDetailInvoice((current) => (current?.id === completeInvoice.id ? { ...current, number: assigned.number } : current));
+        void onRefresh?.();
+      }
       await previewSalesTransactionPDF({
         document: completeInvoice,
         tenantName: user?.sessionBranding?.name || user?.tenantName || 'Empresa',
@@ -3935,8 +3951,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
               }}>Pasar a pendiente de cobro</Button>}
               <EditInvoiceDatesButton invoice={detailInvoice} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
               {detailNeedsNumber && <>
-                <p className="w-full text-xs text-muted-foreground">Sin número asignado{detailSuggestedNumber ? <>: le tocaría <strong className="font-mono text-foreground">{detailSuggestedNumber}</strong></> : ''}.</p>
-                <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number || ''} suggestedNumber={detailSuggestedNumber} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
+                <p className="w-full text-xs text-muted-foreground">Sin número asignado{detailSuggestedNumber ? <>: le tocaría <strong className="font-mono text-foreground">{detailSuggestedNumber}</strong></> : ''}. Puedes reservar otro: la factura lo tomará al cambiar de estado{numberOnPrint ? ' o al imprimirse' : ''}.</p>
+                <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number || ''} suggestedNumber={detailSuggestedNumber} onSaved={() => undefined} />
               </>}
               {detailInvoice.number && !String(detailInvoice.number).startsWith('PEND-') && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase())
                 && !/-ANUL\d*$/i.test(detailInvoice.number) && <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />}

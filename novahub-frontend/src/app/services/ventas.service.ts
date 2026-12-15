@@ -363,6 +363,7 @@ export const salesOrdersService = {
 // ---- Invoices ----
 export interface SalesNumberingSettings {
   invoiceOnPayment: boolean;
+  invoiceOnPrint: boolean;
   quoteOnIssue: boolean;
   orderOnApproval: boolean;
   listingMinimumValue: number;
@@ -392,6 +393,10 @@ export const invoicesService = {
   getLookup: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<any>>('/sales/invoices/lookup', { params: filters as any, signal }),
   getLookupById: (id: string, signal?: AbortSignal) => api.get<any>(`/sales/invoices/lookup/${id}`, { signal }),
   getNextNumber: () => api.get<string>('/sales/invoices/next-number'),
+  getNumberOnPrint: () => api.get<{ invoiceOnPrint: boolean }>('/sales/invoices/number-on-print'),
+  getNumberReservation: (id: string) => api.get<{ number: string | null; reason: string | null }>(`/sales/invoices/${id}/number-reservation`),
+  reserveNumber: (id: string, data: { number: string; reason?: string }) => api.put<{ number: string | null; reason: string | null }>(`/sales/invoices/${id}/number-reservation`, data),
+  clearNumberReservation: (id: string) => api.delete<{ number: string | null }>(`/sales/invoices/${id}/number-reservation`),
   assignNumber: (id: string) => api.post<{ id: string; number: string }>(`/sales/invoices/${id}/assign-number`, {}),
   setNextNumber: (next: number) => api.put<{ nextNumber: string }>('/sales/invoices/next-number', { next }),
   getSeriesConfiguration: () => api.get<InvoiceSeriesConfiguration>('/sales/invoice-series'),

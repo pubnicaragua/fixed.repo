@@ -105,7 +105,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
     }
   };
 
-  const toggle = (key: 'invoiceOnPayment' | 'quoteOnIssue' | 'orderOnApproval', value: boolean) => save(async () => {
+  const toggle = (key: 'invoiceOnPayment' | 'invoiceOnPrint' | 'quoteOnIssue' | 'orderOnApproval', value: boolean) => save(async () => {
     setSettings(await invoicesService.saveNumberingSettings({ [key]: value }));
   });
 
@@ -173,6 +173,9 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
                   <SettingRow id="invoice-on-payment" title="Asignar el número de factura al registrar el pago"
                     description="La factura conserva el borrador hasta su primer cobro o la aprobación del crédito. Las ventas por caja se numeran al momento en ambos casos."
                     checked={settings.invoiceOnPayment} disabled={saving} onChange={(value) => void toggle('invoiceOnPayment', value)} />
+                  <SettingRow id="invoice-on-print" title="Asignar también el número al imprimir la factura"
+                    description="Si la factura aún no tiene número, lo recibe al imprimirla o abrir su PDF en cualquier formato. Usa el número reservado si lo hay y sigue libre; si no, el siguiente de la serie."
+                    checked={settings.invoiceOnPrint} disabled={saving} onChange={(value) => void toggle('invoiceOnPrint', value)} />
                   {prefixes.map((prefix) => (
                     <SettingRow key={prefix} id={`reuse-${prefix}`}
                       title={`Utilizar números libres (serie ${prefix})`}
