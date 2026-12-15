@@ -3243,6 +3243,11 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     <p className="text-[10px] text-muted-foreground mb-1">Número de factura</p>
                     <p className="flex h-9 items-center rounded-md border border-border/60 bg-muted/20 px-3 font-mono text-sm font-bold">{suggestedNumber || 'Automático'}</p>
                     <p className="mt-1 text-[10px] text-muted-foreground">Se asigna automáticamente al cambiar de estado (emitir, cobrar o enviar a crédito) según la configuración de Ventas.</p>
+                    {formNeedsNumber && localDoc?.id && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <EditInvoiceNumberButton invoiceId={localDoc.id} number={localDoc.number || ''} suggestedNumber={suggestedNumber} onSaved={() => undefined} />
+                      </div>
+                    )}
                   </div>
                 )}
                 {isCreating && typeInvoiceNumber && (
