@@ -161,8 +161,10 @@ export function filterLedgerProduct(groups: LedgerGroup[], product: LedgerProduc
   return groups.map((group) => {
     let balance = 0;
     const lines = group.lines.filter((line) => line.products?.includes(product)).map((line) => {
-      balance = round(balance + line.charge - line.credit);
-      return { ...line, balance };
+      // El anticipo aplicado a una factura cuenta como abono de esa factura (el recibo del anticipo no pertenece a ningún producto).
+      const credit = line.detail.startsWith('Anticipo aplicado') ? round(line.credit + (line.settled || 0)) : line.credit;
+      balance = round(balance + line.charge - credit);
+      return { ...line, credit, balance };
     });
     return {
       currency: group.currency, lines,
