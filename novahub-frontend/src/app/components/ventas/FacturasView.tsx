@@ -1148,7 +1148,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       });
       return;
     }
-    const creditToastId = toast.loading(`Enviando factura ${invoice.number} a crédito...`);
+    const creditToastId = toast.loading(`Enviando factura ${invoice.number || invoice.id.slice(0, 8)} a crédito...`);
     try {
       setCreditLoading(true);
       if (creditInvoiceWasDraft) {
@@ -1157,7 +1157,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         setCreditInvoiceWasDraft(false);
         if (detailInvoice?.id === invoice.id) setDetailInvoice(submittedInvoice);
       }
-      await invoicesService.sendToCredit(invoice.id, {
+      const creditResult = await invoicesService.sendToCredit(invoice.id, {
         dueDate: new Date(`${currentCreditDueDate}T12:00:00`).toISOString(),
         firstInstallmentDate: creditPlanEnabled ? currentCreditPlanEstimate?.firstInstallmentDate : undefined,
         creditTermOverrideConfirmed: termOverrideConfirmed,
@@ -1172,7 +1172,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         excludedWeekdays: creditPlanEnabled && creditPlanCalculationMode !== 'MANUAL' ? creditExcludedWeekdays : undefined,
         holidayIds: creditPlanEnabled && creditPlanCalculationMode !== 'MANUAL' ? creditHolidayIds : undefined,
       });
-      toast.success(`Factura ${invoice.number} enviada a Créditos por su saldo pendiente`, { id: creditToastId });
+      toast.success(`Factura ${creditResult.invoice.number || invoice.number || invoice.id.slice(0, 8)} enviada a Créditos por su saldo pendiente`, { id: creditToastId });
       setCreditInvoice(null);
       setCreditInvoiceWasDraft(false);
       if (localDoc?.id === invoice.id) {
@@ -1379,13 +1379,14 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       }
       return;
     }
-    const payToastId = toast.loading(`Registrando pago de factura ${invoice.number}...`);
+    let updatedPaymentInvoice = invoice;
+    const payToastId = toast.loading(`Registrando pago de factura ${invoice.number || invoice.id.slice(0, 8)}...`);
     try {
       setPaymentLoading(true);
       if (shouldSubmitExistingDraftBeforePayment(invoice.id, paymentInvoiceInitialStatus)) {
         // Formalizar el borrador antes del cobro para que se descuente stock,
         // se genere el asiento de venta y luego el pago pueda conciliarse.
-        await invoicesService.submit(invoice.id);
+        updatedPaymentInvoice = await invoicesService.submit(invoice.id);
         setPaymentInvoiceInitialStatus('PENDING');
       }
       const activeCredit = (invoice.creditNotes || []).find((credit) => ['ACTIVE', 'ISSUED', 'PARTIAL', 'APPLIED'].includes(String(credit.status).toUpperCase()));
@@ -1416,7 +1417,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           : undefined,
         cashRegisterId: cashControlAlreadyLinked ? undefined : cashRegisterId,
         cashSessionId: cashControlAlreadyLinked ? undefined : cashSession?.id,
-        notes: `Cobro registrado desde Facturas (${invoice.number})`,
+        notes: `Cobro registrado desde Facturas (${updatedPaymentInvoice.number || invoice.id.slice(0, 8)})`,
       } as any);
 
       if (localDoc?.id === invoice.id) {
@@ -1434,13 +1435,14 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           status: remaining > 0.01 ? 'ACTIVE' : 'PAID',
         }
         : registeredPayment?.creditNote;
+      updatedPaymentInvoice = registeredPayment?.invoice || updatedPaymentInvoice;
       const paymentForVoucher = registeredPayment
         ? ({ ...registeredPayment, invoice: registeredPayment.invoice || invoice, creditNote: creditForVoucher, customer: registeredPayment.customer || invoice.customer, paymentLabel: creditForVoucher && remaining <= 0.01 ? 'Crédito cancelado' : remaining > 0.01 ? 'Pago parcial' : 'Pago completo' } as PaymentReceived)
         : null;
-      toast.success(remaining > 0.01 ? `Pago parcial registrado. Saldo restante: ${formatInvoiceAmount(remaining, invoice.currency, invoice.exchangeRate)}` : `Factura ${invoice.number} pagada`, {
+      toast.success(remaining > 0.01 ? `Pago parcial registrado. Saldo restante: ${formatInvoiceAmount(remaining, invoice.currency, invoice.exchangeRate)}` : `Factura ${updatedPaymentInvoice.number || invoice.id.slice(0, 8)} pagada`, {
         id: payToastId,
       });
-      if (paymentForVoucher) setPaymentVoucher({ payment: paymentForVoucher, invoice, remaining, change: paymentChangeInInvoiceCurrency });
+      if (paymentForVoucher) setPaymentVoucher({ payment: paymentForVoucher, invoice: updatedPaymentInvoice, remaining, change: paymentChangeInInvoiceCurrency });
       setPaymentDialogOpen(false);
       await onRefresh();
     } catch (e: any) {
@@ -3178,8 +3180,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                       {suggestedNumber
-                        ? <>Siguiente automático: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. Puedes editarlo; se asigna al guardar.</>
-                        : 'El número se asigna al guardar. Puedes escribir uno propio.'}
+                        ? <>Siguiente sugerido: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. Puedes escribir uno propio. La asignación automática sigue la regla de numeración.</>
+                        : 'Puedes escribir un número propio. La asignación automática sigue la regla de numeración.'}
                     </p>
                   </div>
                 )}
@@ -3829,14 +3831,14 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 documentLabel="factura"
                 onSend={() => handleWhatsApp(row)}
               />
-              {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(row.status).toUpperCase()) && <SalesActionTooltip label="Duplicar factura anulada"><Button type="button" aria-label={`Duplicar ${row.number}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-primary hover:bg-primary/10" onClick={(event) => { event.stopPropagation(); void duplicateInvoice(row); }}><Copy className="size-4" /></Button></SalesActionTooltip>}
-              {canPerform('SALES_INVOICES', 'cancel') && isDraftInvoice(row) && <SalesActionTooltip label="Cancelar factura en borrador"><Button type="button" aria-label={`Cancelar factura en borrador ${row.number}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors" onClick={() => { setPendingDraftCancelInvoiceId(row.id); setDraftCancelReason(''); setDraftCancelReasonAttempted(false); }}><Ban className="size-4" /></Button></SalesActionTooltip>}
+              {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(row.status).toUpperCase()) && <SalesActionTooltip label="Duplicar factura anulada"><Button type="button" aria-label={`Duplicar ${row.number || `factura sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-primary hover:bg-primary/10" onClick={(event) => { event.stopPropagation(); void duplicateInvoice(row); }}><Copy className="size-4" /></Button></SalesActionTooltip>}
+              {canPerform('SALES_INVOICES', 'cancel') && isDraftInvoice(row) && <SalesActionTooltip label="Cancelar factura en borrador"><Button type="button" aria-label={`Cancelar factura en borrador ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors" onClick={() => { setPendingDraftCancelInvoiceId(row.id); setDraftCancelReason(''); setDraftCancelReasonAttempted(false); }}><Ban className="size-4" /></Button></SalesActionTooltip>}
               {canPerform('SALES_INVOICES', 'cancel') && isInvoiceCancellableFromList(row) && (
-              <SalesActionTooltip label="Anular factura"><Button type="button" aria-label={`Solicitar anulación de ${row.number}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors" onClick={() => { setPendingCancelIds([row.id]); setCancelReason(''); setCancelReasonAttempted(false); }}>
+              <SalesActionTooltip label="Anular factura"><Button type="button" aria-label={`Solicitar anulación de ${row.number || `factura sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors" onClick={() => { setPendingCancelIds([row.id]); setCancelReason(''); setCancelReasonAttempted(false); }}>
                   <Ban className="size-4" />
                 </Button></SalesActionTooltip>
               )}
-              <SalesActionTooltip label="Abrir factura"><Button type="button" aria-label={`Ver factura ${row.number}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void openInvoiceDetail(row); }}>
+              <SalesActionTooltip label="Abrir factura"><Button type="button" aria-label={`Ver factura ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void openInvoiceDetail(row); }}>
                 <Eye className="size-4" />
               </Button></SalesActionTooltip>
             </div>
@@ -3901,7 +3903,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 }
               }}>Pasar a pendiente de cobro</Button>}
               <EditInvoiceDatesButton invoice={detailInvoice} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
-              {detailInvoice.number && <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />}
+              {detailInvoice.number && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase())
+                && !/-ANUL\d*$/i.test(detailInvoice.number) && <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />}
               {canPerform('SALES_INVOICES', 'cancel') && isInvoiceCancellableFromList(detailInvoice) && <SalesActionTooltip label="Solicitar anulación a Contabilidad"><Button type="button" variant="outline" aria-label="Solicitar anulación" className="rounded-xl border-rose-500/30 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" onClick={() => { setDetailInvoice(null); setPendingCancelIds([detailInvoice.id]); setCancelReason(''); setCancelReasonAttempted(false); }}><Ban className="mr-2 size-4" />Anular</Button></SalesActionTooltip>}
           {canPerform('SALES_INVOICES', 'cancel') && String(detailInvoice.status).toUpperCase() === 'DRAFT' && <Button type="button" variant="outline" aria-label="Cancelar factura en borrador" className="rounded-xl border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => { setDetailInvoice(null); setPendingDraftCancelInvoiceId(detailInvoice.id); setDraftCancelReason(''); setDraftCancelReasonAttempted(false); }}><Ban className="mr-2 size-4" />Cancelar</Button>}
         </> : undefined}

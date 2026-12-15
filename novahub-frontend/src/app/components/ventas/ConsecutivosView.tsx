@@ -6,12 +6,11 @@ import { Card, CardContent } from '../ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
-import { Checkbox } from '../ui/checkbox';
 import { getApiErrorMessage } from '../../services/api';
 import { toast } from '../../services/toast';
 import { invoicesService } from '../../services/ventas.service';
 import {
-  DOCUMENT_NAME, DOCUMENT_TYPES, numberingService, type Census, type NumberState,
+  DOCUMENT_NAME, DOCUMENT_TYPES, numberingService, type Census, type NumberState, type NumberVetoCandidate,
   type NumberVeto, type NumberVetoEvent, type OpenDocument,
 } from './configuracion-numeracion';
 
@@ -26,6 +25,7 @@ const STATE_LABEL: Record<NumberState, string> = {
 
 const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
+const CANCELLED_DOCUMENT_STATUSES = new Set(['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED']);
 
 export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocument }) {
   const [type, setType] = useState('INVOICE');
@@ -46,12 +46,12 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [vetoTarget, setVetoTarget] = useState<string | null>(null);
   const [vetoReason, setVetoReason] = useState('');
   const [vetoSaving, setVetoSaving] = useState(false);
-  const [vetoTab, setVetoTab] = useState<'active' | 'history' | 'corrections'>('active');
+  const [vetoTab, setVetoTab] = useState<'active' | 'history' | 'corrections' | 'bulk'>('active');
   const [vetoPage, setVetoPage] = useState(1);
   const [vetoPageSize, setVetoPageSize] = useState(20);
   const [vetoes, setVetoes] = useState<NumberVeto[]>([]);
   const [vetoEvents, setVetoEvents] = useState<NumberVetoEvent[]>([]);
-  const [correctionEvents, setCorrectionEvents] = useState<Array<{ eventOrder: number; number: string; documentType: string; documentId: string; actorName: string; reason: string | null; createdAt: string }>>([]);
+  const [correctionEvents, setCorrectionEvents] = useState<Array<{ eventOrder: number; number: string; previousNumber: string | null; documentType: string; documentId: string; actorName: string; reason: string | null; createdAt: string }>>([]);
   const [correctionNextCursor, setCorrectionNextCursor] = useState<number | null>(null);
   const [correctionCursors, setCorrectionCursors] = useState<Array<number | undefined>>([undefined]);
   const [vetoTotal, setVetoTotal] = useState(0);
@@ -60,10 +60,17 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [liftTarget, setLiftTarget] = useState<NumberVeto | null>(null);
   const [liftReason, setLiftReason] = useState('');
   const [liftSaving, setLiftSaving] = useState(false);
+  const [bulkCandidates, setBulkCandidates] = useState<NumberVetoCandidate[]>([]);
+  const [bulkSelectedNumbers, setBulkSelectedNumbers] = useState<string[]>([]);
+  const [bulkNumberInput, setBulkNumberInput] = useState('');
+  const [bulkRangeFrom, setBulkRangeFrom] = useState('');
+  const [bulkRangeTo, setBulkRangeTo] = useState('');
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkError, setBulkError] = useState('');
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [correction, setCorrection] = useState<{ type: string; id: string; number: string } | null>(null);
   const [replacementNumber, setReplacementNumber] = useState('');
   const [correctionReason, setCorrectionReason] = useState('');
-  const [correctionConfirmed, setCorrectionConfirmed] = useState(false);
   const [correctionSaving, setCorrectionSaving] = useState(false);
   const [correctionRequestKey, setCorrectionRequestKey] = useState(() => crypto.randomUUID());
   const [targetCheck, setTargetCheck] = useState<{ key: string; data?: Census; error?: string }>({ key: '' });
@@ -83,7 +90,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const vetoPages = Math.max(1, Math.ceil(vetoTotal / vetoPageSize));
   const correctionCursor = correctionCursors[vetoPage - 1];
   const vetoRequestKey = JSON.stringify([vetoTab, type, data?.prefix, vetoPage, vetoPageSize, correctionCursor, refreshVersion]);
-  const vetoLoading = vetoDialog && Boolean(data?.prefix) && vetoRequestKey !== vetoResultKey;
+  const vetoLoading = vetoDialog && vetoTab !== 'bulk' && Boolean(data?.prefix) && vetoRequestKey !== vetoResultKey;
   const searchedPrefix = search.trim().toUpperCase().match(/^(.*)-\d{1,10}(?:-ANUL\d*)?$/)?.[1];
   const searchPrefixMismatch = Boolean(data && searchedPrefix !== undefined && searchedPrefix !== data.prefix);
   const normalizedReplacement = replacementNumber.trim().toUpperCase();
@@ -95,11 +102,9 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const targetCheckError = targetCheck.key === targetCheckKey ? targetCheck.error : undefined;
   const targetRow = targetData?.rows[0];
   const replacementValue = parsedReplacement ? Number(parsedReplacement[2]) : null;
-  const highestValue = Number(data?.summary?.highest.match(/(\d+)$/)?.[1] || 0);
-  const replacementAboveHighest = replacementValue !== null && replacementValue > highestValue;
   const correctionCanSave = Boolean(correction && replacementMatchesSeries && !targetLoading && !targetCheckError
     && replacementValue !== null && replacementValue > 0 && replacementValue <= 2147483647
-    && ['UNUSED', 'FREED'].includes(targetRow?.state || '') && !replacementAboveHighest);
+    && ['UNUSED', 'FREED', 'NEXT'].includes(targetRow?.state || ''));
 
   useEffect(() => {
     let active = true;
@@ -136,6 +141,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
 
   useEffect(() => {
     if (!vetoDialog || !data?.prefix) return;
+    if (vetoTab === 'bulk') return;
     let active = true;
     if (vetoTab === 'corrections') {
       invoicesService.getNumberEvents({
@@ -178,18 +184,107 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const dateTime = (value: string) => new Date(value).toLocaleString('es-NI', { dateStyle: 'medium', timeStyle: 'short' });
   const minimumWidth = data?.summary?.highest.match(/(\d+)$/)?.[1].length || 3;
   const formattedMinimum = `${data?.prefix ? `${data.prefix}-` : ''}${String(Number(listMinimum || 0)).padStart(minimumWidth, '0')}`;
+  const formatBulkNumber = (value: number) => `${data?.prefix ? `${data.prefix}-` : ''}${String(value).padStart(minimumWidth, '0')}`;
+
+  const refreshBulkPreview = async (incomingNumbers: string[]) => {
+    const mergedNumbers = [...new Set([...bulkCandidates.map((item) => item.number), ...incomingNumbers])];
+    if (mergedNumbers.length > 100) {
+      setBulkError('Puedes revisar hasta 100 números en cada lote.');
+      return;
+    }
+    if (!mergedNumbers.length) {
+      setBulkError('Agrega números o un rango para consultar su disponibilidad.');
+      return;
+    }
+    const existingNumbers = new Set(bulkCandidates.map((item) => item.number));
+    setBulkSaving(true);
+    setBulkError('');
+    try {
+      const result = await numberingService.previewVetoes({ type, prefix: data?.prefix || '', numbers: mergedNumbers });
+      setBulkCandidates(result.items);
+      setBulkSelectedNumbers((current) => {
+        const selected = new Set(current);
+        for (const item of result.items) {
+          if (!existingNumbers.has(item.number) && item.eligible) selected.add(item.number);
+        }
+        return [...selected].filter((number) => result.items.some((item) => item.number === number));
+      });
+    } catch (error) {
+      setBulkError(getApiErrorMessage(error, 'No se pudo consultar la disponibilidad de los números.'));
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
+  const addBulkNumber = () => {
+    const value = bulkNumberInput.trim().toUpperCase();
+    if (!value) return;
+    const number = /^\d{1,10}$/.test(value) ? formatBulkNumber(Number(value)) : value;
+    void refreshBulkPreview([number]);
+    setBulkNumberInput('');
+  };
+
+  const addBulkRange = () => {
+    if (!/^\d+$/.test(bulkRangeFrom) || !/^\d+$/.test(bulkRangeTo)) {
+      setBulkError('Escribe consecutivos enteros para el rango.');
+      return;
+    }
+    const from = Number(bulkRangeFrom);
+    const to = Number(bulkRangeTo);
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to > 2147483647 || from > to) {
+      setBulkError('Escribe un rango válido entre 1 y 2147483647.');
+      return;
+    }
+    const numbers = Array.from({ length: to - from + 1 }, (_, index) => formatBulkNumber(from + index));
+    const newNumbers = numbers.filter((number) => !bulkCandidates.some((candidate) => candidate.number === number));
+    if (numbers.length > 100 || bulkCandidates.length + newNumbers.length > 100) {
+      setBulkError('Cada lote puede incluir hasta 100 números. Reduce el rango o revísalo en varios lotes.');
+      return;
+    }
+    void refreshBulkPreview(numbers);
+    setBulkRangeFrom('');
+    setBulkRangeTo('');
+  };
+
+  const submitBulkVeto = async () => {
+    const selected = bulkSelectedNumbers;
+    if (!selected.length || selected.some((number) => !bulkCandidates.find((item) => item.number === number)?.eligible) || bulkReason.trim().length < 5) return;
+    setBulkSaving(true);
+    setBulkError('');
+    try {
+      const result = await numberingService.vetoBatch({ type, prefix: data?.prefix || '', numbers: selected, reason: bulkReason.trim() });
+      if (!result.applied) {
+        setBulkCandidates((current) => current.map((item) => {
+          const conflict = result.conflicts?.find((candidate) => candidate.number === item.number);
+          return conflict || item;
+        }));
+        setBulkError('Algunos números cambiaron de estado. Revisa los motivos señalados, ajusta la selección y vuelve a confirmar.');
+        return;
+      }
+      setBulkCandidates([]);
+      setBulkSelectedNumbers([]);
+      setBulkReason('');
+      setVetoPage(1);
+      setVetoTab('active');
+      setRefreshVersion((value) => value + 1);
+      toast.success(`Se vetaron ${result.items?.length || selected.length} números.`);
+    } catch (error) {
+      setBulkError(getApiErrorMessage(error, 'No se pudieron vetar los números.'));
+    } finally {
+      setBulkSaving(false);
+    }
+  };
 
   const openCorrection = (documentType: string, id: string, number: string) => {
     setCorrection({ type: documentType, id, number });
     setReplacementNumber('');
     setCorrectionReason('');
-    setCorrectionConfirmed(false);
     setTargetCheck({ key: '' });
     setCorrectionRequestKey(crypto.randomUUID());
   };
 
   const submitCorrection = async () => {
-    if (!correction || !correctionCanSave || correctionReason.trim().length < 5 || !correctionConfirmed) return;
+    if (!correction || !correctionCanSave || correctionReason.trim().length < 5) return;
     setCorrectionSaving(true);
     try {
       const updated = await numberingService.correct({
@@ -198,7 +293,6 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
         expectedNumber: correction.number,
         number: normalizedReplacement,
         reason: correctionReason.trim(),
-        confirmed: correctionConfirmed,
       }, correctionRequestKey);
       toast.success(`${updated.previousNumber} pasó a ${updated.number}.`);
       setCorrection(null);
@@ -330,8 +424,9 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
                 <Save className="size-4" />
               </Button>
               <div className="relative">
-                <Button variant="outline" size="icon" aria-label="Ver vetados e historial" title="Ver vetados e historial" onClick={openVetoDialog} disabled={!data?.prefix}>
+                <Button variant="outline" className="gap-2" aria-label="Ver vetados e historial" title="Ver vetados e historial" onClick={openVetoDialog} disabled={!data?.prefix}>
                   <History className="size-4" />
+                  <span>Vetados</span>
                 </Button>
                 {data?.summary?.vetoed ? <Badge className="absolute -right-2 -top-2 px-1.5" variant="secondary">{data.summary.vetoed}</Badge> : null}
               </div>
@@ -368,7 +463,8 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
                           <span className="block break-words">Es {DOCUMENT_NAME[documentType] || 'un documento'}{document.date ? ' · ' + new Date(document.date).toLocaleDateString('es-NI') : ''}</span>
                           <div className="flex flex-wrap gap-1">
                             <Button variant="outline" size="icon" className="size-8" aria-label={`Ver detalle de ${DOCUMENT_NAME[documentType] || 'documento'} ${document.number}`} title="Ver detalle" onClick={() => onOpenDocument(documentType, document.id, document.number)}><Eye className="size-4" /></Button>
-                            {DOCUMENT_TYPES.find((item) => item.id === documentType)?.editable && (
+                            {row.state === 'USED' && !CANCELLED_DOCUMENT_STATUSES.has(String(document.status || '').toUpperCase())
+                              && !/-ANUL\d*$/i.test(document.number) && DOCUMENT_TYPES.find((item) => item.id === documentType)?.editable && (
                               <Button variant="ghost" size="icon" className="size-8" aria-label={`Corregir ${document.number}`} title="Corregir número" onClick={() => openCorrection(documentType, document.id, document.number)}><Pencil className="size-4" /></Button>
                             )}
                           </div>
@@ -428,7 +524,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
           {replacementMatchesSeries && replacementValue !== null && (replacementValue < 1 || replacementValue > 2147483647) && <p className="text-sm text-destructive">El consecutivo debe ser un entero entre 1 y 2147483647.</p>}
           {targetLoading && <p className="text-sm text-muted-foreground">Consultando si el número está utilizado…</p>}
           {targetCheckError && <p role="alert" className="text-sm text-destructive">{targetCheckError}</p>}
-          {!targetLoading && targetRow?.state === 'USED' && (
+          {!targetLoading && ['USED', 'CANCELLED'].includes(targetRow?.state || '') && (
             <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
               <p className="font-medium">Este número ya está utilizado:</p>
               {targetRow.documents.map((document) => {
@@ -440,37 +536,97 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
               })}
             </div>
           )}
-          {!targetLoading && targetRow?.state === 'NEXT' && <p className="text-sm text-amber-600">Es el siguiente número automático y no se puede usar como destino de una corrección.</p>}
           {!targetLoading && targetRow?.state === 'VETOED' && <p className="text-sm text-destructive">Este número está vetado. Levanta el veto antes de usarlo.</p>}
-          {!targetLoading && ['UNUSED', 'FREED'].includes(targetRow?.state || '') && replacementAboveHighest && <p className="text-sm text-muted-foreground">No está ocupado dentro del sistema, pero supera el mayor consecutivo registrado y no se puede usar para una corrección manual.</p>}
-          {!targetLoading && ['UNUSED', 'FREED'].includes(targetRow?.state || '') && !replacementAboveHighest && <p className="text-sm text-emerald-600">El número no aparece utilizado por otro documento en esta serie y puede usarse.</p>}
+          {!targetLoading && ['UNUSED', 'FREED', 'NEXT'].includes(targetRow?.state || '') && <p className="text-sm text-emerald-600">El número no aparece utilizado por otro documento en esta serie y puede usarse.</p>}
           <label className="min-w-0 text-sm">Motivo de la corrección
             <Textarea className="mt-1 min-h-20" value={correctionReason} maxLength={500} onChange={(event) => setCorrectionReason(event.target.value)} />
           </label>
-          <label className="flex items-start gap-2 text-sm">
-            <Checkbox className="mt-0.5" checked={correctionConfirmed} onCheckedChange={(checked) => setCorrectionConfirmed(checked === true)} />
-            Verifiqué que el número nuevo no se usó fuera del sistema.
-          </label>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => setCorrection(null)} disabled={correctionSaving}>Cancelar</Button>
-            <Button onClick={() => void submitCorrection()} disabled={!correctionCanSave || correctionReason.trim().length < 5 || !correctionConfirmed || correctionSaving}>{correctionSaving ? 'Guardando…' : 'Guardar corrección'}</Button>
+            <Button onClick={() => void submitCorrection()} disabled={!correctionCanSave || correctionReason.trim().length < 5 || correctionSaving}>{correctionSaving ? 'Guardando…' : 'Guardar corrección'}</Button>
           </div>
         </DialogContent>
       </Dialog>
 
       <Dialog open={vetoDialog} onOpenChange={(open) => { setVetoDialog(open); if (!open) setVetoPage(1); }}>
-        <DialogContent className="w-[calc(100%-1rem)] sm:!max-w-3xl">
+        <DialogContent className="max-h-[85dvh] w-[calc(100%-1rem)] overflow-y-auto sm:!max-w-3xl">
           <DialogHeader>
           <DialogTitle>Vetos e historial de la serie {data?.prefix}</DialogTitle>
-            <DialogDescription>Consulta los vetos y las correcciones con motivo, usuario y fecha y hora.</DialogDescription>
+            <DialogDescription>Consulta el historial o veta números libres de esta serie.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap gap-2">
-            <Button variant={vetoTab === 'active' ? 'default' : 'outline'} aria-pressed={vetoTab === 'active'} onClick={() => { setVetoTab('active'); setVetoPage(1); setCorrectionCursors([undefined]); }}>Vetos activos</Button>
-            <Button variant={vetoTab === 'history' ? 'default' : 'outline'} aria-pressed={vetoTab === 'history'} onClick={() => { setVetoTab('history'); setVetoPage(1); setCorrectionCursors([undefined]); }}>Historial de vetos</Button>
-            <Button variant={vetoTab === 'corrections' ? 'default' : 'outline'} aria-pressed={vetoTab === 'corrections'} onClick={() => { setVetoTab('corrections'); setVetoPage(1); setCorrectionCursors([undefined]); }}>Correcciones</Button>
+            <Button variant={vetoTab === 'active' ? 'default' : 'outline'} aria-pressed={vetoTab === 'active'} onClick={() => { setVetoTab('active'); setVetoPage(1); setCorrectionCursors([undefined]); setVetoError(''); }}>Vetos activos</Button>
+            <Button variant={vetoTab === 'history' ? 'default' : 'outline'} aria-pressed={vetoTab === 'history'} onClick={() => { setVetoTab('history'); setVetoPage(1); setCorrectionCursors([undefined]); setVetoError(''); }}>Historial de vetos</Button>
+            <Button variant={vetoTab === 'corrections' ? 'default' : 'outline'} aria-pressed={vetoTab === 'corrections'} onClick={() => { setVetoTab('corrections'); setVetoPage(1); setCorrectionCursors([undefined]); setVetoError(''); }}>Correcciones</Button>
+            <Button variant={vetoTab === 'bulk' ? 'default' : 'outline'} aria-pressed={vetoTab === 'bulk'} onClick={() => { setVetoTab('bulk'); setVetoError(''); setBulkError(''); }}>Vetar números</Button>
           </div>
           {vetoError && <p role="alert" className="text-sm text-destructive">{vetoError}</p>}
           {vetoLoading && <p className="text-sm text-muted-foreground">Cargando vetos…</p>}
+          {vetoTab === 'bulk' && (
+            <div className="min-w-0 space-y-4">
+              <p className="text-sm text-muted-foreground">Agrega números sueltos o un rango. Se revisa cada número y puedes quitar los que no quieras vetar. El lote admite hasta 100 números.</p>
+              <div className="grid min-w-0 gap-3 md:grid-cols-2">
+                <div className="flex min-w-0 items-end gap-2">
+                  <label className="min-w-0 flex-1 text-sm">Número individual
+                    <Input className="mt-1 font-mono uppercase" value={bulkNumberInput} maxLength={40} placeholder={`${data?.prefix || 'FAC'}-00001`} onChange={(event) => setBulkNumberInput(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addBulkNumber(); } }} />
+                  </label>
+                  <Button variant="outline" onClick={addBulkNumber} disabled={bulkSaving || !bulkNumberInput.trim()}>Agregar</Button>
+                </div>
+                <div className="grid min-w-0 grid-cols-2 items-end gap-2">
+                  <label className="min-w-0 text-sm">Desde
+                    <Input className="mt-1 font-mono" inputMode="numeric" value={bulkRangeFrom} onChange={(event) => setBulkRangeFrom(event.target.value)} />
+                  </label>
+                  <label className="min-w-0 text-sm">Hasta
+                    <Input className="mt-1 font-mono" inputMode="numeric" value={bulkRangeTo} onChange={(event) => setBulkRangeTo(event.target.value)} />
+                  </label>
+                  <Button className="col-span-2" variant="outline" onClick={addBulkRange} disabled={bulkSaving || !bulkRangeFrom || !bulkRangeTo}>Agregar rango</Button>
+                </div>
+              </div>
+              {bulkCandidates.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium">Disponibilidad revisada · {bulkCandidates.length} números</p>
+                    <Button variant="ghost" size="sm" onClick={() => void refreshBulkPreview([])} disabled={bulkSaving}>Volver a comprobar</Button>
+                  </div>
+                  <div className="max-h-[32dvh] space-y-2 overflow-y-auto rounded-xl border border-border/60 p-2">
+                    {bulkCandidates.map((candidate) => {
+                      const selected = bulkSelectedNumbers.includes(candidate.number);
+                      return (
+                        <label key={candidate.number} className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border border-border/50 p-2">
+                          <input
+                            type="checkbox"
+                            className="mt-1 size-4 shrink-0 accent-primary"
+                            checked={selected}
+                            aria-label={`Incluir número ${candidate.number} en el lote`}
+                            onChange={(event) => setBulkSelectedNumbers((current) => event.target.checked
+                              ? [...new Set([...current, candidate.number])]
+                              : current.filter((number) => number !== candidate.number))}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="break-all font-mono font-semibold">{candidate.number}</span>
+                              <Badge variant={candidate.eligible ? 'outline' : 'secondary'}>{candidate.eligible ? 'Libre' : STATE_LABEL[candidate.state as NumberState] || 'Excluido'}</Badge>
+                            </span>
+                            {candidate.reason && <span className="mt-1 block break-words text-xs text-muted-foreground">{candidate.reason}</span>}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {bulkError && <p role="alert" className="text-sm text-destructive">{bulkError}</p>}
+              <label className="block min-w-0 text-sm">Motivo del veto
+                <Textarea className="mt-1 min-h-20" value={bulkReason} maxLength={500} onChange={(event) => setBulkReason(event.target.value)} />
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
+                <span className="text-sm text-muted-foreground">Seleccionados {bulkSelectedNumbers.length} · aplicables {bulkCandidates.filter((item) => item.eligible && bulkSelectedNumbers.includes(item.number)).length}</span>
+                <Button onClick={() => void submitBulkVeto()} disabled={bulkSaving || !bulkSelectedNumbers.length || bulkSelectedNumbers.some((number) => !bulkCandidates.find((item) => item.number === number)?.eligible) || bulkReason.trim().length < 5}>
+                  {bulkSaving ? 'Guardando…' : 'Vetar seleccionados'}
+                </Button>
+              </div>
+            </div>
+          )}
           {!vetoLoading && vetoTab === 'active' && (
             <div className="space-y-2">
               {vetoes.map((veto) => (
@@ -507,7 +663,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
                 <article key={`${event.eventOrder}-${event.documentId}`} className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 p-3 sm:flex-row sm:items-start">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-semibold">{event.number}</span>
+                      <span className="font-mono font-semibold">{event.previousNumber ? `${event.previousNumber} → ${event.number}` : event.number}</span>
                       <Badge variant="secondary">{DOCUMENT_NAME[event.documentType] || event.documentType}</Badge>
                     </div>
                     <p className="mt-1 break-words text-sm text-muted-foreground">{event.reason || 'Sin motivo registrado'}</p>
@@ -519,7 +675,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
               {!correctionEvents.length && <p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Todavía no hay correcciones registradas para esta serie.</p>}
             </div>
           )}
-          {!vetoLoading && !vetoError && (
+          {!vetoLoading && vetoTab !== 'bulk' && !vetoError && (
             <div className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border/70 bg-background/95 p-3 text-sm shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.5)] backdrop-blur">
               <span className="mr-auto text-muted-foreground">{vetoTab === 'corrections' ? `Correcciones · página ${vetoPage}${correctionNextCursor ? ' · hay más resultados' : ''}` : `${vetoTotal.toLocaleString('es-NI')} ${vetoTab === 'active' ? 'vetos' : 'movimientos'} · página ${vetoPage} de ${vetoPages}`}</span>
               <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">Por página

@@ -1698,11 +1698,11 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                 documentLabel="cotización"
                 onSend={() => handleWhatsApp(row)}
               />
-              <SalesActionTooltip label="Abrir cotización"><Button type="button" variant="ghost" aria-label={`Ver cotización ${row.number}`} size="icon" className={actionButtonClass} onClick={() => setDetailEstimate(row)}>
+              <SalesActionTooltip label="Abrir cotización"><Button type="button" variant="ghost" aria-label={`Ver cotización ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} size="icon" className={actionButtonClass} onClick={() => setDetailEstimate(row)}>
                 <Eye className={actionIconClass} />
               </Button></SalesActionTooltip>
               {canPerform('SALES_QUOTES', 'cancel') && normalizeEstimateStatus(row.status) === 'DRAFT' && (
-                <SalesActionTooltip label="Anular cotización"><Button type="button" aria-label={`Anular cotización ${row.number}`} variant="ghost" size="icon" className={actionButtonClass} onClick={() => setPendingCancelId(row.id)}>
+                <SalesActionTooltip label="Anular cotización"><Button type="button" aria-label={`Anular cotización ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className={actionButtonClass} onClick={() => setPendingCancelId(row.id)}>
                   <Ban className={actionIconClass} />
                 </Button></SalesActionTooltip>
               )}
