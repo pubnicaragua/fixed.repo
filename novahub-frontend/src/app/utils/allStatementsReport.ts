@@ -51,8 +51,8 @@ const openingOf = (group: LedgerGroup) => (group.lines[0]?.detail === 'Saldo ant
 const balanceText = (value: number, currency: string) => value < -0.005 ? `${statementMoney(-value, currency)} a favor` : statementMoney(value, currency);
 const summaryRows = (customers: Customer[]) => customers.flatMap((customer) => customer.groups.map((group) => ({ name: customer.name, currency: group.currency, opening: openingOf(group), charged: group.charged, credited: group.credited, balance: group.balance })));
 
-const HEAD = ['Fecha', 'Documento', 'Detalle', 'Cargo', 'Abono', 'Saldo'];
-const SUMMARY_HEAD = ['Cliente', 'Moneda', 'Saldo anterior', 'Cargos', 'Abonos', 'Saldo final'];
+const HEAD = ['Fecha', 'Referencia', 'Detalle', 'Total', 'Abono', 'Saldo'];
+const SUMMARY_HEAD = ['Cliente', 'Moneda', 'Saldo anterior', 'Total', 'Abonos', 'Saldo final'];
 
 export async function downloadAllStatementsPdf(input: AllStatementsInput) {
   const customers = await loadCustomers(input);
@@ -116,7 +116,7 @@ export async function downloadAllStatementsPdf(input: AllStatementsInput) {
     customer.groups.forEach((group) => {
       group.lines.forEach((line) => body.push([shortDate(line.date), line.number, line.detail, line.charge ? statementMoney(line.charge, group.currency) : '', line.credit ? statementMoney(line.credit, group.currency) : '', balanceText(line.balance, group.currency)]));
       totalRows.add(body.length);
-      body.push(['', '', `TOTAL ${currencyName(group.currency).toUpperCase()}`, statementMoney(group.charged, group.currency), statementMoney(group.credited, group.currency), balanceText(group.balance, group.currency)]);
+      body.push(['', '', `SUBTOTAL ${currencyName(group.currency).toUpperCase()}`, statementMoney(group.charged, group.currency), statementMoney(group.credited, group.currency), balanceText(group.balance, group.currency)]);
     });
     autoTable(doc, {
       ...base, startY: TOP, head: [HEAD], body,
@@ -171,7 +171,7 @@ export async function downloadAllStatementsExcel(input: AllStatementsInput) {
           carried ? line.balance : { formula: index ? `F${r - 1}+D${r}-E${r}` : `D${r}-E${r}`, result: line.balance }]));
       });
       const last = detail.rowCount;
-      const total = detail.addRow(['', '', 'TOTAL', { formula: `SUM(D${first}:D${last})`, result: group.charged }, { formula: `SUM(E${first}:E${last})`, result: group.credited }, { formula: `F${last}`, result: group.balance }]);
+      const total = detail.addRow(['', '', `SUBTOTAL ${customer.name}`, { formula: `SUM(D${first}:D${last})`, result: group.charged }, { formula: `SUM(E${first}:E${last})`, result: group.credited }, { formula: `F${last}`, result: group.balance }]);
       style(total, true);
       for (let r = first; r <= total.number; r += 1) [4, 5, 6].forEach((c) => { detail.getRow(r).getCell(c).numFmt = '#,##0.00'; });
       detail.addRow([]);

@@ -213,7 +213,7 @@ export async function loadCustomerLedger(customerId: string): Promise<LedgerGrou
   return buildCustomerLedger(invoices, payments);
 }
 
-const LEDGER_HEAD = ['Fecha', 'Documento', 'Detalle', 'Cargo', 'Abono', 'Saldo'];
+const LEDGER_HEAD = ['Fecha', 'Documento', 'Detalle', 'Total', 'Abono', 'Saldo'];
 
 export const ledgerPeriod = (from: string, to: string) => from && to ? `Del ${shortDate(from)} al ${shortDate(to)}` : from ? `Desde el ${shortDate(from)}` : `Corte al ${shortDate(to || new Date().toISOString().slice(0, 10))}`;
 

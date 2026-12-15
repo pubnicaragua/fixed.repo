@@ -95,7 +95,7 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
             <thead>
               <tr className="border-b border-foreground/70 text-left font-black">
                 <th className="px-2 py-1.5">Fecha</th><th className="px-2 py-1.5">Documento</th><th className="px-2 py-1.5">Detalle</th>
-                <th className="px-2 py-1.5 text-right">Cargo</th><th className="px-2 py-1.5 text-right">Abono</th><th className="px-2 py-1.5 text-right">Saldo</th>
+                <th className="px-2 py-1.5 text-right">Total</th><th className="px-2 py-1.5 text-right">Abono</th><th className="px-2 py-1.5 text-right">Saldo</th>
               </tr>
             </thead>
             <tbody>
