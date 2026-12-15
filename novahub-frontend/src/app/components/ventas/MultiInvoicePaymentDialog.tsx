@@ -249,7 +249,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
                 />
               ) : <p className="mt-1 font-mono text-sm font-black">{suggestedReceiptNumber}</p>}
               <p className="mt-1 text-[10px] font-normal text-muted-foreground">
-                {applied.length > 1 ? 'Todas las facturas van en un solo recibo: la primera lleva este número y las demás el mismo con sufijo (-2, -3). ' : ''}
+                {applied.length > 1 ? 'Todas las facturas van en un solo recibo con este número (por dentro cada una guarda un sufijo para ser única, pero no se muestra). ' : ''}
                 {canTypeReceiptNumber ? 'Puede editarlo; se valida que no esté usado ni vetado. Si lo deja vacío vuelve el siguiente de la serie.' : 'Se asigna automáticamente al registrar.'}
               </p>
             </div>

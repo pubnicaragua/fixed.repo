@@ -5,4 +5,10 @@
 const PENDING_RECEIPT = /PEND-RC-[\d-]+/gi;
 
 export const receiptNumberLabel = (number?: string | null) => String(number || '').replace(PENDING_RECEIPT, '');
-export const ledgerReceiptLabel = (number?: string | null) => String(number || '').replace(PENDING_RECEIPT, 's/n');
+/**
+ * Un recibo que paga varias facturas se guarda con un sufijo (0031800, 0031800-2, 0031800-3) porque cada cobro necesita un número único,
+ * pero para quien lo ve es un solo recibo: en pantalla e impresos se muestra sin sufijo.
+ */
+const PART_SUFFIX = /^((?:RC\s)?(?:PAG-)?0*\d+)-\d+$/i;
+export const displayReceiptNumber = (number?: string | null) => receiptNumberLabel(number).replace(PART_SUFFIX, '$1');
+export const ledgerReceiptLabel = (number?: string | null) => String(number || '').replace(PENDING_RECEIPT, 's/n').replace(PART_SUFFIX, '$1');

@@ -1,4 +1,4 @@
-import { receiptNumberLabel } from '../../utils/receiptNumber';
+import { displayReceiptNumber, receiptNumberLabel } from '../../utils/receiptNumber';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { groupedReceiptData, receiptFormData } from './dinico/formData';
 import { EditableDocumentNumber } from './EditableDocumentNumber';
@@ -1007,7 +1007,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   });
 
   const columns: ColumnDef<PaymentReceived>[] = [
-    { key: 'number', header: 'N° Pago', width: '120px', render: (val, row) => <EditableDocumentNumber kind="payments" id={row.id} number={receiptNumberLabel(String(val || ''))} onSaved={() => onRefresh()}><span className="text-[11px] font-black font-mono text-muted-foreground/60">{receiptNumberLabel(String(val || '')) || '—'}</span></EditableDocumentNumber> },
+    { key: 'number', header: 'N° Pago', width: '120px', render: (val, row) => <EditableDocumentNumber kind="payments" id={row.id} number={receiptNumberLabel(String(val || ''))} onSaved={() => onRefresh()}><span className="text-[11px] font-black font-mono text-muted-foreground/60">{displayReceiptNumber(String(val || '')) || '—'}</span></EditableDocumentNumber> },
     { key: 'customer', header: 'Cliente', headerExtra: <ColumnFilterMenu label="Cliente" options={distinctCustomers} selected={colFilters.state.customer?.values || []} onSelect={(values) => colFilters.setValues('customer', values)} sort={colFilters.state.customer?.sort || null} onSort={(sort) => colFilters.setSort('customer', sort)} />, render: (_, row) => <span className="text-[13px] font-bold text-foreground">{row.customer?.name || 'Cliente'}</span> },
     { key: 'date', header: 'Fecha', type: 'date', editable: (row: any) => canPerform('SALES_PAYMENTS', 'edit') && row.isActive !== false && Number(row.amount || 0) > 0 && !['CANCELLED', 'VOIDED'].includes(String(row.status || '').toUpperCase()), headerExtra: <ColumnFilterMenu label="Fecha" sort={colFilters.state.date?.sort || null} onSort={(sort) => colFilters.setSort('date', sort)} sortOptions={[{ value: 'desc', label: 'Más recientes' }, { value: 'asc', label: 'Más antiguas' }]} />, render: (val, row) => {
       if (!val) return <span className="text-xs text-muted-foreground">Sin fecha</span>;
@@ -1461,7 +1461,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary"><Wallet className="size-5" /></div>
               <div className="min-w-0">
                 <SheetTitle className="truncate text-lg font-black uppercase tracking-tight">Detalle del pago</SheetTitle>
-                <SheetDescription className="mt-1 truncate text-xs">{receiptNumberLabel(detailPayment?.number) || 'Recibo sin número'}</SheetDescription>
+                <SheetDescription className="mt-1 truncate text-xs">{displayReceiptNumber(detailPayment?.number) || 'Recibo sin número'}</SheetDescription>
               </div>
             </div>
           </SheetHeader>
@@ -1502,7 +1502,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                           <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(child.amount || 0), child.currency, child.exchangeRate)}</span>
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-                          <span>{receiptNumberLabel(child.number) || 'Recibo sin número'}</span>
+                          <span>{displayReceiptNumber(child.number) || 'Recibo sin número'}</span>
                           <span>Referencia: {child.reference || 'Sin referencia'}</span>
                           {child.bankAccount?.bankName && <span>{child.bankAccount.bankName}</span>}
                         </div>
