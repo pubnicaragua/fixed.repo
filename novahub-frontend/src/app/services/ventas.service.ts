@@ -365,6 +365,7 @@ export interface SalesNumberingSettings {
   invoiceOnPayment: boolean;
   quoteOnIssue: boolean;
   orderOnApproval: boolean;
+  listingMinimumValue: number;
 }
 
 export const invoicesService = {
