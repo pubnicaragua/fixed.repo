@@ -402,7 +402,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [creditLoading, setCreditLoading] = useState(false);
   const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
   // Factura sin número definitivo: el panel indica cuál le tocaría y permite escribir otro.
-  const detailNeedsNumber = Boolean(detailInvoice && typeInvoiceNumber && (!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-'))
+  const detailNeedsNumber = Boolean(detailInvoice && (!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-'))
     && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase()));
   const [detailSuggestedNumber, setDetailSuggestedNumber] = useState('');
   useEffect(() => {
@@ -2236,7 +2236,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       let completeInvoice = invoice.id ? await invoicesService.getById(invoice.id).catch(() => invoice) : invoice;
       const needsPrintNumber = numberOnPrint && completeInvoice.id
         && (!completeInvoice.number || String(completeInvoice.number).startsWith('PEND-'))
-        && !['DRAFT', 'CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(completeInvoice.status).toUpperCase());
+        && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(completeInvoice.status).toUpperCase());
       if (needsPrintNumber) {
         const assigned = await invoicesService.assignNumber(completeInvoice.id);
         completeInvoice = { ...completeInvoice, number: assigned.number };
@@ -2395,7 +2395,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           <div className="flex min-w-0 flex-col items-start gap-1">
             {val ? <EditableDocumentNumber kind="invoices" id={row.id} number={String(val)} onSaved={() => onRefresh()}>
               <span className="text-xs font-black font-mono text-primary cursor-pointer hover:underline" onClick={(event) => { event.stopPropagation(); void openInvoiceDetail(row); }}>{val}</span>
-            </EditableDocumentNumber> : <button type="button" className="text-xs font-black font-mono text-primary hover:underline" onClick={(event) => { event.stopPropagation(); void openInvoiceDetail(row); }}>Sin número · {row.id.slice(0, 8)}</button>}
+            </EditableDocumentNumber> : <button type="button" className="text-xs font-black font-mono text-primary hover:underline" onClick={(event) => { event.stopPropagation(); void openInvoiceDetail(row); }}>{row.salesOrder?.number ? `Orden ${row.salesOrder.number}` : 'Sin número'}</button>}
             {purchaseLinkDetails(row).map((detail) => (
               <span key={detail.label} className="max-w-full break-words text-[10px] leading-tight text-muted-foreground">{detail.label}: {detail.value}</span>
             ))}
@@ -3941,10 +3941,11 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           {(canPerform('SALES_INVOICES', 'createAppToAppPayment') || canPerform('SALES_INVOICES', 'reconcileAppToAppPayment')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoiceBalance(detailInvoice) > 0.01 && <Button type="button" variant="outline" aria-label="Cobros con Poket" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" onClick={() => setPoketAppInvoice(detailInvoice)}><Smartphone className="mr-2 size-4" />Poket</Button>}
               {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && <Button type="button" variant="outline" className="rounded-xl" onClick={() => void duplicateInvoice(detailInvoice)}><Copy className="mr-2 size-4" />Duplicar</Button>}
               {String(detailInvoice.status).toUpperCase() === 'DRAFT' && canPerform('SALES_INVOICES', 'submit') && <Button type="button" variant="outline" className="rounded-xl" onClick={async () => {
-                const toastId = toast.loading(`Dejando ${detailInvoice.number} pendiente de cobro...`);
+                const invoiceLabel = detailInvoice.number || 'La factura';
+                const toastId = toast.loading(`Dejando ${invoiceLabel} pendiente de cobro...`);
                 try {
                   await invoicesService.submit(detailInvoice.id);
-                  toast.success(`${detailInvoice.number} quedó pendiente de cobro`, { id: toastId });
+                  toast.success(`${invoiceLabel} quedó pendiente de cobro`, { id: toastId });
                   setDetailInvoice(null);
                   void onRefresh?.();
                 } catch (error: any) {
@@ -3953,8 +3954,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
               }}>Pasar a pendiente de cobro</Button>}
               <EditInvoiceDatesButton invoice={detailInvoice} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
               {detailNeedsNumber && <>
-                <p className="w-full text-xs text-muted-foreground">Sin número asignado{detailSuggestedNumber ? <>: le tocaría <strong className="font-mono text-foreground">{detailSuggestedNumber}</strong></> : ''}. Puedes reservar otro: la factura lo tomará al cambiar de estado{numberOnPrint ? ' o al imprimirse' : ''}.</p>
-                <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number || ''} suggestedNumber={detailSuggestedNumber} onSaved={() => undefined} />
+                <p className="w-full text-xs text-muted-foreground">Sin número asignado{detailSuggestedNumber ? <>: le tocaría <strong className="font-mono text-foreground">{detailSuggestedNumber}</strong></> : ''}. Lo recibirá al cambiar de estado, registrar un pago o pasar a crédito{numberOnPrint ? ' o al imprimirse' : ''}{typeInvoiceNumber ? '. Puedes reservar otro número' : ''}.</p>
+                {typeInvoiceNumber && <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number || ''} suggestedNumber={detailSuggestedNumber} onSaved={() => undefined} />}
               </>}
               {detailInvoice.number && !String(detailInvoice.number).startsWith('PEND-') && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(detailInvoice.status).toUpperCase())
                 && !/-ANUL\d*$/i.test(detailInvoice.number) && <EditInvoiceNumberButton invoiceId={detailInvoice.id} number={detailInvoice.number} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />}
@@ -4038,7 +4039,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         }}
       >
         <RequiredReasonField id="invoice-bulk-action-reason" label="Motivo de cancelación o anulación" value={bulkInvoiceActionReason} onChange={setBulkInvoiceActionReason} attempted={bulkInvoiceActionReasonAttempted} disabled={bulkInvoiceActionLoading} placeholder="Ej.: cliente desistió, captura duplicada o error en datos fiscales…" />
-        {Boolean(pendingBulkInvoiceActions?.invoiceIds.length) && <label htmlFor="bulk-release-number" className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 p-3 text-sm"><input id="bulk-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={bulkReleaseNumber} disabled={bulkInvoiceActionLoading} onChange={(event) => setBulkReleaseNumber(event.target.checked)} /><span><strong className="font-medium">Dejar el número disponible para reutilizarlo</strong><span className="block text-xs text-muted-foreground">Solo se aplica si Contabilidad aprueba la anulación. Si no lo marcas, el número queda anulado y no se vuelve a usar.</span></span></label>}
+        {Boolean(pendingBulkInvoiceActions?.invoiceIds.length) && <label htmlFor="bulk-release-number" className="mt-3 flex cursor-pointer items-center justify-start gap-2 text-left text-sm"><input id="bulk-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={bulkReleaseNumber} disabled={bulkInvoiceActionLoading} onChange={(event) => setBulkReleaseNumber(event.target.checked)} /><span className="font-medium">Liberar número</span></label>}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -4075,7 +4076,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         }}
       >
         <RequiredReasonField id="invoice-cancellation-request-reason" label="Motivo de anulación" value={cancelReason} onChange={setCancelReason} attempted={cancelReasonAttempted} disabled={cancelLoading} placeholder="Ej.: cliente solicitó la anulación, error en datos fiscales…" />
-        <label htmlFor="cancel-release-number" className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-border/60 p-3 text-sm"><input id="cancel-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={cancelReleaseNumber} disabled={cancelLoading} onChange={(event) => setCancelReleaseNumber(event.target.checked)} /><span><strong className="font-medium">Dejar el número disponible para reutilizarlo</strong><span className="block text-xs text-muted-foreground">Solo se aplica si Contabilidad aprueba la anulación. Si no lo marcas, el número queda anulado y no se vuelve a usar.</span></span></label>
+        <label htmlFor="cancel-release-number" className="mt-3 flex cursor-pointer items-center justify-start gap-2 text-left text-sm"><input id="cancel-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={cancelReleaseNumber} disabled={cancelLoading} onChange={(event) => setCancelReleaseNumber(event.target.checked)} /><span className="font-medium">Liberar número</span></label>
       </ConfirmDialog>
 
       <ConfirmDialog

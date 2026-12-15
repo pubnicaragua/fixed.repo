@@ -540,6 +540,7 @@ export interface Invoice {
   irTaxId?: string | null;
   irAmount?: number;
   salesOrderId?: string;
+  salesOrder?: { number?: string | null; status?: string; expectedDelivery?: string | null } | null;
   warehouseId?: string;
   date: string;
   dueDate: string;
