@@ -333,6 +333,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
   const [paymentInvoiceInitialStatus, setPaymentInvoiceInitialStatus] = useState<string | null>(null);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  // Número del recibo del pago: se propone el siguiente de la serie y quien puede cambiar números lo edita aquí.
+  const [paymentReceiptNumber, setPaymentReceiptNumber] = useState('');
+  const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
   const [partialPaymentEnabled, setPartialPaymentEnabled] = useState(false);
   const [paymentCreditPlanEnabled, setPaymentCreditPlanEnabled] = useState(false);
   const [paymentCreditPlanCalculationMode, setPaymentCreditPlanCalculationMode] = useState<CustomerCreditPlanCalculationMode>('AMOUNT');
@@ -377,6 +380,21 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const raisesCreditEnabled = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
   // Con «fijar numeración» el número de la factura impresa se escribe al crearla, en vez de corregirlo después.
   const typeInvoiceNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
+  const canEditReceiptNumber = typeInvoiceNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
+  useEffect(() => {
+    if (!paymentDialogOpen) { setPaymentReceiptNumber(''); return; }
+    let alive = true;
+    void paymentsService.getDocumentNumbers()
+      .then((series) => {
+        const next = series.find((item) => item.prefix === 'PAG')?.nextNumber;
+        if (!alive || !next) return;
+        const value = String(next).toUpperCase();
+        setSuggestedReceiptNumber(value);
+        setPaymentReceiptNumber((current) => current || value);
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [paymentDialogOpen]);
   // Al crear una factura se sugiere el siguiente número de la serie configurada (editable por quien factura).
   // El número ya no se reserva al abrir la factura: se asigna al facturar o imprimir (ver handleSaveInvoice).
   // El que le tocaría a esta factura, solo para mostrarlo: se asigna al guardar.
@@ -391,24 +409,6 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     void invoicesService.getNextNumber().then((next) => { if (alive && next) setSuggestedNumber(String(next).toUpperCase()); }).catch(() => undefined);
     return () => { alive = false; };
   }, [isCreating, formNeedsNumber]);
-  const needsSuggestedNumber = false as boolean;
-  useEffect(() => {
-    if (!needsSuggestedNumber) return;
-    let alive = true;
-    void invoicesService.getNextNumber().then((next) => {
-      if (alive && next) setLocalDoc((doc: any) => (doc && !String(doc.number || '').trim() ? { ...doc, number: String(next).toUpperCase() } : doc));
-    }).catch(() => undefined);
-    return () => { alive = false; };
-  }, [needsSuggestedNumber]);
-  // Con formatos oficiales, una factura emitida sigue «pendiente de facturar» hasta que se imprime.
-  const awaitingPrint = (invoice: Partial<Invoice>) => raisesCreditEnabled && !invoice.printedAt && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(invoice.status || '').toUpperCase());
-  const [creditLoading, setCreditLoading] = useState(false);
-  const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
-  // Antes de cambiar de estado una factura sin número (pasar a pendiente, a crédito o registrar el pago) se confirma el consecutivo.
-  const [numberGate, setNumberGate] = useState<{ invoice: Invoice; run: () => void; suggested: string; editable: boolean } | null>(null);
-  const [numberGateValue, setNumberGateValue] = useState('');
-  const [numberGateLoading, setNumberGateLoading] = useState(false);
-  const askNumberThen = async (invoice: Invoice, run: () => void) => {
   // Número escrito directo en el formulario de una factura sin número: queda reservado al salir del campo.
   const [inlineNumber, setInlineNumber] = useState('');
   const [inlineReserved, setInlineReserved] = useState('');
@@ -448,6 +448,24 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       setInlineNumberSaving(false);
     }
   };
+  const needsSuggestedNumber = false as boolean;
+  useEffect(() => {
+    if (!needsSuggestedNumber) return;
+    let alive = true;
+    void invoicesService.getNextNumber().then((next) => {
+      if (alive && next) setLocalDoc((doc: any) => (doc && !String(doc.number || '').trim() ? { ...doc, number: String(next).toUpperCase() } : doc));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [needsSuggestedNumber]);
+  // Con formatos oficiales, una factura emitida sigue «pendiente de facturar» hasta que se imprime.
+  const awaitingPrint = (invoice: Partial<Invoice>) => raisesCreditEnabled && !invoice.printedAt && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(invoice.status || '').toUpperCase());
+  const [creditLoading, setCreditLoading] = useState(false);
+  const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
+  // Antes de cambiar de estado una factura sin número (pasar a pendiente, a crédito o registrar el pago) se confirma el consecutivo.
+  const [numberGate, setNumberGate] = useState<{ invoice: Invoice; run: () => void; suggested: string; editable: boolean } | null>(null);
+  const [numberGateValue, setNumberGateValue] = useState('');
+  const [numberGateLoading, setNumberGateLoading] = useState(false);
+  const askNumberThen = async (invoice: Invoice, run: () => void) => {
     const needs = Boolean(invoice.id && (!invoice.number || String(invoice.number).startsWith('PEND-'))
       && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(invoice.status).toUpperCase()));
     if (!needs) { run(); return; }
@@ -1516,6 +1534,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           : undefined,
         cashRegisterId: cashControlAlreadyLinked ? undefined : cashRegisterId,
         cashSessionId: cashControlAlreadyLinked ? undefined : cashSession?.id,
+        ...(canEditReceiptNumber && submittedPaymentLines.length === 1 && paymentReceiptNumber.trim() ? { number: paymentReceiptNumber.trim().toUpperCase() } : {}),
         notes: `Cobro registrado desde Facturas (${updatedPaymentInvoice.number || invoice.id.slice(0, 8)})`,
       } as any);
 
@@ -2813,6 +2832,27 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   </div>
                 </div>
               </div>
+              {paymentLines.length <= 1 && (suggestedReceiptNumber || canEditReceiptNumber) && (
+                <div className="space-y-1 rounded-xl border border-border/60 bg-muted/10 p-3">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Número de recibo</p>
+                  {canEditReceiptNumber ? (
+                    <>
+                      <Input
+                        value={paymentReceiptNumber}
+                        onChange={(event) => setPaymentReceiptNumber(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))}
+                        onBlur={() => { if (!paymentReceiptNumber.trim() && suggestedReceiptNumber) setPaymentReceiptNumber(suggestedReceiptNumber); }}
+                        maxLength={30}
+                        disabled={paymentLoading}
+                        aria-label="Número del recibo"
+                        className="h-9 font-mono font-bold uppercase"
+                      />
+                      <p className="text-[10px] text-muted-foreground">Será {suggestedReceiptNumber ? <strong className="font-mono text-foreground">{suggestedReceiptNumber}</strong> : 'el siguiente de la serie'}. Puede editarlo; se valida que no esté usado.</p>
+                    </>
+                  ) : (
+                    <p className="text-sm font-black font-mono text-foreground">{suggestedReceiptNumber}</p>
+                  )}
+                </div>
+              )}
               {!paymentInvoice.registerId && !paymentInvoice.sessionId && (
                 <div className="space-y-2 rounded-xl border border-border/60 bg-muted/10 p-3">
                   <div className="flex items-center justify-between gap-3">
