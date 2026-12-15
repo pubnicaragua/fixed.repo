@@ -409,6 +409,45 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [numberGateValue, setNumberGateValue] = useState('');
   const [numberGateLoading, setNumberGateLoading] = useState(false);
   const askNumberThen = async (invoice: Invoice, run: () => void) => {
+  // Número escrito directo en el formulario de una factura sin número: queda reservado al salir del campo.
+  const [inlineNumber, setInlineNumber] = useState('');
+  const [inlineReserved, setInlineReserved] = useState('');
+  const [inlineNumberSaving, setInlineNumberSaving] = useState(false);
+  const canEditInvoiceNumber = typeInvoiceNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
+  const inlineInvoiceId = formNeedsNumber && canEditInvoiceNumber ? String(localDoc?.id || '') : '';
+  useEffect(() => {
+    setInlineNumber(''); setInlineReserved('');
+    if (!inlineInvoiceId) return;
+    let alive = true;
+    void invoicesService.getNumberReservation(inlineInvoiceId).then((result) => {
+      if (!alive) return;
+      setInlineNumber(result?.number || ''); setInlineReserved(result?.number || '');
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [inlineInvoiceId]);
+  const saveInlineNumber = async () => {
+    if (!inlineInvoiceId || inlineNumberSaving) return;
+    const value = inlineNumber.trim().toUpperCase();
+    if (value === inlineReserved) return;
+    setInlineNumberSaving(true);
+    try {
+      if (!value) {
+        await invoicesService.clearNumberReservation(inlineInvoiceId);
+        setInlineReserved('');
+        toast.success('Se quitó el número escrito. La factura tomará el siguiente de la serie.');
+      } else {
+        const result = await invoicesService.reserveNumber(inlineInvoiceId, { number: value });
+        const saved = String(result?.number || value).toUpperCase();
+        setInlineNumber(saved); setInlineReserved(saved);
+        toast.success(`El número ${saved} quedó guardado para esta factura.`);
+      }
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error?.message || 'No se pudo guardar el número.');
+      setInlineNumber(inlineReserved);
+    } finally {
+      setInlineNumberSaving(false);
+    }
+  };
     const needs = Boolean(invoice.id && (!invoice.number || String(invoice.number).startsWith('PEND-'))
       && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(invoice.status).toUpperCase()));
     if (!needs) { run(); return; }
@@ -2251,7 +2290,12 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const isDraftInvoice = (invoice: Partial<Invoice>) => String(invoice.status || '').toUpperCase() === 'DRAFT';
   const canBulkActionInvoice = (invoice: Partial<Invoice>) => isDraftInvoice(invoice) || isInvoiceCancellableFromList(invoice);
 
-  const handleDownloadInvoicePdf = async (invoice: Invoice, format: PdfDownloadFormat = 'configured') => {
+  const handleDownloadInvoicePdf = async (invoice: Invoice, format: PdfDownloadFormat = 'configured', numberConfirmed = false): Promise<void> => {
+    // Al imprimir una factura sin número, primero se confirma (o se cambia) el consecutivo que va a recibir.
+    if (!numberConfirmed && numberOnPrint) {
+      await askNumberThen(invoice, () => { void handleDownloadInvoicePdf(invoice, format, true); });
+      return;
+    }
     const previewToastId = toast.loading('Preparando la previsualización de la factura...');
     try {
       let completeInvoice = invoice.id ? await invoicesService.getById(invoice.id).catch(() => invoice) : invoice;
@@ -3241,12 +3285,26 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 {(formNeedsNumber || (isCreating && !typeInvoiceNumber)) && (
                   <div className="order-5">
                     <p className="text-[10px] text-muted-foreground mb-1">Número de factura</p>
-                    <p className="flex h-9 items-center rounded-md border border-border/60 bg-muted/20 px-3 font-mono text-sm font-bold">{suggestedNumber || 'Automático'}</p>
-                    <p className="mt-1 text-[10px] text-muted-foreground">Se asigna automáticamente al cambiar de estado (emitir, cobrar o enviar a crédito) según la configuración de Ventas.</p>
-                    {formNeedsNumber && localDoc?.id && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <EditInvoiceNumberButton invoiceId={localDoc.id} number={localDoc.number || ''} suggestedNumber={suggestedNumber} onSaved={() => undefined} />
-                      </div>
+                    {inlineInvoiceId ? (
+                      <>
+                        <Input
+                          value={inlineNumber}
+                          onChange={(event) => setInlineNumber(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))}
+                          onBlur={() => void saveInlineNumber()}
+                          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void saveInlineNumber(); } }}
+                          placeholder={suggestedNumber || 'Automático'}
+                          maxLength={30}
+                          disabled={inlineNumberSaving || isInvoiceLocked}
+                          aria-label="Número de la factura"
+                          className="h-9 font-mono font-bold uppercase"
+                        />
+                        <p className="mt-1 text-[10px] text-muted-foreground">{suggestedNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. </> : ''}Escriba el número y se guarda al salir del campo; si lo deja vacío se asigna el siguiente de la serie.</p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="flex h-9 items-center rounded-md border border-border/60 bg-muted/20 px-3 font-mono text-sm font-bold">{suggestedNumber || 'Automático'}</p>
+                        <p className="mt-1 text-[10px] text-muted-foreground">Se asigna automáticamente al cambiar de estado (emitir, cobrar o enviar a crédito) según la configuración de Ventas.</p>
+                      </>
                     )}
                   </div>
                 )}
