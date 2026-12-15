@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ChevronRight, ListOrdered, Pencil, Settings2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ListOrdered, Settings2 } from 'lucide-react';
 import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { ConsecutivosView } from './ConsecutivosView';
-import { CorregirDocumentosView } from './CorregirDocumentosView';
 import type { OpenDocument } from './configuracion-numeracion';
 import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 import { numberingService } from './configuracion-numeracion';
 
 type Policies = Awaited<ReturnType<typeof invoicesService.getNumberPolicies>>;
-type Task = 'home' | 'settings' | 'census' | 'correction';
+type Task = 'home' | 'settings' | 'census';
 
 const AUTOMATIC_SERIES = [
   { id: 'INVOICE', label: 'Facturas' },
@@ -46,7 +45,6 @@ function SettingRow({ id, title, description, checked, disabled, onChange }: {
 
 export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: OpenDocument }) {
   const [task, setTask] = useState<Task>('home');
-  const [correction, setCorrection] = useState<{ type: string; number: string }>();
   const [settings, setSettings] = useState<SalesNumberingSettings | null>(null);
   const [policies, setPolicies] = useState<Policies>([]);
   const [prefixes, setPrefixes] = useState<string[]>([]);
@@ -142,10 +140,9 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   const tasks = [
     { id: 'settings' as const, icon: Settings2, title: 'Definir cuándo se asignan los números', description: 'Configura las reglas y mínimos de cada serie.' },
     { id: 'census' as const, icon: ListOrdered, title: 'Consultar números utilizados y libres', description: 'Busca consecutivos, veta números libres y revisa el historial.' },
-    { id: 'correction' as const, icon: Pencil, title: 'Corregir el número de un documento', description: 'Encuentra un documento y asigna un consecutivo libre.' },
   ];
 
-  const returnHome = () => { setTask('home'); setCorrection(undefined); };
+  const returnHome = () => setTask('home');
   const pageHeader = (
     <header className="min-w-0">
       <h1 className="nh-module-title text-foreground">Configuración</h1>
@@ -233,8 +230,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
             </CardContent>
           </Card>
         )}
-        {task === 'census' && <ConsecutivosView onOpenDocument={onOpenDocument} onCorrect={(type, number) => { setCorrection({ type, number }); setTask('correction'); }} />}
-        {task === 'correction' && <CorregirDocumentosView initial={correction} />}
+        {task === 'census' && <ConsecutivosView onOpenDocument={onOpenDocument} />}
       </div>
     );
   }

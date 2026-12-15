@@ -1,6 +1,6 @@
 import { api } from '../../services/api';
 
-export type NumberState = 'USED' | 'CANCELLED' | 'FREED' | 'UNUSED' | 'VETOED';
+export type NumberState = 'USED' | 'CANCELLED' | 'FREED' | 'UNUSED' | 'VETOED' | 'NEXT';
 export type CensusFilter = 'AVAILABLE' | 'CANCELLED' | 'ALL';
 
 export interface Census {

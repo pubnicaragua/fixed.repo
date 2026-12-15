@@ -3176,6 +3176,11 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                       aria-label="Número de la factura impresa"
                       className="h-9 font-mono font-bold uppercase"
                     />
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      {suggestedNumber
+                        ? <>Siguiente automático: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. Puedes editarlo; se asigna al guardar.</>
+                        : 'El número se asigna al guardar. Puedes escribir uno propio.'}
+                    </p>
                   </div>
                 )}
                 <div className="order-6">
