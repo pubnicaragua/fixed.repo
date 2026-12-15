@@ -146,10 +146,17 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   ];
 
   const returnHome = () => { setTask('home'); setCorrection(undefined); };
+  const pageHeader = (
+    <header className="min-w-0">
+      <h1 className="nh-module-title text-foreground">Configuración</h1>
+      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Administra las reglas y herramientas de numeración de Ventas.</p>
+    </header>
+  );
 
   if (task !== 'home') {
     return (
       <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden">
+        {pageHeader}
         <Button variant="ghost" size="sm" className="gap-2" onClick={returnHome}><ArrowLeft className="size-4" /> Volver a tareas</Button>
         {task === 'settings' && (
           <Card className="border-border/50 shadow-sm">
@@ -233,18 +240,21 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   }
 
   return (
-    <div className="grid min-w-0 max-w-full grid-cols-1 gap-4 overflow-x-hidden md:grid-cols-2 xl:grid-cols-3">
-      {tasks.map(({ id, icon: Icon, title, description }) => (
-        <button key={id} type="button" onClick={() => setTask(id)} aria-label={title}
-          className="group flex min-w-0 items-center gap-4 rounded-2xl border border-border/60 bg-card p-5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="size-6" /></span>
-          <span className="min-w-0 flex-1">
-            <span className="block break-words text-sm font-semibold">{title}</span>
-            <span className="mt-1 block text-sm leading-5 text-muted-foreground">{description}</span>
-          </span>
-          <ChevronRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" />
-        </button>
-      ))}
+    <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden">
+      {pageHeader}
+      <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {tasks.map(({ id, icon: Icon, title, description }) => (
+          <button key={id} type="button" onClick={() => setTask(id)} aria-label={title}
+            className="group flex min-w-0 items-center gap-4 rounded-2xl border border-border/60 bg-card p-5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="size-6" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block break-words text-sm font-semibold">{title}</span>
+              <span className="mt-1 block text-sm leading-5 text-muted-foreground">{description}</span>
+            </span>
+            <ChevronRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
