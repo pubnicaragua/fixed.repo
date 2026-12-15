@@ -306,9 +306,10 @@ export function formatExchangeRate(value: unknown, fallback = 1, fractionDigits 
       ? numericFallback
       : 1;
 
+  // La tasa se muestra tal como se usa: mínimo los decimales pedidos y hasta 4 si los tiene (36.6243), sin tocar la configuración decimal de los montos.
   return safeValue.toLocaleString('en-US', {
     minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
+    maximumFractionDigits: 4,
   });
 }
 

@@ -122,7 +122,14 @@ export function getPaymentChangeBase<T extends PaymentSettlementLine>(
   balanceBase: number,
   getBaseAmount: (line: T) => number,
 ) {
-  return Math.max(0, getPaymentTotalBase(lines, getBaseAmount) - Math.max(0, Number(balanceBase) || 0));
+  const excess = getPaymentTotalBase(lines, getBaseAmount) - Math.max(0, Number(balanceBase) || 0);
+  // Una línea en moneda extranjera solo puede pagarse en centavos: medio centavo de esa moneda (0.005 × tasa) es redondeo, no vuelto.
+  // Ej.: US$ 8,409.72 a 36.6243 = C$ 308,000.11 para una deuda de C$ 308,000.00; esos C$ 0.11 no se devuelven.
+  const rounding = lines.reduce((largest, line) => {
+    const rate = Number(line.exchangeRate);
+    return Number.isFinite(rate) && rate > 1 && Number(line.amount) > 0 ? Math.max(largest, 0.005 * rate) : largest;
+  }, 0);
+  return excess <= rounding + 0.005 ? 0 : Math.max(0, excess);
 }
 
 /**
