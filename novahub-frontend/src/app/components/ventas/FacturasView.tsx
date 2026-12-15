@@ -382,12 +382,12 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   // El que le tocaría a esta factura, solo para mostrarlo: se asigna al guardar.
   const [suggestedNumber, setSuggestedNumber] = useState('');
   useEffect(() => {
-    if (!isCreating || !typeInvoiceNumber) return;
+    if (!isCreating && !formNeedsNumber) return;
     let alive = true;
     setSuggestedNumber('');
     void invoicesService.getNextNumber().then((next) => { if (alive && next) setSuggestedNumber(String(next).toUpperCase()); }).catch(() => undefined);
     return () => { alive = false; };
-  }, [isCreating, typeInvoiceNumber]);
+  }, [isCreating, formNeedsNumber]);
   const needsSuggestedNumber = false as boolean;
   useEffect(() => {
     if (!needsSuggestedNumber) return;
@@ -399,6 +399,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   }, [needsSuggestedNumber]);
   // Con formatos oficiales, una factura emitida sigue «pendiente de facturar» hasta que se imprime.
   const awaitingPrint = (invoice: Partial<Invoice>) => raisesCreditEnabled && !invoice.printedAt && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(invoice.status || '').toUpperCase());
+  // Un borrador que viene de una orden también muestra el número que le tocaría.
+  const formNeedsNumber = Boolean(!isCreating && localDoc?.id && (!localDoc.number || String(localDoc.number).startsWith('PEND-'))
+    && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(localDoc.status || '').toUpperCase()));
   const [creditLoading, setCreditLoading] = useState(false);
   const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
   // Factura sin número definitivo: el panel indica cuál le tocaría y permite escribir otro.
@@ -419,6 +422,24 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     return () => { alive = false; };
   }, []);
   const [salesImportOpen, setSalesImportOpen] = useState(false);
+  // Antes de cambiar de estado una factura sin número (pasar a pendiente, a crédito o registrar el pago) se confirma el consecutivo.
+  const [numberGate, setNumberGate] = useState<{ invoice: Invoice; run: () => void; suggested: string; editable: boolean } | null>(null);
+  const [numberGateValue, setNumberGateValue] = useState('');
+  const [numberGateLoading, setNumberGateLoading] = useState(false);
+  const askNumberThen = async (invoice: Invoice, run: () => void) => {
+    const needs = Boolean(invoice.id && (!invoice.number || String(invoice.number).startsWith('PEND-'))
+      && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(invoice.status).toUpperCase()));
+    if (!needs) { run(); return; }
+    const editable = typeInvoiceNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
+    const [next, reserved] = await Promise.all([
+      invoicesService.getNextNumber().catch(() => ''),
+      editable ? invoicesService.getNumberReservation(invoice.id).catch(() => null) : Promise.resolve(null),
+    ]);
+    const suggested = String(reserved?.number || next || '').toUpperCase();
+    if (!suggested) { run(); return; }
+    setNumberGateValue(suggested);
+    setNumberGate({ invoice, run, suggested, editable });
+  };
   const [paylinkInvoice, setPaylinkInvoice] = useState<Invoice | null>(null);
   const [poketAppInvoice, setPoketAppInvoice] = useState<Invoice | null>(null);
   useEffect(() => {
@@ -3257,6 +3278,13 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   <div className="order-2">
                     <p className="text-[10px] text-muted-foreground mb-1">Moneda de la transacción</p>
                      <Select disabled={isInvoiceLocked} value={localDoc?.currency || 'NIO'} onValueChange={(currency) => {
+                {(formNeedsNumber || (isCreating && !typeInvoiceNumber)) && (
+                  <div className="order-5">
+                    <p className="text-[10px] text-muted-foreground mb-1">Número de factura</p>
+                    <p className="flex h-9 items-center rounded-md border border-border/60 bg-muted/20 px-3 font-mono text-sm font-bold">{suggestedNumber || 'Automático'}</p>
+                    <p className="mt-1 text-[10px] text-muted-foreground">Se asigna automáticamente al cambiar de estado (emitir, cobrar o enviar a crédito) según la configuración de Ventas.</p>
+                  </div>
+                )}
                       const exchangeRate = currency === 'NIO' ? 1 : Number(globalRate || 1);
                       setLocalDoc({ ...localDoc, currency, exchangeRate } as any);
                       void handleUpdate(localDoc!.id, { currency, exchangeRate } as any);
@@ -3935,15 +3963,47 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             showLabel
           />
           {canSendInvoiceToCash(detailInvoice) && <SalesActionTooltip label={hasOpenCash ? 'Enviar factura a Caja' : 'No hay una caja abierta en esta sucursal'}><Button type="button" variant="outline" aria-label="Enviar factura a Caja" className={cn('rounded-xl border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400', (!hasOpenCash || cashAvailabilityQuery.isLoading) && 'cursor-not-allowed opacity-50')} disabled={sendToCashLoadingId === detailInvoice.id || !hasOpenCash || cashAvailabilityQuery.isLoading} onClick={() => void handleSendInvoiceToCash(detailInvoice)}><Inbox className="mr-2 size-4" />Caja</Button></SalesActionTooltip>}
-          {canPerform('SALES_INVOICES', 'sendToCredit') && (String(detailInvoice.status).toUpperCase() !== 'DRAFT' || canPerform('SALES_INVOICES', 'submit')) && !['PAID', 'CANCELLED', 'VOIDED', 'CREDIT'].includes(String(detailInvoice.status).toUpperCase()) && !detailInvoice.creditNotes?.some((credit) => ['ACTIVE', 'ISSUED', 'PARTIAL', 'APPLIED'].includes(String(credit.status).toUpperCase())) && getInvoiceActionBalance(detailInvoice) > 0.01 && <SalesActionTooltip label="Enviar factura a crédito"><Button type="button" variant="outline" aria-label="A crédito" className={cn('rounded-xl border-primary/30 text-primary hover:bg-primary/10', !canRaiseCredit && !invoiceFitsAvailableCredit(detailInvoice) && 'cursor-not-allowed text-muted-foreground opacity-60')} disabled={!canRaiseCredit && !invoiceFitsAvailableCredit(detailInvoice)} onClick={() => openInvoiceCredit(detailInvoice)}><Send className="mr-2 size-4" />A crédito</Button></SalesActionTooltip>}
-          {canPerform('SALES_INVOICES', 'pay') && (String(detailInvoice.status).toUpperCase() !== 'DRAFT' || canPerform('SALES_INVOICES', 'submit')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoicePaymentBalance(detailInvoice, getInvoiceBalance(detailInvoice)) > 0 && <Button type="button" variant="outline" aria-label="Registrar pago" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" disabled={paymentLoading && paymentInvoice?.id === detailInvoice.id} onClick={() => openInvoicePayment(detailInvoice)}><CreditCard className="mr-2 size-4" />Pagar</Button>}
+          {canPerform('SALES_INVOICES', 'sendToCredit') && (String(detailInvoice.status).toUpperCase() !== 'DRAFT' || canPerform('SALES_INVOICES', 'submit')) && !['PAID', 'CANCELLED', 'VOIDED', 'CREDIT'].includes(String(detailInvoice.status).toUpperCase()) && !detailInvoice.creditNotes?.some((credit) => ['ACTIVE', 'ISSUED', 'PARTIAL', 'APPLIED'].includes(String(credit.status).toUpperCase())) && getInvoiceActionBalance(detailInvoice) > 0.01 && <SalesActionTooltip label="Enviar factura a crédito"><Button type="button" variant="outline" aria-label="A crédito" className={cn('rounded-xl border-primary/30 text-primary hover:bg-primary/10', !canRaiseCredit && !invoiceFitsAvailableCredit(detailInvoice) && 'cursor-not-allowed text-muted-foreground opacity-60')} disabled={!canRaiseCredit && !invoiceFitsAvailableCredit(detailInvoice)} onClick={() => void askNumberThen(detailInvoice, () => openInvoiceCredit(detailInvoice))}><Send className="mr-2 size-4" />A crédito</Button></SalesActionTooltip>}
+          {canPerform('SALES_INVOICES', 'pay') && (String(detailInvoice.status).toUpperCase() !== 'DRAFT' || canPerform('SALES_INVOICES', 'submit')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoicePaymentBalance(detailInvoice, getInvoiceBalance(detailInvoice)) > 0 && <Button type="button" variant="outline" aria-label="Registrar pago" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" disabled={paymentLoading && paymentInvoice?.id === detailInvoice.id} onClick={() => void askNumberThen(detailInvoice, () => openInvoicePayment(detailInvoice))}><CreditCard className="mr-2 size-4" />Pagar</Button>}
           {(canPerform('SALES_INVOICES', 'createPaymentLink') || canPerform('SALES_INVOICES', 'reconcilePaymentLink') || canPerform('SALES_INVOICES', 'cancelPaymentLink')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoiceBalance(detailInvoice) > 0.01 && <Button type="button" variant="outline" aria-label="Links de pago" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" onClick={() => setPaylinkInvoice(detailInvoice)}><Link2 className="mr-2 size-4" />Links</Button>}
           {(canPerform('SALES_INVOICES', 'createAppToAppPayment') || canPerform('SALES_INVOICES', 'reconcileAppToAppPayment')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoiceBalance(detailInvoice) > 0.01 && <Button type="button" variant="outline" aria-label="Cobros con Poket" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" onClick={() => setPoketAppInvoice(detailInvoice)}><Smartphone className="mr-2 size-4" />Poket</Button>}
               {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && <Button type="button" variant="outline" className="rounded-xl" onClick={() => void duplicateInvoice(detailInvoice)}><Copy className="mr-2 size-4" />Duplicar</Button>}
-              {String(detailInvoice.status).toUpperCase() === 'DRAFT' && canPerform('SALES_INVOICES', 'submit') && <Button type="button" variant="outline" className="rounded-xl" onClick={async () => {
+              {String(detailInvoice.status).toUpperCase() === 'DRAFT' && canPerform('SALES_INVOICES', 'submit') && <Button type="button" variant="outline" className="rounded-xl" onClick={() => void askNumberThen(detailInvoice, async () => {
                 const invoiceLabel = detailInvoice.number || 'La factura';
                 const toastId = toast.loading(`Dejando ${invoiceLabel} pendiente de cobro...`);
                 try {
+      <ConfirmDialog
+        open={numberGate !== null}
+        onOpenChange={(open) => { if (!open && !numberGateLoading) setNumberGate(null); }}
+        title="Confirmar el número de la factura"
+        description="La factura recibirá este consecutivo al cambiar de estado. Se valida de nuevo que siga libre al asignarlo."
+        confirmLabel="Confirmar y continuar"
+        loading={numberGateLoading}
+        onConfirm={async () => {
+          if (!numberGate) return false;
+          const value = numberGateValue.trim().toUpperCase();
+          if (!value) return false;
+          setNumberGateLoading(true);
+          try {
+            // Solo se reserva si se escribió uno distinto al propuesto; si no, se asigna el siguiente automático.
+            if (numberGate.editable && value !== numberGate.suggested) await invoicesService.reserveNumber(numberGate.invoice.id, { number: value });
+            const { run } = numberGate;
+            setNumberGate(null);
+            run();
+            return true;
+          } catch (error: any) {
+            toast.error(error?.response?.data?.message || error?.message || 'No se pudo reservar el número.');
+            return false;
+          } finally {
+            setNumberGateLoading(false);
+          }
+        }}
+      >
+        {numberGate?.editable
+          ? <Input value={numberGateValue} maxLength={30} disabled={numberGateLoading} aria-label="Número de la factura" className="h-10 font-mono font-bold uppercase" onChange={(event) => setNumberGateValue(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))} />
+          : <p className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 font-mono text-base font-bold">{numberGate?.suggested}</p>}
+      </ConfirmDialog>
+
                   await invoicesService.submit(detailInvoice.id);
                   toast.success(`${invoiceLabel} quedó pendiente de cobro`, { id: toastId });
                   setDetailInvoice(null);
@@ -3951,7 +4011,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 } catch (error: any) {
                   toast.error(error?.response?.data?.message || error?.message || 'No se pudo pasar a pendiente', { id: toastId });
                 }
-              }}>Pasar a pendiente de cobro</Button>}
+              })}>Pasar a pendiente de cobro</Button>}
               <EditInvoiceDatesButton invoice={detailInvoice} onSaved={() => { setDetailInvoice(null); void onRefresh(); }} />
               {detailNeedsNumber && <>
                 <p className="w-full text-xs text-muted-foreground">Sin número asignado{detailSuggestedNumber ? <>: le tocaría <strong className="font-mono text-foreground">{detailSuggestedNumber}</strong></> : ''}. Lo recibirá al cambiar de estado, registrar un pago o pasar a crédito{numberOnPrint ? ' o al imprimirse' : ''}{typeInvoiceNumber ? '. Puedes reservar otro número' : ''}.</p>
