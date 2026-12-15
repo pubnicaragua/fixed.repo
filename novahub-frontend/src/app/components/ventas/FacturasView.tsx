@@ -1643,39 +1643,17 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     setLocalRates({ dRate: 0, tRate: 15 });
   };
 
-  // Duplicar una factura anulada con numeración manual: la nueva sale ya emitida (pendiente de cobro) con el MISMO número.
-  const [autoIssueNumber, setAutoIssueNumber] = useState<string | null>(null);
-  useEffect(() => {
-    if (!autoIssueNumber || !localDoc) return;
-    if (String(localDoc.number || '').toUpperCase() !== autoIssueNumber || !localDoc.customerId || !(localDoc.items || []).length) return;
-    setAutoIssueNumber(null);
-    void handleSaveInvoice('SAVE');
-  }, [autoIssueNumber, localDoc]);
-
-  /** Copia una factura anulada como factura nueva. Con numeración manual conserva el consecutivo y la emite directo. */
+  /** Refacturar: copia una factura anulada como borrador nuevo SIN número. El número lo asigna la configuración al imprimir/cobrar,
+   * y el de la anulada nunca se reutiliza. La orden y su remisión ya quedaron libres al anularla. */
   const duplicateInvoice = async (invoice: Invoice) => {
     let source: any = invoice;
     try {
       source = await invoicesService.getById(invoice.id);
     } catch {
-      toast.error('No se pudo cargar la factura para duplicarla');
+      toast.error('No se pudo cargar la factura para refacturarla');
       return;
     }
-    const originalNumber = String(source.number || '').toUpperCase();
-    const baseNumber = originalNumber.replace(/-ANUL\d*$/, '');
-    let keepNumber = false;
-    let reissueOrderId: string | null = null;
-    if (typeInvoiceNumber && baseNumber && /^[A-Z0-9][A-Z0-9/-]{0,29}$/.test(baseNumber)) {
-      try {
-        // La anulada deja su número y su orden de venta (queda como «FAC-26008-ANUL», con todo su historial) para que la nueva los use.
-        const released = await api.post<{ number: string; salesOrderId: string | null }>(`/sales/invoices/${source.id}/release-for-reissue`, {});
-        reissueOrderId = released?.salesOrderId || null;
-        keepNumber = true;
-      } catch (error: any) {
-        toast.error(error?.response?.data?.message || error?.message || 'No se pudo liberar el número de la factura anulada.');
-        return;
-      }
-    }
+
     setDetailInvoice(null);
     startNewInvoice();
     const items = (source.items || []).map(({ id: _id, invoiceId: _invoiceId, createdAt: _createdAt, updatedAt: _updatedAt, ...item }: any) => ({
@@ -1684,7 +1662,6 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     }));
     commitLocalDoc({
       ...localDocRef.current,
-      ...(keepNumber ? { number: baseNumber, ...(reissueOrderId ? { salesOrderId: reissueOrderId } : {}) } : {}),
       customerId: source.customerId,
       customer: source.customer,
       ...(raisesCreditEnabled ? { dueDate: getCreditTermDeadline(localDocRef.current?.date, source.customer?.creditDays ?? 0) } : {}),
@@ -1713,10 +1690,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       dRate: base > 0 ? roundDecimal((Number(source.discountAmount || 0) / base) * 100, 2) : 0,
       tRate: Number(source.taxAmount || 0) > 0 ? 15 : 0,
     });
-    if (keepNumber) {
-      setAutoIssueNumber(baseNumber);
-      toast.success(`Emitiendo de nuevo la ${baseNumber}…`);
-    } else toast.success(`Copia de ${source.number}. Revísela y guárdela.`);
+    toast.success(`Refacturación de ${source.number}. Revísela y guárdela; el número se asigna al imprimir o cobrar.`);
   };
 
   const handleSaveInvoice = async (
@@ -4047,7 +4021,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                 documentLabel="factura"
                 onSend={() => handleWhatsApp(row)}
               />
-              {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(row.status).toUpperCase()) && <SalesActionTooltip label="Duplicar factura anulada"><Button type="button" aria-label={`Duplicar ${row.number || `factura sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-primary hover:bg-primary/10" onClick={(event) => { event.stopPropagation(); void duplicateInvoice(row); }}><Copy className="size-4" /></Button></SalesActionTooltip>}
+              {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(row.status).toUpperCase()) && <SalesActionTooltip label="Refacturar (copia sin número)"><Button type="button" aria-label={`Refacturar ${row.number || `factura sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-primary hover:bg-primary/10" onClick={(event) => { event.stopPropagation(); void duplicateInvoice(row); }}><Copy className="size-4" /></Button></SalesActionTooltip>}
               {canPerform('SALES_INVOICES', 'cancel') && isDraftInvoice(row) && <SalesActionTooltip label="Cancelar factura en borrador"><Button type="button" aria-label={`Cancelar factura en borrador ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors" onClick={() => { setPendingDraftCancelInvoiceId(row.id); setDraftCancelReason(''); setDraftCancelReasonAttempted(false); }}><Ban className="size-4" /></Button></SalesActionTooltip>}
               {canPerform('SALES_INVOICES', 'cancel') && isInvoiceCancellableFromList(row) && (
               <SalesActionTooltip label="Anular factura"><Button type="button" aria-label={`Solicitar anulación de ${row.number || `factura sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors" onClick={() => { setPendingCancelIds([row.id]); setCancelReason(''); setCancelReasonAttempted(false); }}>
@@ -4138,7 +4112,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           {canPerform('SALES_INVOICES', 'pay') && (String(detailInvoice.status).toUpperCase() !== 'DRAFT' || canPerform('SALES_INVOICES', 'submit')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoicePaymentBalance(detailInvoice, getInvoiceBalance(detailInvoice)) > 0 && <Button type="button" variant="outline" aria-label="Registrar pago" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" disabled={paymentLoading && paymentInvoice?.id === detailInvoice.id} onClick={() => void askNumberThen(detailInvoice, () => openInvoicePayment(detailInvoice))}><CreditCard className="mr-2 size-4" />Pagar</Button>}
           {(canPerform('SALES_INVOICES', 'createPaymentLink') || canPerform('SALES_INVOICES', 'reconcilePaymentLink') || canPerform('SALES_INVOICES', 'cancelPaymentLink')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoiceBalance(detailInvoice) > 0.01 && <Button type="button" variant="outline" aria-label="Links de pago" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" onClick={() => setPaylinkInvoice(detailInvoice)}><Link2 className="mr-2 size-4" />Links</Button>}
           {(canPerform('SALES_INVOICES', 'createAppToAppPayment') || canPerform('SALES_INVOICES', 'reconcileAppToAppPayment')) && !['PAID', 'CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && getInvoiceBalance(detailInvoice) > 0.01 && <Button type="button" variant="outline" aria-label="Cobros con Poket" className="rounded-xl border-primary/30 text-primary hover:bg-primary/10" onClick={() => setPoketAppInvoice(detailInvoice)}><Smartphone className="mr-2 size-4" />Poket</Button>}
-              {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && <Button type="button" variant="outline" className="rounded-xl" onClick={() => void duplicateInvoice(detailInvoice)}><Copy className="mr-2 size-4" />Duplicar</Button>}
+              {canPerform('SALES_INVOICES', 'create') && ['CANCELLED', 'VOIDED'].includes(String(detailInvoice.status).toUpperCase()) && <Button type="button" variant="outline" className="rounded-xl" onClick={() => void duplicateInvoice(detailInvoice)}><Copy className="mr-2 size-4" />Refacturar</Button>}
               {String(detailInvoice.status).toUpperCase() === 'DRAFT' && canPerform('SALES_INVOICES', 'submit') && <Button type="button" variant="outline" className="rounded-xl" onClick={() => void askNumberThen(detailInvoice, async () => {
                 const invoiceLabel = detailInvoice.number || 'La factura';
                 const toastId = toast.loading(`Dejando ${invoiceLabel} pendiente de cobro...`);
