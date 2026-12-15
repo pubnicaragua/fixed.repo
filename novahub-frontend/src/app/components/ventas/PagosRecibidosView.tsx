@@ -144,8 +144,21 @@ function groupReceivedPayments(
   const receiptFamily = /^(?:Anticipo del pago|Pago) a varias facturas \(([^)]*)\)/;
   const receiptKeyOf = (row: PaymentReceived) => {
     const list = receiptFamily.exec(String(row.notes || ''))?.[1];
-    return list && Number(row.amount) > 0 ? `receipt:${String(row.reference || '').trim().toLowerCase()}|${list}|${row.currency || ''}|${String(row.date || '').slice(0, 10)}` : null;
+    if (list && Number(row.amount) > 0) return `receipt:${String(row.reference || '').trim().toLowerCase()}|${list}|${row.currency || ''}|${String(row.date || '').slice(0, 10)}`;
+    // Un recibo del sistema anterior que cubre una factura y deja anticipo entró como dos filas («Recibo 31790 · …»): en la lista es UN recibo.
+    const historical = /^Recibo\s+(\d+)\s·/.exec(String(row.notes || ''));
+    return historical && Number(row.amount) > 0 && row.customerId ? `receipt-old:${row.customerId}|${historical[1]}|${row.currency || ''}` : null;
   };
+  // Cada factura recibe como «cancela» solo el último cobro que la deja pagada; los anteriores son abonos.
+  const settlingPaymentOf = new Map<string, string>();
+  rows.forEach((row) => {
+    if (!row.invoiceId || Number(row.amount) <= 0 || String(row.invoice?.status || '').toUpperCase() !== 'PAID') return;
+    const current = rows.find((item) => item.id === settlingPaymentOf.get(row.invoiceId as string));
+    const later = !current || new Date(row.date).getTime() > new Date(current.date).getTime()
+      || (new Date(row.date).getTime() === new Date(current.date).getTime() && String(row.number) > String(current.number));
+    if (later) settlingPaymentOf.set(row.invoiceId as string, row.id);
+  });
+  const conceptOf = (row: PaymentReceived) => !row.invoiceId && !row.creditNoteId ? 'ANTICIPA' : settlingPaymentOf.get(row.invoiceId as string) === row.id ? 'CANCELA' : 'ABONA';
   // Los cobros de una misma factura solo se juntan si se registraron en el mismo momento (un pago mixto);
   // cada abono hecho en otro momento es su propio recibo y se ve por separado, con su número y su monto.
   const SAME_REGISTRATION_MS = 5_000;
@@ -174,7 +187,7 @@ function groupReceivedPayments(
     const ordered = [...children].sort((a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime());
     const active = ordered.filter((row) => row.isActive !== false);
     const effective = active.length ? active : ordered;
-    const first = effective[0] || ordered[0];
+    const first = effective.find((row) => row.invoice?.number && receiptKeyOf(row)) || effective[0] || ordered[0];
     const currencies = new Set(effective.map((row) => row.currency));
     const baseAmount = Number(effective.reduce((sum, row) => sum + (row.baseAmount !== undefined && row.baseAmount !== null
       ? Number(row.baseAmount)
@@ -196,7 +209,7 @@ function groupReceivedPayments(
 
     const isMultiInvoiceReceipt = effective.length > 1 && effective.every((row) => receiptKeyOf(row)) && receiptKeyOf(effective[0]) === receiptKeyOf(effective[effective.length - 1]);
     const receiptInvoices = isMultiInvoiceReceipt
-      ? effective.filter((row) => row.invoice?.number).map((row) => ({ number: String(row.invoice?.number), amount: Number(row.amount || 0), remissions: (row.remisionNumbers || []).filter(Boolean) }))
+      ? effective.filter((row) => row.invoice?.number).map((row) => ({ number: String(row.invoice?.number), concept: conceptOf(row), amount: Number(row.amount || 0), remissions: (row.remisionNumbers || []).filter(Boolean) }))
         .sort((a, b) => a.number.localeCompare(b.number))
       : [];
     const receiptAdvance = isMultiInvoiceReceipt ? Number(effective.filter((row) => !row.invoice?.number).reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces())) : 0;
@@ -204,6 +217,7 @@ function groupReceivedPayments(
     return {
       ...first,
       ...(isMultiInvoiceReceipt ? { receiptInvoices, receiptAdvance } : {}),
+      concept: conceptOf(first),
       amount,
       currency: sameCurrency ? first.currency : baseCurrency as any,
       exchangeRate: sameCurrency ? Number(first.exchangeRate || 1) : 1,
@@ -1060,14 +1074,14 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     } },
     {
       key: 'sourceType', header: 'Origen', width: '180px', render: (_val, row) => {
-        const receiptInvoices = (row as any).receiptInvoices as Array<{ number: string; amount: number; remissions: string[] }> | undefined;
+        const receiptInvoices = (row as any).receiptInvoices as Array<{ number: string; concept?: string; amount: number; remissions: string[] }> | undefined;
         if (receiptInvoices) {
           const advance = Number((row as any).receiptAdvance || 0);
           return (
             <div className="flex min-w-0 flex-col gap-1">
               <Badge className="w-fit border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">Varias facturas</Badge>
-              {receiptInvoices.map((item) => <span key={item.number} className="text-[10px] text-muted-foreground">{item.number} · {formatCurrencyAmount(item.amount, row.currency || baseCurrency)}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
-              {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipo · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
+              {receiptInvoices.map((item) => <span key={item.number} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {formatCurrencyAmount(item.amount, row.currency || baseCurrency)}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
+              {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
         }
@@ -1096,6 +1110,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             {isCashSale ? 'Facturación por caja' : 'Factura normal'}
           </Badge>
           {isVoidedReceipt(row) && <Badge className="border-none bg-rose-500/10 px-2 py-0.5 text-[9px] font-black text-rose-700">Anulado</Badge>}
+          <Badge className={cn('border-none px-2 py-0.5 text-[9px] font-black', (row as any).concept === 'CANCELA' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-sky-500/10 text-sky-700')}>{(row as any).concept === 'CANCELA' ? 'Cancela la factura' : 'Abona a la factura'}</Badge>
           {invoiceCancelled && <Badge className="border-none bg-rose-500/10 px-2 py-0.5 text-[9px] font-black text-rose-700">Factura cancelada</Badge>}
           {invoiceVoided && <Badge className="border-none bg-rose-500/10 px-2 py-0.5 text-[9px] font-black text-rose-700">Factura anulada</Badge>}
           {annulmentPending && <Badge className="border-none bg-amber-500/10 px-2 py-0.5 text-[9px] font-black text-amber-700">Anulación pendiente</Badge>}
