@@ -70,6 +70,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [bulkSaving, setBulkSaving] = useState(false);
   const [correction, setCorrection] = useState<{ type: string; id: string; number: string } | null>(null);
   const [replacementNumber, setReplacementNumber] = useState('');
+  const [replacementPrefix, setReplacementPrefix] = useState('');
   const [correctionReason, setCorrectionReason] = useState('');
   const [correctionSaving, setCorrectionSaving] = useState(false);
   const [correctionRequestKey, setCorrectionRequestKey] = useState(() => crypto.randomUUID());
@@ -93,7 +94,8 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const vetoLoading = vetoDialog && vetoTab !== 'bulk' && Boolean(data?.prefix) && vetoRequestKey !== vetoResultKey;
   const searchedPrefix = search.trim().toUpperCase().match(/^(.*)-\d{1,10}(?:-ANUL\d*)?$/)?.[1];
   const searchPrefixMismatch = Boolean(data && searchedPrefix !== undefined && searchedPrefix !== data.prefix);
-  const normalizedReplacement = replacementNumber.trim().toUpperCase();
+  const replacementDigits = replacementNumber.replace(/\D/g, '');
+  const normalizedReplacement = replacementDigits ? (replacementPrefix ? `${replacementPrefix}-${replacementDigits}` : replacementDigits) : '';
   const parsedReplacement = normalizedReplacement.match(/^(?:(.*)-)?(\d{1,10})$/);
   const replacementMatchesSeries = Boolean(parsedReplacement && data && (parsedReplacement[1] || '') === data.prefix);
   const targetCheckKey = JSON.stringify([correction?.type, correction?.id, normalizedReplacement]);
@@ -278,6 +280,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const openCorrection = (documentType: string, id: string, number: string) => {
     setCorrection({ type: documentType, id, number });
     setReplacementNumber('');
+    setReplacementPrefix(number.match(/^(.*?)-?\d+$/)?.[1] ?? data?.prefix ?? '');
     setCorrectionReason('');
     setTargetCheck({ key: '' });
     setCorrectionRequestKey(crypto.randomUUID());
@@ -515,12 +518,19 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
         <DialogContent className="w-[calc(100%-1rem)] sm:!max-w-xl">
           <DialogHeader>
             <DialogTitle>Corregir {correction?.number}</DialogTitle>
-            <DialogDescription>Escribe un número de la misma serie. La consulta indica si ya pertenece a otro documento.</DialogDescription>
+            <DialogDescription>Elige el prefijo y escribe solo el número. La consulta indica si ya pertenece a otro documento.</DialogDescription>
           </DialogHeader>
-          <label className="min-w-0 text-sm">Número nuevo
-            <Input className="mt-1 font-mono uppercase" value={replacementNumber} maxLength={60} placeholder={`${data?.prefix || 'SERIE'}-000`} onChange={(event) => setReplacementNumber(event.target.value.toUpperCase())} />
-          </label>
-          {normalizedReplacement && !replacementMatchesSeries && <p className="text-sm text-muted-foreground">Escribe un número de la serie actual, por ejemplo {data?.prefix ? `${data.prefix}-` : ''}000.</p>}
+          <div className="grid min-w-0 grid-cols-[minmax(7rem,10rem)_1fr] gap-2 text-sm">
+            <label className="min-w-0">Prefijo
+              <select className={SELECT + ' mt-1 font-mono'} value={replacementPrefix} onChange={(event) => setReplacementPrefix(event.target.value)}>
+                {[...new Set([replacementPrefix, ...(data?.prefixes || []).map((item) => item.prefix)])].map((item) => <option key={item || 'none'} value={item}>{item || 'Sin prefijo'}</option>)}
+              </select>
+            </label>
+            <label className="min-w-0">Número nuevo
+              <Input className="mt-1 font-mono" inputMode="numeric" value={replacementNumber} maxLength={10} placeholder="Solo el número, p. ej. 26081" onChange={(event) => setReplacementNumber(event.target.value.replace(/\D/g, ''))} />
+            </label>
+          </div>
+          {normalizedReplacement && !replacementMatchesSeries && <p className="text-sm text-muted-foreground">Solo se puede corregir dentro de la misma serie: elige el prefijo {data?.prefix || 'actual'}.</p>}
           {replacementMatchesSeries && replacementValue !== null && (replacementValue < 1 || replacementValue > 2147483647) && <p className="text-sm text-destructive">El consecutivo debe ser un entero entre 1 y 2147483647.</p>}
           {targetLoading && <p className="text-sm text-muted-foreground">Consultando si el número está utilizado…</p>}
           {targetCheckError && <p role="alert" className="text-sm text-destructive">{targetCheckError}</p>}

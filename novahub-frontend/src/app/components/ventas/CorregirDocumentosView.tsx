@@ -15,12 +15,15 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
   const [selected, setSelected] = useState<FoundDocument | null>(null);
   const [free, setFree] = useState<Census['rows']>([]);
   const [target, setTarget] = useState('');
+  const [targetPrefix, setTargetPrefix] = useState('');
   const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
 
-  const reset = () => { setSelected(null); setTarget(''); setReason(''); setConfirmed(false); setFree([]); };
+  const prefixOf = (value: string) => value.match(/^(.*?)-?\d+$/)?.[1] ?? '';
+  const fullTarget = target ? (targetPrefix ? `${targetPrefix}-${target}` : target) : '';
+  const reset = () => { setSelected(null); setTarget(''); setTargetPrefix(''); setReason(''); setConfirmed(false); setFree([]); };
 
   const search = async () => {
     reset();
@@ -42,7 +45,7 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
     if (!selected) return;
     setSaving(true);
     try {
-      const done = await numberingService.correct({ type, id: selected.id, expectedNumber: selected.number, number: target.trim().toUpperCase(), reason: reason.trim(), confirmed }, requestKey);
+      const done = await numberingService.correct({ type, id: selected.id, expectedNumber: selected.number, number: fullTarget.toUpperCase(), reason: reason.trim(), confirmed }, requestKey);
       toast.success(`${done.previousNumber} pasó a ${done.number}.`);
       reset(); setFound([]); setQuery(done.number); setRequestKey(crypto.randomUUID());
     } catch (err) {
@@ -73,7 +76,7 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
               <li key={document.id} className="flex items-center gap-3 py-2 text-sm">
                 <span className="font-mono font-bold">{document.number}</span>
                 <span className="text-muted-foreground">{new Date(document.date).toLocaleDateString('es')}</span>
-                <Button variant="outline" size="sm" className="ml-auto" onClick={() => setSelected(document)}>Elegir</Button>
+                <Button variant="outline" size="sm" className="ml-auto" onClick={() => { setSelected(document); setTargetPrefix(prefixOf(document.number)); }}>Elegir</Button>
               </li>
             ))}
           </ul>
@@ -82,12 +85,19 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
         {selected && (
           <div className="max-w-xl space-y-3">
             <p className="text-sm">Número actual: <strong className="font-mono">{selected.number}</strong></p>
-            <label className="block text-sm">Número nuevo
-              <Input value={target} list="free-numbers" placeholder="Elige o escribe un número sin utilizar" onChange={(event) => setTarget(event.target.value.toUpperCase())} />
-              <datalist id="free-numbers">
-                {free.map((row) => <option key={row.from} value={row.number}>{row.numberTo ? `libre hasta ${row.numberTo}` : 'libre'}</option>)}
-              </datalist>
-            </label>
+            <div className="grid grid-cols-[minmax(7rem,10rem)_1fr] gap-2 text-sm">
+              <label>Prefijo
+                <select className={SELECT + ' mt-1 font-mono'} value={targetPrefix} onChange={(event) => setTargetPrefix(event.target.value)}>
+                  {[...new Set([prefixOf(selected.number), targetPrefix])].map((item) => <option key={item || 'none'} value={item}>{item || 'Sin prefijo'}</option>)}
+                </select>
+              </label>
+              <label>Número nuevo
+                <Input value={target} list="free-numbers" inputMode="numeric" maxLength={10} placeholder="Solo el número, p. ej. 26081" onChange={(event) => setTarget(event.target.value.replace(/\D/g, ''))} />
+                <datalist id="free-numbers">
+                  {free.map((row) => <option key={row.from} value={String(row.number).replace(/^.*?-?(\d+)$/, '$1')}>{row.numberTo ? `libre hasta ${row.numberTo}` : 'libre'}</option>)}
+                </datalist>
+              </label>
+            </div>
             <label className="block text-sm">Motivo
               <Input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />
             </label>
@@ -95,7 +105,7 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
               <input type="checkbox" className="mt-1" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
               Verifiqué que el número nuevo no se usó fuera del sistema.
             </label>
-            {target && <p className="text-sm text-muted-foreground">El documento pasará de {selected.number} a {target}; {selected.number} quedará libre.</p>}
+            {fullTarget && <p className="text-sm text-muted-foreground">El documento pasará de {selected.number} a {fullTarget}; {selected.number} quedará libre.</p>}
             <div className="flex gap-2">
               <Button disabled={!target.trim() || reason.trim().length < 5 || !confirmed || saving} onClick={() => void save()}>Cambiar número</Button>
               <Button variant="outline" onClick={reset}>Cancelar</Button>
