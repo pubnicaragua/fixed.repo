@@ -12,6 +12,8 @@ import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../../services/ventas.service';
 import { isBankPaymentMethod, paymentMethodLabel, requiresPaymentReference } from '../../utils/paymentMethods';
 import { useCurrency } from '../../contexts/CurrencyContext';
+import { useAuth } from '../../contexts/AuthContext';
+import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import type { Customer, Invoice } from '../../types';
 import { formatCurrencyAmount } from '../../utils/currency';
 
@@ -28,6 +30,13 @@ export function allocateAcrossInvoices(total: number, balances: number[]): numbe
     left = round(left - applied);
     return applied;
   });
+}
+
+/** Suma `offset` al número final de un consecutivo conservando ceros y prefijo: PAG-0099 + 1 → PAG-0100. */
+export function nextReceiptNumber(base: string, offset: number): string {
+  const match = /^(.*?)(\d+)$/.exec(base);
+  if (!match || !offset) return base;
+  return `${match[1]}${String(BigInt(match[2]) + BigInt(offset)).padStart(match[2].length, '0')}`;
 }
 
 /** Un mismo pago que cancela unas facturas y abona otras: se registra un cobro por cada factura, con el mismo método, banco y referencia. */
@@ -63,6 +72,27 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const [date, setDate] = useState(today());
   const [restDate, setRestDate] = useState('');
   const [saving, setSaving] = useState(false);
+  // Número del recibo: se propone el siguiente de la serie y quien puede cambiar números lo edita aquí (igual que en un pago simple).
+  const { user, canPerform } = useAuth();
+  const typeReceiptNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
+  const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
+  const [receiptNumber, setReceiptNumber] = useState('');
+  const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setReceiptNumber(''); setSuggestedReceiptNumber('');
+    void paymentsService.getDocumentNumbers()
+      .then((series) => {
+        const next = series.find((item) => item.prefix === 'PAG')?.nextNumber;
+        if (!alive || !next) return;
+        const value = String(next).toUpperCase();
+        setSuggestedReceiptNumber(value);
+        setReceiptNumber(value);
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [open]);
 
   // Cada vez que se abre el pago empieza limpio: no arrastra la referencia, el cliente ni los montos del anterior.
   useEffect(() => {
@@ -160,6 +190,9 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
           reference: reference.trim() || undefined, notes: applied.length ? `Anticipo del pago a varias facturas ${note}` : 'Anticipo del cliente (saldo a favor)',
         });
       }
+      // Si se editó el número, el primer cobro lo toma y los demás siguen en consecutivo (PAG-100, PAG-101…); si no, la serie los asigna sola.
+      const typed = receiptNumber.trim().toUpperCase();
+      if (canTypeReceiptNumber && typed && typed !== suggestedReceiptNumber) lines.forEach((line, index) => { line.number = nextReceiptNumber(typed, index); });
       // Un solo envío: o se registran todos los cobros del recibo o no queda ninguno.
       await paymentsService.createBatch(lines);
       toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? "" : "s"}${advanceAmount > 0 ? " y anticipo por el sobrante" : ""}.` : "Anticipo registrado como saldo a favor del cliente.");
@@ -196,6 +229,27 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
             <label className="text-xs font-semibold">Método<NativeSelect value={method} onChange={(event) => setMethod(event.target.value)} className="mt-1 h-9">{['CASH', 'TRANSFER', 'CHECK', 'CARD', 'CUSTOMER_BALANCE'].map((code) => <option key={code} value={code}>{paymentMethodLabel(code)}</option>)}</NativeSelect></label>
             {requiresPaymentReference(method) && <label className="text-xs font-semibold">Referencia o N.º de cheque<Input value={reference} onChange={(event) => setReference(event.target.value)} className="mt-1 h-9" /></label>}
           </div>
+          {(canTypeReceiptNumber || suggestedReceiptNumber) && (
+            <div className="text-xs font-semibold">
+              <p>{applied.length > 1 ? 'Número del primer recibo' : 'Número de recibo'}</p>
+              {canTypeReceiptNumber ? (
+                <Input
+                  value={receiptNumber}
+                  onChange={(event) => setReceiptNumber(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))}
+                  onBlur={() => { if (!receiptNumber.trim() && suggestedReceiptNumber) setReceiptNumber(suggestedReceiptNumber); }}
+                  placeholder={suggestedReceiptNumber || 'Automático'}
+                  maxLength={30}
+                  disabled={saving}
+                  aria-label="Número del recibo"
+                  className="mt-1 h-9 max-w-xs font-mono font-bold uppercase"
+                />
+              ) : <p className="mt-1 font-mono text-sm font-black">{suggestedReceiptNumber}</p>}
+              <p className="mt-1 text-[10px] font-normal text-muted-foreground">
+                {applied.length > 1 ? 'Cada factura lleva su recibo: el primero toma este número y los demás siguen en consecutivo. ' : ''}
+                {canTypeReceiptNumber ? 'Puede editarlo; se valida que no esté usado ni vetado. Si lo deja vacío vuelve el siguiente de la serie.' : 'Se asigna automáticamente al registrar.'}
+              </p>
+            </div>
+          )}
           {bankMethod && <BankAccountSelect currency={payCurrency} allowUnlinked={!accountingRequired} required={accountingRequired} endpoint="/bank-accounts/payment-options" value={bankAccountId} onChange={setBankAccountId} label={accountingRequired ? 'Banco global de destino' : 'Banco destino (opcional)'} />}
           <Input value={invoiceSearch} onChange={(event) => setInvoiceSearch(event.target.value)} placeholder="Buscar factura por número, cliente, fecha o monto…" aria-label="Buscar factura" className="h-9" />
           <div className="max-h-[calc(100dvh-26rem)] min-h-[16rem] max-w-full overflow-auto rounded-xl border border-border/60">
