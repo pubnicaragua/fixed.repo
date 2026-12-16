@@ -169,6 +169,8 @@ export interface PriceListCustomerRow {
   companyName?: string | null;
   priceListId: string | null;
   priceList: { id: string; code: string; name: string } | null;
+  /** Todas sus listas asignadas (la principal primero). */
+  priceLists?: Array<{ id: string; code: string; name: string }>;
 }
 
 export interface PriceListCustomersPage {
@@ -188,6 +190,11 @@ export interface CustomerLinkedPriceList {
 export const customerPriceListsService = {
   get: (customerId: string, signal?: AbortSignal) =>
     api.get<CustomerLinkedPriceList[]>(`/sales/price-lists/customers/${encodeURIComponent(customerId)}/lists`, { signal }),
+};
+
+export const customerAvailableListsService = {
+  get: (customerId: string, signal?: AbortSignal) =>
+    api.get<{ ids: string[] }>(`/sales/price-lists/customers/${encodeURIComponent(customerId)}/available`, { signal }),
 };
 
 export const priceListCustomersService = {

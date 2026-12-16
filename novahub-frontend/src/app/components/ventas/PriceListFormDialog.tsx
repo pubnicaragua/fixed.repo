@@ -35,7 +35,7 @@ export function PriceListFormDialog({ list, lists, canAssign, onClose, onSaved }
   const [search, setSearch] = useState('');
   const [onlyAssigned, setOnlyAssigned] = useState(false);
   const [page, setPage] = useState(1);
-  const [changes, setChanges] = useState<Map<string, { checked: boolean; from: string | null }>>(new Map());
+  const [changes, setChanges] = useState<Map<string, { checked: boolean }>>(new Map());
   const [saving, setSaving] = useState(false);
   const debounced = useDebouncedValue(search, 300);
   const listFilter = onlyAssigned && current ? current.id : '';
@@ -52,14 +52,15 @@ export function PriceListFormDialog({ list, lists, canAssign, onClose, onSaved }
   const pending = [...changes.values()];
   const added = pending.filter((change) => change.checked).length;
   const removed = pending.length - added;
-  const moved = pending.filter((change) => change.checked && change.from).length;
+  const isAssigned = (customer: PriceListCustomerRow) => Boolean(current)
+    && (customer.priceListId === current?.id || Boolean(customer.priceLists?.some((row) => row.id === current?.id)));
 
   const toggle = (customer: PriceListCustomerRow, checked: boolean) => {
-    const assigned = Boolean(current) && customer.priceListId === current?.id;
+    const assigned = isAssigned(customer);
     setChanges((previous) => {
       const next = new Map(previous);
       if (checked === assigned) next.delete(customer.id);
-      else next.set(customer.id, { checked, from: customer.priceListId });
+      else next.set(customer.id, { checked });
       return next;
     });
   };
@@ -102,7 +103,7 @@ export function PriceListFormDialog({ list, lists, canAssign, onClose, onSaved }
     <DialogContent className="max-h-[90vh] w-[calc(100vw-1.5rem)] !max-w-[40rem] overflow-y-auto p-4 sm:p-6">
       <DialogHeader data-tour="sales-form-title">
         <DialogTitle>{list ? 'Editar lista de precios' : 'Nueva lista de precios'}</DialogTitle>
-        <DialogDescription>El nombre debe ser único en esta sucursal. Los precios de las listas no cambian al asignar clientes.</DialogDescription>
+        <DialogDescription>El nombre debe ser único en esta sucursal. Un cliente puede tener varias listas; una lista sin clientes está disponible para todos.</DialogDescription>
         {!list && <SalesViewTutorial view="price-lists" context="form" />}
       </DialogHeader>
       <label className="grid gap-1 text-sm font-medium" data-tour="sales-form-data">
@@ -125,19 +126,17 @@ export function PriceListFormDialog({ list, lists, canAssign, onClose, onSaved }
             : query.isError ? <p className="p-6 text-center text-sm text-destructive">No se pudieron cargar los clientes. Intenta de nuevo.</p>
             : !result?.data.length ? <p className="p-6 text-center text-sm text-muted-foreground">No hay clientes con ese filtro.</p>
             : result.data.map((customer) => {
-              const assigned = Boolean(current) && customer.priceListId === current?.id;
+              const assigned = isAssigned(customer);
               const checked = changes.get(customer.id)?.checked ?? assigned;
-              const otherList = !assigned && customer.priceListId ? customer.priceList?.name || 'otra lista' : '';
+              const otherLists = (customer.priceLists || []).filter((row) => row.id !== current?.id).map((row) => row.name).join(', ');
               const subtitle = getCustomerDisplaySubtitle(customer);
               return <label key={customer.id} className="flex cursor-pointer items-start gap-3 border-b px-3 py-2 last:border-b-0 hover:bg-muted/50">
                 <Checkbox className="mt-0.5" checked={checked} disabled={saving} onCheckedChange={(value) => toggle(customer, value === true)} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{getCustomerDisplayName(customer)}</span>
                   {subtitle && <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>}
-                  {otherList && <span className={`block truncate text-xs ${checked ? 'font-medium text-amber-600' : 'text-muted-foreground'}`}>
-                    {checked ? `Se moverá desde ${otherList}` : `Ahora en ${otherList}`}
-                  </span>}
-                  {assigned && !checked && <span className="block text-xs font-medium text-amber-600">Quedará sin lista</span>}
+                  {otherLists && <span className="block truncate text-xs text-muted-foreground">{assigned || checked ? 'También en' : 'Ahora en'} {otherLists}</span>}
+                  {assigned && !checked && <span className="block text-xs font-medium text-amber-600">Se quitará de esta lista</span>}
                 </span>
               </label>;
             })}
@@ -148,7 +147,7 @@ export function PriceListFormDialog({ list, lists, canAssign, onClose, onSaved }
           <Button type="button" variant="outline" size="icon" aria-label="Página siguiente" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)}><ChevronRight className="size-4" /></Button>
         </div>}
         {changes.size > 0 && <p className="text-sm font-medium" role="status">
-          Cambios sin guardar: {added} por agregar{moved ? ` (${moved} desde otra lista)` : ''}, {removed} por quitar.
+          Cambios sin guardar: {added} por agregar, {removed} por quitar.
         </p>}
       </div>}
       <DialogFooter data-tour="sales-form-actions">

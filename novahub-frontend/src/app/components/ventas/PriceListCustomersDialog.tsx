@@ -133,7 +133,7 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, products, 
                 <td className="sticky left-0 max-w-[18rem] bg-background px-3 py-1.5">
                   <p className="truncate font-medium">{getCustomerDisplayName(customer)}</p>
                   {getCustomerDisplaySubtitle(customer) && <p className="truncate text-xs text-muted-foreground">{getCustomerDisplaySubtitle(customer)}</p>}
-                  <p className="truncate text-xs text-muted-foreground">{customer.priceList ? customer.priceList.name : 'Sin lista asignada'}</p>
+                  <p className="truncate text-xs text-muted-foreground">{customer.priceLists?.length ? customer.priceLists.map((row) => row.name).join(', ') : customer.priceList?.name || 'Sin lista asignada'}</p>
                   {featureEnabled && customer.priceList?.id && (
                     <Button type="button" size="sm" variant="ghost" onClick={() => setDestinationCustomer({ id: customer.id, name: getCustomerDisplayName(customer), priceListId: customer.priceList?.id })}>
                       Variantes de precio

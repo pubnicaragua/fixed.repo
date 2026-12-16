@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { priceListsService, type PriceList } from '../../services/price-lists.service';
+import { customerAvailableListsService, priceListsService, type PriceList } from '../../services/price-lists.service';
 import { formatCurrencyAmount } from '../../utils/currency';
 import { cn } from '../ui/utils';
 import { useAuth } from '../../contexts/AuthContext';
@@ -78,7 +78,16 @@ export function SalesLinePriceListSelect({ customerId, destinationPriceId, desti
       ? (Array.isArray(serviceMatrix?.lists) ? serviceMatrix.lists as PriceList[] : [])
       : (Array.isArray(matrix?.lists) ? matrix.lists as PriceList[] : [])
   ), [isService, matrix.lists, serviceMatrix]);
-  const lists = useMemo(() => filterAllowedPriceLists(allLists, user), [allLists, user]);
+  // Con la lista del cliente activa solo se ofrecen las suyas, las que no tienen clientes y la ya guardada en la línea.
+  const availableQuery = useQuery({
+    queryKey: ['sales', 'price-lists', 'customer-available', user?.tenantId, customerId],
+    queryFn: ({ signal }) => customerAvailableListsService.get(String(customerId), signal),
+    enabled: Boolean(user?.tenantId && lockFeature && lockToCustomerList && customerId) && !disabled && canPerform('SALES_PRICE_LISTS', 'view'),
+    staleTime: 60_000,
+  });
+  const availableIds = availableQuery.data?.ids;
+  const lists = useMemo(() => filterAllowedPriceLists(allLists, user)
+    .filter((list: any) => !availableIds || availableIds.includes(list.id) || sameSalesId(list.id, value)), [allLists, user, availableIds, value]);
   const visibleListIds = useMemo(() => new Set(lists.map((list: any) => list.id)), [lists]);
   const matrixItems = useMemo(
     () => (isService
@@ -123,8 +132,10 @@ export function SalesLinePriceListSelect({ customerId, destinationPriceId, desti
     && !blockedPriceListIds.has(String(value)),
   );
   // Lista fija del cliente: solo si tiene precio para el producto y no repite una línea.
-  const offeredDestinationListId = lockFeature && !disabled && destinationOptions.length ? destinationListId : null;
-  const lockedListId = offeredDestinationListId || (lockFeature && lockToCustomerList && !disabled && defaultPriceListId
+  // Con varias listas disponibles se puede elegir; solo se fija cuando hay una.
+  const singleList = !availableIds || lists.length <= 1;
+  const offeredDestinationListId = singleList && lockFeature && !disabled && destinationOptions.length ? destinationListId : null;
+  const lockedListId = offeredDestinationListId || (singleList && lockFeature && lockToCustomerList && !disabled && defaultPriceListId
     && lists.some((list: any) => sameSalesId(list.id, defaultPriceListId))
     && !blockedPriceListIds.has(String(defaultPriceListId))
     && hasConfiguredSalesPriceListPrice(matrixItems, String(defaultPriceListId), [productId, matrixProduct?.id], variantId)
@@ -192,7 +203,7 @@ export function SalesLinePriceListSelect({ customerId, destinationPriceId, desti
 
   useEffect(() => {
     const isPriceQuerySuccess = isService ? serviceQuery.isSuccess : query.isSuccess;
-    if (destinationPriceId || !isPriceQuerySuccess || !lists.length || !productId || !resolvedListId) return;
+    if (destinationPriceId || availableQuery.isLoading || !isPriceQuerySuccess || !lists.length || !productId || !resolvedListId) return;
     if (!hasConfiguredListPrice(resolvedListId)) return;
 
     const configuredEntry = matrixItems.find((item: any) => {
@@ -208,7 +219,7 @@ export function SalesLinePriceListSelect({ customerId, destinationPriceId, desti
     const result = calcPrice(resolvedListId, productId);
     latestOnChange.current(resolvedListId, result, 'initial');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query.isSuccess, serviceQuery.isSuccess, lists.length, matrix, matrixItems, matrixProduct, serviceMatrix, productId, variantId, resolvedListId, currency, exchangeRate, isService, destinationPriceId, customerId]);
+  }, [query.isSuccess, serviceQuery.isSuccess, lists.length, matrix, matrixItems, matrixProduct, serviceMatrix, productId, variantId, resolvedListId, currency, exchangeRate, isService, destinationPriceId, customerId, availableQuery.isLoading]);
 
   /** Cuando el usuario elige explícitamente un tipo de precio */
   const handleUserSelect = (priceListId: string) => {
