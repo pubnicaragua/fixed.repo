@@ -10,12 +10,48 @@ import { buildCustomerLedger, paymentBank, type ClosingDetail, type LedgerGroup 
 const OPEN = new Set(['PENDING', 'PARTIAL', 'OVERDUE', 'CREDIT', 'ISSUED', 'SENT', 'UNPAID']);
 const DAY = 86_400_000;
 
-export type StatementRow = { id: string; date: string; number: string; order: string; terms: number; due: string; total: number; paid: number; balance: number; late: number; currency: string; receipts?: string[] };
+export type StatementRow = { id: string; date: string; number: string; order: string; terms: number; due: string; total: number; paid: number; balance: number; late: number; currency: string; receipts?: string[]; kind?: 'invoice' | 'advance' };
 
 const dayOnly = (value?: string | null) => String(value || '').slice(0, 10);
 export const shortDate = (value: string) => { const [y, m, d] = value.split('-'); return d && m && y ? `${d}/${m}/${y}` : value; };
 export const statementMoney = (value: number, currency = 'NIO') => formatCurrencyAmount(value, currency);
 export const currencyName = (code: string) => getCurrencySymbol(code);
+
+/**
+ * Lo pendiente de un cliente: facturas con saldo y anticipos sin aplicar (saldo a favor, en negativo).
+ * Sirve igual para un cliente que para todos: se le pasan sus facturas y sus recibos.
+ */
+export function buildPendingRows(invoices: any[], payments: any[]): StatementRow[] {
+  const receiptsByInvoice = new Map<string, string[]>();
+  const advances: StatementRow[] = [];
+  for (const payment of payments) {
+    if (/^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
+    const invoiceId = payment.invoiceId || payment.invoice?.id;
+    const currency = String(payment.currency || 'NIO');
+    if (!invoiceId) {
+      const free = Math.round((Number(payment.amount) - Number(payment.advanceAppliedAmount || 0)) * 100) / 100;
+      if (payment.isCustomerAdvance && free > 0.005) {
+        const label = ledgerReceiptLabel(payment.number).replace(/^0+/, '');
+        const date = dayOnly(payment.date);
+        advances.push({ id: String(payment.id), kind: 'advance', date, number: `ANT-${label}`, order: '', terms: 0, due: date, total: -free, paid: 0, balance: -free, late: 0, currency });
+      }
+      continue;
+    }
+    const text = `RC ${ledgerReceiptLabel(payment.number).replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), currency)}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
+    receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
+  }
+  const today = Date.now();
+  const open = invoices
+    .filter((invoice: any) => Number(invoice.balance) > 0.01 && OPEN.has(String(invoice.status).toUpperCase()))
+    .map((invoice: any): StatementRow => {
+      const date = dayOnly(invoice.date); const due = dayOnly(invoice.dueDate) || date;
+      const terms = Math.max(0, Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY));
+      const late = Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY));
+      const total = Number(invoice.total || 0); const balance = Number(invoice.balance || 0);
+      return { kind: 'invoice', receipts: receiptsByInvoice.get(invoice.id) || [], id: invoice.id, date, number: String(invoice.number || `Sin núm. ${invoice.salesOrder?.number || ''}`.trim()), order: String(invoice.salesOrder?.number || invoice.orderNumber || '0'), terms, due, total, paid: Math.max(0, total - balance), balance, late, currency: String(invoice.currency || 'NIO') };
+    });
+  return [...open, ...advances].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number, 'es', { numeric: true }));
+}
 
 /** Facturas con saldo de un cliente, con plazo, vencimiento y días de atraso. */
 export async function loadCustomerStatementRows(customerId: string): Promise<StatementRow[]> {
