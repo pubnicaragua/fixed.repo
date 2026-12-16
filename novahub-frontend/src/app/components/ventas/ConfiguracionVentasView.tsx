@@ -10,7 +10,7 @@ import type { OpenDocument } from './configuracion-numeracion';
 import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 import { numberingService } from './configuracion-numeracion';
-import { InvoiceSeriesSettings } from './caja/InvoiceSeriesSettings';
+import { SeriesNumeracionSettings } from './SeriesNumeracionSettings';
 import { ConfiguracionesGeneralesVentasView } from './ConfiguracionesGeneralesVentasView';
 
 type Policies = Awaited<ReturnType<typeof invoicesService.getNumberPolicies>>;
@@ -24,10 +24,6 @@ const AUTOMATIC_SERIES = [
   { id: 'CREDIT_NOTE', label: 'Créditos' },
   { id: 'SALES_RETURN', label: 'Notas de crédito' },
 ] as const;
-
-const FIXED_PREFIXES: Record<string, string> = {
-  ESTIMATE: 'COT', SALES_ORDER: 'ORD', PAYMENT_RECEIVED: 'PAG', CREDIT_NOTE: 'NC', SALES_RETURN: 'DEV',
-};
 
 const SELECT = 'mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 
@@ -50,6 +46,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   const [settings, setSettings] = useState<SalesNumberingSettings | null>(null);
   const [policies, setPolicies] = useState<Policies>([]);
   const [prefixes, setPrefixes] = useState<string[]>([]);
+  const [documentPrefixes, setDocumentPrefixes] = useState<Record<string, string>>({});
   const [seriesType, setSeriesType] = useState<string>('INVOICE');
   const [seriesPrefix, setSeriesPrefix] = useState('');
   const [seriesMinimum, setSeriesMinimum] = useState('1');
@@ -62,11 +59,13 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
 
   const load = useCallback(async () => {
     try {
-      const [numbering, reuse, series] = await Promise.all([
+      const [numbering, reuse, series, documents] = await Promise.all([
         invoicesService.getNumberingSettings(),
         invoicesService.getNumberPolicies(),
         invoicesService.getSeriesConfiguration(),
+        invoicesService.getDocumentSeries(),
       ]);
+      setDocumentPrefixes(Object.fromEntries(documents.map((item) => [item.documentType, item.prefix])));
       setSettings(numbering);
       setPolicies(reuse);
       const configuredPrefixes = [...new Set(series.items.map((item) => item.prefix).filter(Boolean))];
@@ -109,7 +108,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
     setSettings(await invoicesService.saveNumberingSettings({ [key]: value }));
   });
 
-  const prefixesForType = (type: string) => type === 'INVOICE' ? prefixes : [FIXED_PREFIXES[type]].filter(Boolean);
+  const prefixesForType = (type: string) => type === 'INVOICE' ? prefixes : [documentPrefixes[type]].filter(Boolean);
 
   const changeSeriesType = (type: string) => {
     setSeriesType(type);
@@ -142,11 +141,14 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
   const tasks = [
     { id: 'general' as const, icon: Settings2, title: 'Configuraciones generales de ventas', description: 'Define cómo se aplican las condiciones de crédito de los clientes.' },
     { id: 'settings' as const, icon: Settings2, title: 'Definir cuándo se asignan los números', description: 'Configura las reglas y mínimos de cada serie.' },
-    { id: 'series' as const, icon: FileCog, title: 'Series de facturación', description: 'Configura los prefijos de facturación normal y Caja.' },
+    { id: 'series' as const, icon: FileCog, title: 'Series de numeración', description: 'Configura los prefijos de facturas y demás documentos de Ventas.' },
     { id: 'census' as const, icon: ListOrdered, title: 'Consultar números utilizados y libres', description: 'Busca consecutivos, veta números libres y revisa el historial.' },
   ];
 
-  const returnHome = () => setTask('home');
+  const returnHome = () => {
+    if (task === 'series') { setSeriesType('INVOICE'); setSeriesPrefix(''); void load(); }
+    setTask('home');
+  };
   const pageHeader = (
     <header className="min-w-0">
       <h1 className="nh-module-title text-foreground">Configuración</h1>
@@ -237,7 +239,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
             </CardContent>
           </Card>
         )}
-        {task === 'series' && <InvoiceSeriesSettings />}
+        {task === 'series' && <SeriesNumeracionSettings />}
         {task === 'census' && <ConsecutivosView onOpenDocument={onOpenDocument} />}
         {task === 'general' && <ConfiguracionesGeneralesVentasView />}
       </div>

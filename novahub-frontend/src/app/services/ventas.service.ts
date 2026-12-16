@@ -399,6 +399,8 @@ export const invoicesService = {
   clearNumberReservation: (id: string) => api.delete<{ number: string | null }>(`/sales/invoices/${id}/number-reservation`),
   assignNumber: (id: string) => api.post<{ id: string; number: string }>(`/sales/invoices/${id}/assign-number`, {}),
   setNextNumber: (next: number) => api.put<{ nextNumber: string }>('/sales/invoices/next-number', { next }),
+  getDocumentSeries: () => api.get<SalesDocumentSeries[]>('/sales/document-series'),
+  saveDocumentSeries: (data: { documentType: string; prefix: string | null }) => api.put<SalesDocumentSeries[]>('/sales/document-series', data),
   getSeriesConfiguration: () => api.get<InvoiceSeriesConfiguration>('/sales/invoice-series'),
   saveSeriesConfiguration: (data: { documentType: 'SALES_INVOICE' | 'POS_INVOICE'; prefix?: string | null; shareWithOtherType?: boolean }) =>
     api.put<any>('/sales/invoice-series', data),
@@ -570,3 +572,12 @@ export const reportsService = {
   getAging: (customerId?: string) => api.get<any>('/sales/reports/aging', { customerId }),
   getSalesSummary: () => api.get<any>('/sales/reports/summary'),
 };
+
+export interface SalesDocumentSeries {
+  documentType: string;
+  label: string;
+  prefix: string;
+  defaultPrefix: string;
+  configured: boolean;
+  nextNumber: string;
+}

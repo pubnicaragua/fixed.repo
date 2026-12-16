@@ -2,7 +2,7 @@ import { displayReceiptNumber, receiptNumberLabel } from '../../utils/receiptNum
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { groupedReceiptData, receiptFormData } from './dinico/formData';
 import { EditableDocumentNumber } from './EditableDocumentNumber';
-import { RequestOrderCancellationButton, useOrderCancellations } from '../ui/OrderCancellation';
+import { RequestOrderCancellationButton, useOrderCancellations, ReleaseNumberCheckbox } from '../ui/OrderCancellation';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -165,8 +165,8 @@ function groupReceivedPayments(
   });
 
   // El más nuevo arriba según el número de recibo, con o sin el prefijo «PAG-» (el servidor los ordena como texto).
-  const receiptNumber = (row: PaymentReceived) => Number(String(row.number || '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0;
-  const highest = (list: PaymentReceived[]) => Math.max(...list.map((row) => (/^(PAG-)?\d/.test(String(row.number || '')) ? receiptNumber(row) : 0)));
+  const receiptNumber = (row: PaymentReceived) => Number(String(row.number || '').replace(/^[A-Z][A-Z0-9]*-(?=\d)/i, '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0;
+  const highest = (list: PaymentReceived[]) => Math.max(...list.map((row) => (/^([A-Z][A-Z0-9]*-)?\d/i.test(String(row.number || '')) ? receiptNumber(row) : 0)));
   return [...groups.values()].sort((a, b) => highest(b) - highest(a)).map((children) => {
     const ordered = [...children].sort((a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime());
     const active = ordered.filter((row) => row.isActive !== false);
@@ -215,6 +215,10 @@ function groupReceivedPayments(
   });
 }
 
+/** Un cobro anulado queda en monto cero con la nota del motivo; un recibo agrupado, cuando lo están todos. */
+const isVoidedReceipt = (row: PaymentReceived) => (row.payments?.length ? row.payments : [row])
+  .every((part) => Number(part.amount || 0) === 0 && String(part.notes || '').includes('Anulado:'));
+
 type PaymentTarget = 'ADVANCE' | 'GENERAL_BALANCE' | 'INVOICE' | 'CREDIT' | 'LOAN';
 const paymentSources: Array<{ value: PaymentSourceFilter; label: string }> = [
   { value: 'ALL', label: 'Todos los pagos' }, { value: 'DOCUMENT', label: 'Con documento' },
@@ -244,6 +248,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [bulkCancelReason, setBulkCancelReason] = useState('');
   const [bulkCancelAttempted, setBulkCancelAttempted] = useState(false);
   const [bulkCancelLoading, setBulkCancelLoading] = useState(false);
+  const [releaseReceiptNumber, setReleaseReceiptNumber] = useState(false);
   const canCollectLoans = loansEnabled && canPerform('SALES_CUSTOMER_LOANS', 'read')
     && canPerform('SALES_CREDIT_NOTES', 'read') && canPerform('SALES_CREDIT_NOTES', 'pay');
   const salesIntegrationQuery = useSalesIntegrationPolicy();
@@ -991,7 +996,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const cancelWholeReceipt = guard('cancelWholeReceipt', async () => {
     if (!receiptToCancelChildren.length || receiptCancelReason.trim().length < 3) return false;
     setCancellingReceipt(true);
-    const results = await Promise.allSettled(receiptToCancelChildren.map((child) => api.post('/order-cancellations', { documentType: 'PAYMENT_RECEIVED', documentId: child.id, reason: receiptCancelReason.trim() })));
+    const results = await Promise.allSettled(receiptToCancelChildren.map((child) => api.post('/order-cancellations', { documentType: 'PAYMENT_RECEIVED', documentId: child.id, reason: receiptCancelReason.trim(), releaseNumber: releaseReceiptNumber })));
     await queryClient.invalidateQueries({ queryKey: ['order-cancellations', 'PAYMENT_RECEIVED'] });
     setCancellingReceipt(false);
     const failed = results.find((result) => result.status === 'rejected') as PromiseRejectedResult | undefined;
@@ -1068,6 +1073,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           >
             {isCashSale ? 'Facturación por caja' : 'Factura normal'}
           </Badge>
+          {isVoidedReceipt(row) && <Badge className="border-none bg-rose-500/10 px-2 py-0.5 text-[9px] font-black text-rose-700">Anulado</Badge>}
           {invoiceCancelled && <Badge className="border-none bg-rose-500/10 px-2 py-0.5 text-[9px] font-black text-rose-700">Factura cancelada</Badge>}
           {invoiceVoided && <Badge className="border-none bg-rose-500/10 px-2 py-0.5 text-[9px] font-black text-rose-700">Factura anulada</Badge>}
           {annulmentPending && <Badge className="border-none bg-amber-500/10 px-2 py-0.5 text-[9px] font-black text-amber-700">Anulación pendiente</Badge>}
@@ -1437,7 +1443,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               ? row.payments.filter((child) => child.isActive !== false && Number(child.amount || 0) > 0) : [row]).map((child) => child.id)).filter((id) => !pending.has(id));
             if (!targets.length) { toast.error('Esos recibos ya tienen una solicitud pendiente o no se pueden anular.'); return; }
             if (targets.length < ids.length) toast.info('Se omitieron los recibos que ya tienen una solicitud pendiente.');
-            setBulkCancelReason(''); setBulkCancelAttempted(false); setBulkCancelIds(targets);
+            setBulkCancelReason(''); setBulkCancelAttempted(false); setReleaseReceiptNumber(false); setBulkCancelIds(targets);
           } : undefined}
           bulkAction="cancel"
           bulkActions={canPerform('SALES_PAYMENTS', 'cancel') ? () => null : undefined}
@@ -1469,14 +1475,14 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto recibido</p>
                 <p className="mt-1 text-3xl font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground">
-                  <Badge className="border-none bg-primary/10 text-primary">{detailIsCreditSettled ? 'Cancelado' : 'Registrado'}</Badge>
+                  <Badge className="border-none bg-primary/10 text-primary">{isVoidedReceipt(detailPayment) ? 'Anulado' : detailIsCreditSettled ? 'Cancelado' : 'Registrado'}</Badge>
                   <Badge variant="outline" className="border-primary/20 text-primary">{detailPayment.paymentLabel || 'Pago único'}</Badge>
                   {detailDocumentStatus && <Badge variant="outline" className="border-primary/30 text-primary">Estado: {formatPaymentStatus(detailDocumentStatus)}</Badge>}
                   <span>Moneda: {currencyLabels[String(detailPayment.currency || baseCurrency).toUpperCase()] || 'No especificada'}</span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {(detailPayment as any).receiptInvoices && canPerform('SALES_PAYMENTS', 'cancel') && (
-                    <Button type="button" variant="outline" size="sm" className="rounded-xl border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-50" onClick={() => { setReceiptCancelReason('Facturas incorrectas'); setReceiptToCancel(detailPayment); }}>
+                    <Button type="button" variant="outline" size="sm" className="rounded-xl border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-50" onClick={() => { setReceiptCancelReason('Facturas incorrectas'); setReleaseReceiptNumber(false); setReceiptToCancel(detailPayment); }}>
                       Solicitar anulación del recibo completo
                     </Button>
                   )}
@@ -1583,13 +1589,14 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         <label className="block text-left text-xs font-bold text-foreground">Motivo (queda en auditoría)
           <Input value={receiptCancelReason} onChange={(event) => setReceiptCancelReason(event.target.value)} maxLength={200} className="mt-1.5 h-10" autoFocus />
         </label>
+        <ReleaseNumberCheckbox id="receipt-release-number" checked={releaseReceiptNumber} onChange={setReleaseReceiptNumber} disabled={cancellingReceipt} />
       </ConfirmDialog>
 
       <ConfirmDialog
         open={bulkCancelIds !== null}
         onOpenChange={(open) => { if (!open && !bulkCancelLoading) { setBulkCancelIds(null); setBulkCancelReason(''); setBulkCancelAttempted(false); } }}
         title={bulkCancelIds?.length === 1 ? '¿Solicitar anulación del recibo?' : `¿Solicitar anulación de ${bulkCancelIds?.length ?? ''} recibos?`}
-        description="Los recibos siguen vigentes hasta que Contabilidad los apruebe. Al aprobarse se reversa el cobro y su asiento; el número no se reutiliza."
+        description="Los recibos siguen vigentes hasta que Contabilidad los apruebe. Al aprobarse se reversa el cobro y su asiento. El número solo se puede volver a usar si marcas «Liberar número»."
         confirmLabel={bulkCancelIds?.length === 1 ? 'Enviar solicitud' : 'Enviar solicitudes'}
         variant="destructive"
         loading={bulkCancelLoading}
@@ -1597,7 +1604,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           if (!bulkCancelIds?.length) return false;
           if (!bulkCancelReason.trim()) { setBulkCancelAttempted(true); return false; }
           setBulkCancelLoading(true);
-          const results = await Promise.allSettled(bulkCancelIds.map((documentId) => api.post('/order-cancellations', { documentType: 'PAYMENT_RECEIVED', documentId, reason: bulkCancelReason.trim() })));
+          const results = await Promise.allSettled(bulkCancelIds.map((documentId) => api.post('/order-cancellations', { documentType: 'PAYMENT_RECEIVED', documentId, reason: bulkCancelReason.trim(), releaseNumber: releaseReceiptNumber })));
           const failed = results.filter((result) => result.status === 'rejected').length;
           await queryClient.invalidateQueries({ queryKey: ['order-cancellations', 'PAYMENT_RECEIVED'] });
           if (failed) toast.error(`${failed} solicitud${failed === 1 ? '' : 'es'} no se pudo${failed === 1 ? '' : 'ieron'} enviar.`);
@@ -1607,6 +1614,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         }}
       >
         <RequiredReasonField id="payment-bulk-cancellation-reason" label="Motivo de anulación" value={bulkCancelReason} onChange={setBulkCancelReason} attempted={bulkCancelAttempted} disabled={bulkCancelLoading} placeholder="Ej.: pago registrado por error, banco equivocado…" />
+        <ReleaseNumberCheckbox id="bulk-receipt-release-number" checked={releaseReceiptNumber} onChange={setReleaseReceiptNumber} disabled={bulkCancelLoading} />
       </ConfirmDialog>
       <MultiInvoicePaymentDialog open={multiInvoiceOpen} onOpenChange={setMultiInvoiceOpen} customers={customers} accountingRequired={salesAccountingRequired} onDone={onRefresh} />
     </div>

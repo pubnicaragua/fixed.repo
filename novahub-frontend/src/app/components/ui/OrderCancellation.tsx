@@ -20,6 +20,15 @@ export interface OrderCancellationRequest {
   reviewedByName?: string | null;
   reviewReason?: string | null;
   createdAt: string;
+  releaseNumber?: boolean;
+}
+
+/** Misma opción que en facturas: sin marcarla, el número queda con el recibo anulado. */
+export function ReleaseNumberCheckbox({ id, checked, onChange, disabled }: { id: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+  return <label htmlFor={id} className="mt-3 flex cursor-pointer items-center justify-start gap-2 text-left text-sm">
+    <input id={id} type="checkbox" className="size-4 shrink-0" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+    <span className="font-medium">Liberar número</span>
+  </label>;
 }
 
 const MODULE = { SALES_ORDER: 'SALES_ORDERS', PURCHASE_ORDER: 'PURCHASES_ORDERS', PAYMENT_RECEIVED: 'SALES_PAYMENTS' } as const;
@@ -48,6 +57,7 @@ export function RequestOrderCancellationButton({ documentType, documentId, docum
   const [reason, setReason] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [releaseNumber, setReleaseNumber] = useState(false);
   if (!canPerform(MODULE[documentType], REQUEST_ACTION[documentType])) return null;
   const pending = data?.some((row) => row.documentId === documentId && row.status === 'PENDING');
 
@@ -57,21 +67,25 @@ export function RequestOrderCancellationButton({ documentType, documentId, docum
     </Button>
     <ConfirmDialog
       open={open}
-      onOpenChange={(next) => { if (!loading) { setOpen(next); if (!next) { setReason(''); setAttempted(false); } } }}
+      onOpenChange={(next) => { if (!loading) { setOpen(next); if (!next) { setReason(''); setAttempted(false); setReleaseNumber(false); } } }}
       title={`Solicitar anulación de ${documentNumber}`}
-      description={documentType === 'PAYMENT_RECEIVED' ? 'El recibo sigue vigente hasta que se apruebe. Al aprobarse se reversa el cobro y su asiento; el número no se reutiliza.' : 'La orden sigue activa hasta que se apruebe. Al aprobarse también se anulan su factura sin cobros o su recepción, y se devuelve el inventario.'}
+      description={documentType === 'PAYMENT_RECEIVED' ? 'El recibo sigue vigente hasta que se apruebe. Al aprobarse se reversa el cobro y su asiento. El número solo se puede volver a usar si marcas «Liberar número».' : 'La orden sigue activa hasta que se apruebe. Al aprobarse también se anulan su factura sin cobros o su recepción, y se devuelve el inventario.'}
       confirmLabel="Enviar solicitud"
       variant="destructive"
       loading={loading}
-      children={<RequiredReasonField id="order-cancellation-reason" label="Motivo de anulación" value={reason} onChange={setReason} attempted={attempted} disabled={loading} />}
+      children={<>
+        <RequiredReasonField id="order-cancellation-reason" label="Motivo de anulación" value={reason} onChange={setReason} attempted={attempted} disabled={loading} />
+        {documentType === 'PAYMENT_RECEIVED' && <ReleaseNumberCheckbox id={`release-number-${documentId}`} checked={releaseNumber} onChange={setReleaseNumber} disabled={loading} />}
+      </>}
       onConfirm={async () => {
         if (!reason.trim()) { setAttempted(true); return false; }
         setLoading(true);
         try {
-          await api.post('/order-cancellations', { documentType, documentId, reason: reason.trim() });
+          await api.post('/order-cancellations', { documentType, documentId, reason: reason.trim(), releaseNumber });
           await queryClient.invalidateQueries({ queryKey: ['order-cancellations', documentType] });
           toast.success('Solicitud enviada. Todavía no está anulado.');
           setReason('');
+          setReleaseNumber(false);
           setOpen(false);
         } catch (error) {
           toast.error(getApiErrorMessage(error, 'No se pudo enviar la solicitud.'));
@@ -106,7 +120,7 @@ export function OrderCancellationPanel({ documentType, onChanged }: { documentTy
   return <section className="space-y-2 rounded-xl border bg-card p-3 text-sm text-foreground" aria-label="Solicitudes de anulación">
     {pending.length > 0 && <h3 className="font-bold">{documentType === 'PAYMENT_RECEIVED' ? 'Recibos de caja por anular' : 'Anulaciones por aprobar'} ({pending.length})</h3>}
     {pending.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
-      <p className="min-w-0"><strong>{row.documentNumber}</strong> · {who(row)}</p>
+      <p className="min-w-0"><strong>{row.documentNumber}</strong> · {who(row)}{row.releaseNumber ? ' · Libera el número' : ''}</p>
       <span className="flex gap-2">
         {canApprove && <Button type="button" size="sm" onClick={() => setDecision({ row, action: 'APPROVE' })}>Aprobar anulación</Button>}
         {canReject && <Button type="button" size="sm" variant="outline" onClick={() => setDecision({ row, action: 'REJECT' })}>Rechazar</Button>}
@@ -124,7 +138,7 @@ export function OrderCancellationPanel({ documentType, onChanged }: { documentTy
       open={decision !== null}
       onOpenChange={(next) => { if (!next && !loading) close(); }}
       title={`${rejecting ? 'Rechazar' : 'Aprobar'} anulación de ${decision?.row.documentNumber || ''}`}
-      description={rejecting ? 'Queda como está y quien lo pidió verá el motivo.' : 'Quedará anulado. No se borra: queda en el historial.'}
+      description={rejecting ? 'Queda como está y quien lo pidió verá el motivo.' : `Quedará anulado. No se borra: queda en el historial.${decision?.row.releaseNumber ? ' Su número quedará libre para volver a usarse.' : ''}`}
       confirmLabel={rejecting ? 'Rechazar solicitud' : documentType === 'PAYMENT_RECEIVED' ? 'Anular recibo' : 'Anular orden'}
       variant={rejecting ? undefined : 'destructive'}
       loading={loading}
