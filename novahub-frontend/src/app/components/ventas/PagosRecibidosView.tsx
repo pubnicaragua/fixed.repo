@@ -52,7 +52,7 @@ import { PurchaseAlertsButton, type PurchaseAlertDetail } from '../compras/Purch
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '../ui/sheet';
 import { clearSalesEditorDraft, getSalesEditorDraftKey, readSalesEditorDraft, writeSalesEditorDraft } from '../../services/sales-draft-storage';
 import { getCustomerDebtAmount, getCustomerFavorAmount, getMaximumCustomerFavorToApply } from '../../utils/customerBalance';
-import { formatCurrencyAmount, getCurrencySymbol, summarizeAmountsByCurrency, formatQuantityNumber } from '../../utils/currency';
+import { formatCurrencyAmount, getCurrencySymbol, summarizeAmountsByCurrency } from '../../utils/currency';
 import { cajaService, type CashRegister, type CashRegisterSession } from '../../services/caja.service';
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentCashBase, getPaymentTotalBase, getPaymentTotalBaseForSettlement } from '../../utils/paymentSettlement';
 import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
@@ -982,28 +982,26 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     });
   };
 
-  /** Anula de una vez todos los cobros del recibo único (facturas + anticipo) con la lógica normal de anulación. */
+  /** Pide la anulación de todos los cobros del recibo único; cada uno se anula cuando Contabilidad lo aprueba. */
   const [receiptToCancel, setReceiptToCancel] = useState<PaymentReceived | null>(null);
   const [receiptCancelReason, setReceiptCancelReason] = useState('Facturas incorrectas');
   const [cancellingReceipt, setCancellingReceipt] = useState(false);
-  const receiptToCancelChildren = (receiptToCancel?.payments || []).filter((child) => Number(child.amount || 0) > 0);
+  const pendingCancellationIds = new Set((cancellations.data || []).filter((request) => request.status === 'PENDING').map((request) => request.documentId));
+  const receiptToCancelChildren = (receiptToCancel?.payments || []).filter((child) => child.isActive !== false && Number(child.amount || 0) > 0 && !pendingCancellationIds.has(child.id));
   const cancelWholeReceipt = guard('cancelWholeReceipt', async () => {
-    if (!receiptToCancel || receiptCancelReason.trim().length < 3) return false;
+    if (!receiptToCancelChildren.length || receiptCancelReason.trim().length < 3) return false;
     setCancellingReceipt(true);
-    try {
-      const result = await paymentsService.cancelReceipt(receiptToCancelChildren.map((child) => child.id), receiptCancelReason.trim());
-      toast.success(`Recibo anulado: ${formatQuantityNumber(result?.count ?? receiptToCancelChildren.length)} cobros.`);
-      setReceiptToCancel(null);
-      setDetailPayment(null);
-      onRefresh();
-      return true;
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || error?.message || 'No se pudo anular el recibo.');
-      onRefresh();
+    const results = await Promise.allSettled(receiptToCancelChildren.map((child) => api.post('/order-cancellations', { documentType: 'PAYMENT_RECEIVED', documentId: child.id, reason: receiptCancelReason.trim() })));
+    await queryClient.invalidateQueries({ queryKey: ['order-cancellations', 'PAYMENT_RECEIVED'] });
+    setCancellingReceipt(false);
+    const failed = results.find((result) => result.status === 'rejected') as PromiseRejectedResult | undefined;
+    if (failed) {
+      toast.error(failed.reason?.response?.data?.message || failed.reason?.message || 'No se pudo enviar la solicitud.');
       return false;
-    } finally {
-      setCancellingReceipt(false);
     }
+    toast.success('Solicitudes enviadas a Contabilidad. El recibo todavía no está anulado.');
+    setReceiptToCancel(null);
+    return true;
   });
 
   const columns: ColumnDef<PaymentReceived>[] = [
@@ -1479,7 +1477,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 <div className="mt-3 flex flex-wrap gap-2">
                   {(detailPayment as any).receiptInvoices && canPerform('SALES_PAYMENTS', 'cancel') && (
                     <Button type="button" variant="outline" size="sm" className="rounded-xl border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-50" onClick={() => { setReceiptCancelReason('Facturas incorrectas'); setReceiptToCancel(detailPayment); }}>
-                      Anular recibo completo
+                      Solicitar anulación del recibo completo
                     </Button>
                   )}
                   {!(detailPayment.payments && detailPayment.payments.length > 1) && Number(detailPayment.amount || 0) > 0 && <RequestOrderCancellationButton documentType="PAYMENT_RECEIVED" documentId={detailPayment.id} documentNumber={detailPayment.number} />}
@@ -1570,11 +1568,11 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       <ConfirmDialog
         open={receiptToCancel !== null}
         onOpenChange={(open) => { if (!open && !cancellingReceipt) setReceiptToCancel(null); }}
-        title="Anular recibo completo"
+        title="Solicitar anulación del recibo completo"
         description={receiptToCancel
-          ? `Se anularán ${receiptToCancelChildren.length} cobros por ${formatCurrencyAmount(receiptToCancel.amount || 0, receiptToCancel.currency || baseCurrency)} (${receiptToCancelChildren.map((child) => child.number).join(', ')}). Las facturas vuelven a quedar pendientes y se revierten los asientos, el banco y el ingreso en Finanzas.`
+          ? `Se pedirá anular ${receiptToCancelChildren.length} cobros (${receiptToCancelChildren.map((child) => child.number).join(', ')}) de un recibo por ${formatCurrencyAmount(receiptToCancel.amount || 0, receiptToCancel.currency || baseCurrency)}. El recibo sigue vigente hasta que Contabilidad apruebe cada solicitud.`
           : ''}
-        confirmLabel="Anular recibo"
+        confirmLabel="Enviar solicitudes"
         cancelLabel="Cancelar"
         variant="destructive"
         loading={cancellingReceipt}

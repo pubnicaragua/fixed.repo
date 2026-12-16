@@ -429,8 +429,8 @@ export const invoicesService = {
   checkNumber: (number: string, excludeId?: string) =>
     api.get<{ exists: boolean; record?: Pick<Invoice, 'id' | 'number' | 'status'> }>(`/sales/invoices/check-number/${encodeURIComponent(number)}`, excludeId ? ({ excludeId } as any) : undefined),
   /** releaseNumber: si Contabilidad aprueba, el número queda libre para volver a usarse; sin la marca queda anulado. */
-  requestCancellation: (invoiceId: string, reason: string, idempotencyKey?: string, releaseNumber = false) =>
-    api.idempotentPost<{ request: { id: string; status: string }; invoice: Invoice; created: boolean; message: string }>('/sales/invoices/cancellation-requests', { invoiceId, reason, releaseNumber }, idempotencyKey),
+  requestCancellation: (invoiceId: string, reason: string, idempotencyKey?: string, releaseNumber = false, cancelPayments = false) =>
+    api.idempotentPost<{ request: { id: string; status: string }; invoice: Invoice; created: boolean; message: string }>('/sales/invoices/cancellation-requests', { invoiceId, reason, releaseNumber, cancelPayments }, idempotencyKey),
   /** Compatibilidad temporal: el endpoint ya no anula; crea una solicitud. */
   cancel: (id: string, reason?: string, idempotencyKey?: string) =>
     api.idempotentPost<{ request: { id: string; status: string }; invoice: Invoice; created: boolean; message: string }>(`/sales/invoices/${id}/cancel`, { reason }, idempotencyKey),
@@ -504,7 +504,6 @@ export const paymentsService = {
   }),
   getById: (id: string, signal?: AbortSignal) => api.get<PaymentReceived>(`/sales/payments/${id}`, signal ? { signal } : undefined),
   create: (data: Partial<PaymentReceived> & { cashRegisterId?: string; cashSessionId?: string; dueDate?: string; creditTermOverrideConfirmed?: boolean }, idempotencyKey?: string) => api.idempotentPost<PaymentReceived>('/sales/payments', data, idempotencyKey),
-  cancelReceipt: (paymentIds: string[], reason: string) => api.idempotentPost<{ cancelled: string[]; count: number }>('/sales/payments/receipt/cancel', { paymentIds, reason }),
   createBatch: (payments: Array<Partial<PaymentReceived> & { dueDate?: string }>, idempotencyKey?: string) => api.idempotentPost<PaymentReceived[]>('/sales/payments/batch', { payments }, idempotencyKey),
   createMixed: (data: Partial<PaymentReceived> & { cashRegisterId?: string; cashSessionId?: string; dueDate?: string; creditTermOverrideConfirmed?: boolean; payments: Array<{ method: string; amount: number; currency?: 'NIO' | 'USD'; exchangeRate?: number; accountId?: string; bankAccountId?: string; cardCommissionPercent?: number; reference?: string; notes?: string }> }, idempotencyKey?: string) =>
     api.idempotentPost<PaymentReceived & { payments?: PaymentReceived[] }>('/sales/payments/mixed', data, idempotencyKey),

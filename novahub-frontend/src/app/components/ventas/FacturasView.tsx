@@ -270,6 +270,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelReleaseNumber, setCancelReleaseNumber] = useState(false);
   const [bulkReleaseNumber, setBulkReleaseNumber] = useState(false);
+  const [cancelRelatedPayments, setCancelRelatedPayments] = useState(true);
   const [pendingBulkInvoiceActions, setPendingBulkInvoiceActions] = useState<{ draftIds: string[]; invoiceIds: string[] } | null>(null);
   const [bulkInvoiceActionReason, setBulkInvoiceActionReason] = useState('');
   const [bulkInvoiceActionReasonAttempted, setBulkInvoiceActionReasonAttempted] = useState(false);
@@ -2313,9 +2314,22 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const isInvoiceCancellableFromList = (invoice: Partial<Invoice>) => {
     const status = String(invoice.status || '').toUpperCase();
     if (invoice.cancellationRequests?.some((request) => ['PENDING', 'PROCESSING', 'FAILED'].includes(String(request.status || '').toUpperCase()))) return false;
-    // Pagadas, o emitidas sin ningún abono (la misma regla que valida el servidor).
-    return status === 'PAID' || (['PENDING', 'CREDIT', 'OVERDUE'].includes(status) && !(Number(invoice.amountPaid || 0) > 0));
+    // Pagadas o emitidas; las que tienen abonos se solicitan anulando también sus pagos.
+    return ['PAID', 'PARTIAL', 'PENDING', 'CREDIT', 'OVERDUE'].includes(status);
   };
+  const hasLinkedPayments = (ids: string[] | null | undefined) => data.some((invoice) => ids?.includes(invoice.id)
+    && (Number(invoice.amountPaid || 0) > 0 || ['PAID', 'PARTIAL'].includes(String(invoice.status || '').toUpperCase())));
+  const relatedPaymentsCheckbox = (id: string, disabled: boolean) => (
+    <label htmlFor={id} className="mt-3 flex cursor-pointer items-start justify-start gap-2 text-left text-sm">
+      <input id={id} type="checkbox" className="mt-0.5 size-4 shrink-0" checked={cancelRelatedPayments} disabled={disabled} onChange={(event) => setCancelRelatedPayments(event.target.checked)} />
+      <span>
+        <span className="font-medium">Anular pagos relacionados</span>
+        <span className="block text-xs text-muted-foreground">{cancelRelatedPayments
+          ? 'Al aprobar Contabilidad, se anulan los recibos de esta factura y se revierten sus asientos.'
+          : 'Los recibos seguirán vigentes. Las facturas con abonos parciales no se pueden solicitar así.'}</span>
+      </span>
+    </label>
+  );
   const isDraftInvoice = (invoice: Partial<Invoice>) => String(invoice.status || '').toUpperCase() === 'DRAFT';
   const canBulkActionInvoice = (invoice: Partial<Invoice>) => isDraftInvoice(invoice) || isInvoiceCancellableFromList(invoice);
 
@@ -4186,7 +4200,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           try {
             await Promise.all([
               ...draftIds.map((id) => invoicesService.cancelDraft(id, bulkInvoiceActionReason.trim(), globalThis.crypto?.randomUUID?.())),
-              ...invoiceIds.map((id) => invoicesService.requestCancellation(id, bulkInvoiceActionReason.trim(), globalThis.crypto?.randomUUID?.(), bulkReleaseNumber)),
+              ...invoiceIds.map((id) => invoicesService.requestCancellation(id, bulkInvoiceActionReason.trim(), globalThis.crypto?.randomUUID?.(), bulkReleaseNumber, cancelRelatedPayments)),
             ]);
             const resultMessages = [
               draftIds.length ? `${draftIds.length} borrador${draftIds.length === 1 ? '' : 'es'} cancelado${draftIds.length === 1 ? '' : 's'}` : '',
@@ -4208,16 +4222,18 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             setBulkInvoiceActionReason('');
             setBulkInvoiceActionReasonAttempted(false);
             setBulkReleaseNumber(false);
+            setCancelRelatedPayments(true);
           }
         }}
       >
         <RequiredReasonField id="invoice-bulk-action-reason" label="Motivo de cancelación o anulación" value={bulkInvoiceActionReason} onChange={setBulkInvoiceActionReason} attempted={bulkInvoiceActionReasonAttempted} disabled={bulkInvoiceActionLoading} placeholder="Ej.: cliente desistió, captura duplicada o error en datos fiscales…" />
         {Boolean(pendingBulkInvoiceActions?.invoiceIds.length) && <label htmlFor="bulk-release-number" className="mt-3 flex cursor-pointer items-center justify-start gap-2 text-left text-sm"><input id="bulk-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={bulkReleaseNumber} disabled={bulkInvoiceActionLoading} onChange={(event) => setBulkReleaseNumber(event.target.checked)} /><span className="font-medium">Liberar número</span></label>}
+        {hasLinkedPayments(pendingBulkInvoiceActions?.invoiceIds) && relatedPaymentsCheckbox('bulk-cancel-payments', bulkInvoiceActionLoading)}
       </ConfirmDialog>
 
       <ConfirmDialog
         open={pendingCancelIds !== null}
-        onOpenChange={(open) => { if (!open && !cancelLoading) { setPendingCancelIds(null); setCancelReason(''); setCancelReasonAttempted(false); } }}
+        onOpenChange={(open) => { if (!open && !cancelLoading) { setPendingCancelIds(null); setCancelReason(''); setCancelReasonAttempted(false); setCancelRelatedPayments(true); } }}
         title={pendingCancelIds?.length === 1 ? '¿Solicitar anulación?' : `¿Solicitar anulación de ${pendingCancelIds?.length ?? ''} facturas?`}
         description="La factura no se anulará ahora. Se enviará una solicitud a Contabilidad para revisión y aprobación."
         confirmLabel={pendingCancelIds?.length === 1 ? 'Enviar solicitud' : 'Enviar solicitudes'}
@@ -4230,7 +4246,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           const cancelToastId = toast.loading(ids.length === 1 ? 'Enviando solicitud a Contabilidad...' : `Enviando ${ids.length} solicitudes a Contabilidad...`);
           try {
             setCancelLoading(true);
-            await Promise.all(ids.map((id) => invoicesService.requestCancellation(id, cancelReason.trim(), undefined, cancelReleaseNumber)));
+            await Promise.all(ids.map((id) => invoicesService.requestCancellation(id, cancelReason.trim(), undefined, cancelReleaseNumber, cancelRelatedPayments)));
             toast.success(ids.length === 1 ? 'Solicitud enviada a Contabilidad' : 'Solicitudes enviadas a Contabilidad', { id: cancelToastId });
             setEditingId(null);
             setIsCreating(false);
@@ -4245,11 +4261,13 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
             setCancelReason('');
             setCancelReasonAttempted(false);
             setCancelReleaseNumber(false);
+            setCancelRelatedPayments(true);
           }
         }}
       >
         <RequiredReasonField id="invoice-cancellation-request-reason" label="Motivo de anulación" value={cancelReason} onChange={setCancelReason} attempted={cancelReasonAttempted} disabled={cancelLoading} placeholder="Ej.: cliente solicitó la anulación, error en datos fiscales…" />
         <label htmlFor="cancel-release-number" className="mt-3 flex cursor-pointer items-center justify-start gap-2 text-left text-sm"><input id="cancel-release-number" type="checkbox" className="mt-0.5 size-4 shrink-0" checked={cancelReleaseNumber} disabled={cancelLoading} onChange={(event) => setCancelReleaseNumber(event.target.checked)} /><span className="font-medium">Liberar número</span></label>
+        {hasLinkedPayments(pendingCancelIds) && relatedPaymentsCheckbox('cancel-related-payments', cancelLoading)}
       </ConfirmDialog>
 
       <ConfirmDialog

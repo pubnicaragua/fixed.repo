@@ -295,7 +295,7 @@ export const contabilidadService = {
     api.get<any>('/accounting/invoices/audit/history', { params, signal }),
   sendToCorrect: (data: { kind: 'SALE' | 'PURCHASE'; invoiceIds: string[]; observations?: string }) =>
     api.post<any>('/accounting/invoices/audit/send-to-correct', data),
-  cancelAuditedInvoice: (data: { kind: 'SALE' | 'PURCHASE'; invoiceId: string; reason?: string }) =>
+  cancelAuditedInvoice: (data: { kind: 'SALE' | 'PURCHASE'; invoiceId: string; reason?: string; cancelPayments?: boolean }) =>
     api.post<any>('/accounting/invoices/audit/cancel', data),
   registerReissue: (data: { kind: 'SALE' | 'PURCHASE'; invoiceId: string; newInvoiceId: string; observations?: string }) =>
     api.post<any>('/accounting/invoices/audit/reissue', data),

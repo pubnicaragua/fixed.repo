@@ -78,9 +78,9 @@ export function InvoiceAuditView() {
 
   const [auditModal, setAuditModal] = useState<{ invoiceIds: string[]; observations: string; results: AuditResult[] | null; saving: boolean } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<{ invoiceId: string; number: string; reason: string; saving: boolean } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ invoiceId: string; number: string; reason: string; cancelPayments: boolean; saving: boolean } | null>(null);
   const [cancelReasonAttempted, setCancelReasonAttempted] = useState(false);
-  const [reviewTarget, setReviewTarget] = useState<{ id: string; number: string; decision: 'APPROVE' | 'REJECT'; reason: string; saving: boolean } | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<{ id: string; number: string; decision: 'APPROVE' | 'REJECT'; reason: string; cancelPayments?: boolean; saving: boolean } | null>(null);
   const [reissueTarget, setReissueTarget] = useState<{ invoiceId: string; number: string; kind: AuditKind; replacementSearch: string; newInvoiceId: string; observations: string; saving: boolean } | null>(null);
 
   const listQuery = useQuery({
@@ -220,7 +220,7 @@ export function InvoiceAuditView() {
     if (!canCancelAuditedInvoice) return;
     const invoiceId = item.invoiceId || item.id;
     if (!invoiceId) return;
-    setCancelTarget({ invoiceId, number: item.number || 'Factura', reason: '', saving: false });
+    setCancelTarget({ invoiceId, number: item.number || 'Factura', reason: '', cancelPayments: true, saving: false });
     setCancelReasonAttempted(false);
   };
 
@@ -234,6 +234,7 @@ export function InvoiceAuditView() {
         kind,
         invoiceId: cancelTarget.invoiceId,
         reason: cancelTarget.reason.trim(),
+        cancelPayments: kind === 'SALE' && cancelTarget.cancelPayments,
       });
       const journalReversed = Boolean((result as any)?.journalReversed);
       toast.success(journalReversed
@@ -448,10 +449,11 @@ export function InvoiceAuditView() {
                             <span className="text-[10px] text-muted-foreground">{request.createdAt ? formatInstant(request.createdAt, user?.clientTenant?.timeZone) : ''}</span>
                           </div>
                           <p className="mt-1 truncate text-xs text-muted-foreground" title={request.reason}>{request.reason}</p>
+                          {request.cancelPayments && <p className="mt-1 text-xs font-bold text-destructive">Incluye anular los pagos relacionados</p>}
                         </div>
                         {(canApproveCancellation || canRejectCancellation) && (
                           <div className="flex shrink-0 gap-2">
-                            {canApproveCancellation && <Button size="sm" className="h-8 rounded-lg bg-destructive px-3 text-[10px] font-black uppercase tracking-widest text-white hover:bg-destructive/90" onClick={() => setReviewTarget({ id: request.id, number: request.invoice?.number || '', decision: 'APPROVE', reason: '', saving: false })}>
+                            {canApproveCancellation && <Button size="sm" className="h-8 rounded-lg bg-destructive px-3 text-[10px] font-black uppercase tracking-widest text-white hover:bg-destructive/90" onClick={() => setReviewTarget({ id: request.id, number: request.invoice?.number || '', decision: 'APPROVE', reason: '', cancelPayments: Boolean(request.cancelPayments), saving: false })}>
                               <CheckCircle2 className="mr-1.5 size-3.5" /> Aprobar y anular
                             </Button>}
                             {canRejectCancellation && <Button size="sm" variant="outline" className="h-8 rounded-lg px-3 text-[10px] font-black uppercase tracking-widest" onClick={() => setReviewTarget({ id: request.id, number: request.invoice?.number || '', decision: 'REJECT', reason: '', saving: false })}>
@@ -712,6 +714,12 @@ export function InvoiceAuditView() {
             </DialogDescription>
           </DialogHeader>
           <RequiredReasonField id="audited-invoice-cancel-reason" label="Motivo de anulación" value={cancelTarget?.reason || ''} onChange={(reason) => setCancelTarget((target) => (target ? { ...target, reason } : target))} attempted={cancelReasonAttempted} disabled={cancelTarget?.saving} placeholder="Ej.: diferencia en IVA detectada durante auditoría…" />
+          {kind === 'SALE' && (
+            <label htmlFor="audited-invoice-cancel-payments" className="flex cursor-pointer items-center gap-2 text-sm">
+              <input id="audited-invoice-cancel-payments" type="checkbox" className="size-4 shrink-0" checked={cancelTarget?.cancelPayments ?? true} disabled={cancelTarget?.saving} onChange={(event) => setCancelTarget((target) => (target ? { ...target, cancelPayments: event.target.checked } : target))} />
+              <span className="font-medium">Anular pagos relacionados (si tiene)</span>
+            </label>
+          )}
           <DialogFooter>
             <Button variant="outline" className="rounded-xl" disabled={cancelTarget?.saving} onClick={() => setCancelTarget(null)}>Cancelar</Button>
             <Button className="gap-2 rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={!canCancelAuditedInvoice || cancelTarget?.saving} onClick={cancelAuditedInvoice}>
@@ -730,7 +738,7 @@ export function InvoiceAuditView() {
             </DialogTitle>
             <DialogDescription className="text-xs">
               {reviewTarget?.decision === 'APPROVE'
-                ? 'La factura se anulará y se revertirá su asiento contable si existe. Esta acción requiere autorización de Contabilidad.'
+                ? `La factura se anulará y se revertirá su asiento contable si existe.${reviewTarget.cancelPayments ? ' También se anularán sus pagos relacionados.' : ''} Esta acción requiere autorización de Contabilidad.`
                 : 'La factura seguirá activa y el solicitante recibirá el motivo del rechazo.'}
             </DialogDescription>
           </DialogHeader>
