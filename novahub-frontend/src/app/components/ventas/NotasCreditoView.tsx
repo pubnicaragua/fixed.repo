@@ -69,6 +69,8 @@ import { SalesProductPicker, type SalesCatalogItem } from './SalesProductPicker'
 import { SalesCustomerActionButton } from './SalesCustomerActionButton';
 import { getCustomerDebtAmount, getCustomerFavorAmount, getMaximumCustomerFavorToApply } from '../../utils/customerBalance';
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentChangeBase } from '../../utils/paymentSettlement';
+import { splitFavorSurplus } from '../../utils/customerFavor';
+import { CustomerFavorPanel, useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { getLegacySalesExtraCostFields, getSalesExtraChargesAmount, getSalesExtraChargesPayload, normalizeSalesExtraCharges, type SalesExtraChargeLine } from '../../utils/salesCharges';
 import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
@@ -301,6 +303,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
     exchangeRate: paymentLineRate(currency),
     reference: '',
   });
+  const favorSurplusEnabled = useCustomerFavorSurplus();
   const paymentTotalBase = paymentLines.reduce((sum, line) => sum + toBaseAmount(
     Number(String(line.amount || '').replace(/,/g, '') || 0),
     line.currency,
@@ -331,16 +334,16 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   const paymentReceivedInCreditCurrency = paymentCredit
     ? convertBetweenCurrencies(paymentTotalBase, baseCurrency, paymentCreditCurrency, 1, Number(paymentCredit.exchangeRate || globalRate || 1))
     : 0;
-  const paymentChangeBase = getPaymentChangeBase(paymentLines, paymentCreditBalanceBase, (line) => toBaseAmount(
+  const getCreditLineBase = (line: { method: string; amount: number | string; currency?: string; exchangeRate?: number }) => toBaseAmount(
     Number(String(line.amount || '').replace(/,/g, '') || 0),
-    line.currency,
+    (line.currency || baseCurrency) as 'NIO' | 'USD',
     line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
-  ));
-  const paymentChangeUnsupported = paymentChangeBase > 0.01 && !cashCoversPaymentChange(paymentLines, paymentCreditBalanceBase, (line) => toBaseAmount(
-    Number(String(line.amount || '').replace(/,/g, '') || 0),
-    line.currency,
-    line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
-  ));
+  );
+  const numericPaymentLines = paymentLines.map((line) => ({ ...line, amount: Number(String(line.amount || '').replace(/,/g, '') || 0) }));
+  const paymentSurplusAllowed = favorSurplusEnabled && Boolean(paymentCredit?.customerId) && paymentCredit?.kind !== 'CUSTOMER_LOAN';
+  const chargePaymentLines = paymentSurplusAllowed ? splitFavorSurplus(numericPaymentLines, paymentCreditBalanceBase, getCreditLineBase).lines : numericPaymentLines;
+  const paymentChangeBase = getPaymentChangeBase(chargePaymentLines, paymentCreditBalanceBase, getCreditLineBase);
+  const paymentChangeUnsupported = paymentChangeBase > 0.01 && !cashCoversPaymentChange(chargePaymentLines, paymentCreditBalanceBase, getCreditLineBase);
   const paymentChangeInCreditCurrency = convertBetweenCurrencies(
     paymentChangeBase,
     baseCurrency,
@@ -767,12 +770,17 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
       line.currency,
       line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
     );
-    const changeBase = getPaymentChangeBase(effectiveLines, creditBalanceBase, lineBaseAmount);
-    if (changeBase > 0.01 && !cashCoversPaymentChange(effectiveLines, creditBalanceBase, lineBaseAmount)) {
+    // Lo que sobra en tarjeta, transferencia o cheque se abona al saldo a favor del cliente.
+    const split = paymentSurplusAllowed
+      ? splitFavorSurplus(effectiveLines.map((line) => ({ ...line, amount: Number(line.amount) })), creditBalanceBase, getCreditLineBase)
+      : null;
+    const chargeLines: typeof effectiveLines = split ? split.lines.map((line) => ({ ...line, amount: String(line.amount) })) : effectiveLines;
+    const changeBase = getPaymentChangeBase(chargeLines, creditBalanceBase, lineBaseAmount);
+    if (changeBase > 0.01 && !cashCoversPaymentChange(chargeLines, creditBalanceBase, lineBaseAmount)) {
       return void toast.error('No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe cubrirse con efectivo.');
     }
     const submittedLines = allocatePaymentLinesToBalance(
-      effectiveLines,
+      chargeLines,
       creditBalanceBase,
       lineBaseAmount,
       (appliedBase, line) => {
@@ -802,6 +810,10 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
       setPaymentLoading(true);
       const firstLine = submittedLines[0];
       const paymentPayload = {
+        favorSurplus: split?.favorSurplus.length ? split.favorSurplus.map((line) => ({
+          ...line,
+          bankAccountId: (salesAccountingRequired || salesFinanceEnabled) && isBankPaymentMethod(line.method as CreditPaymentLine['method'], true) ? line.bankAccountId : undefined,
+        })) : undefined,
         amount: Number(firstLine.amount),
         currency: firstLine.currency,
         paymentMethod: firstLine.method,
@@ -1847,6 +1859,18 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
                       {hasPaymentReferenceField(line.method) && <div className="mt-2"><Label htmlFor={`credit-note-payment-reference-${index}`} required={requiresPaymentReference(line.method)} className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">Referencia</Label><Input id={`credit-note-payment-reference-${index}`} value={line.reference || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, reference: event.target.value } : item))} placeholder="Transferencia, voucher o cheque..." disabled={paymentLoading} required={requiresPaymentReference(line.method)} className="h-9 text-xs" /></div>}
                     </div>
                   ))}
+                  {paymentCredit && paymentCredit.kind !== 'CUSTOMER_LOAN' && <CustomerFavorPanel
+                    lines={numericPaymentLines}
+                    onChange={(next) => setPaymentLines(next.map((line) => ({ ...line, amount: String(line.amount) })))}
+                    availableBase={paymentCustomerFavorBase}
+                    balanceBase={paymentCreditBalanceBase}
+                    baseCurrency={baseCurrency}
+                    globalRate={globalRate}
+                    getBaseAmount={getCreditLineBase}
+                    createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method, String(amount), currency), amount, exchangeRate })}
+                    surplusAllowed={paymentSurplusAllowed}
+                    disabled={paymentLoading}
+                  />}
                   {mixedPaymentEnabled && <Button type="button" variant="outline" className="w-full rounded-xl border-dashed text-[10px] font-black uppercase tracking-widest" onClick={() => setPaymentLines((current) => [...current, paymentLine('CASH', '', displayCurrency === 'USD' ? 'USD' : 'NIO')])} disabled={paymentLoading}><Plus className="mr-2 size-4" /> Agregar pago mixto</Button>}
                 </div>
                 {!mixedPaymentEnabled ? (

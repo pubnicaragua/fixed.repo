@@ -77,6 +77,8 @@ import { SalesOtherLocationsDialog } from './SalesOtherLocationsDialog';
 import { getAvailableSalesStock, getSalesStockOptionLabel } from '../../utils/sales-stock';
 import { getCustomerFavorAmount, getMaximumCustomerFavorToApply } from '../../utils/customerBalance';
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentChangeBase, getPaymentLinesDocumentAmount, getPaymentTotalBaseForSettlement, roundPaymentAmount } from '../../utils/paymentSettlement';
+import { splitFavorSurplus } from '../../utils/customerFavor';
+import { CustomerFavorPanel, useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
 import { formatCustomerPhoneForDisplay } from '../../utils/customer-data';
 import { VoiceSaleComposer } from './VoiceSaleComposer';
@@ -590,6 +592,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   const [posCreditDueDate, setPosCreditDueDate] = useState('');
   const [paymentCurrency, setPaymentCurrency] = useState<PaymentCurrency>(displayCurrency);
   const [activeSession, setActiveSession] = useState<CashRegisterSession | null>(null);
+  const favorSurplusEnabled = useCustomerFavorSurplus();
   const [payments, setPayments] = useState<PosPaymentLine[]>([{ method: 'CASH', amount: 0, currency: displayCurrency, exchangeRate: displayCurrency === baseCurrency ? 1 : globalRate }]);
   const [createdInvoice, setCreatedInvoice] = useState<PosInvoice | null>(null);
   const [createdTicketCart, setCreatedTicketCart] = useState<CartItem[]>([]);
@@ -876,6 +879,15 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     };
   }, [activeSession, canClaimPosQueue, loadCashQueue, queueInvoice?.claimToken, queueInvoice?.id, selectedRegisterId]);
 
+  /** Lo que sobra en tarjeta, transferencia o cheque se abona al saldo a favor; aquí quedan las líneas que sí cobran el documento. */
+  const getQueueSplit = () => {
+    const none = { lines: queuePayments, favorSurplus: [] as ReturnType<typeof splitFavorSurplus>['favorSurplus'], surplusBase: 0 };
+    const document = queueInvoice ? getQueueDocument(queueInvoice) : null;
+    if (!favorSurplusEnabled || !document?.customerId || !activeSession) return none;
+    const rate = document.currency === baseCurrency ? 1 : Number(document.exchangeRate || activeSession.exchangeRateUSD || globalRate || 1);
+    return splitFavorSurplus(queuePayments, toBaseAmount(Number(document.balance || 0), document.currency, rate), (payment) => getPaymentLineBase(payment, document.currency));
+  };
+
   const getQueuePaymentSummary = () => {
     if (!queueInvoice || !activeSession) return { totalBase: 0, paidBase: 0, changeBase: 0, missingBase: 0, changeUnsupported: false };
     const document = getQueueDocument(queueInvoice);
@@ -884,8 +896,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     const invoiceRate = invoiceCurrency === baseCurrency ? 1 : Number(document.exchangeRate || activeSession.exchangeRateUSD || globalRate || 1);
     const totalBase = toBaseAmount(Number(document.balance || 0), invoiceCurrency, invoiceRate);
     const getQueueLineBaseAmount = (payment: PosPaymentLine) => getPaymentLineBase(payment, invoiceCurrency);
+    const { lines } = getQueueSplit();
     const paidBase = getPaymentTotalBaseForSettlement(
-      queuePayments,
+      lines,
       totalBase,
       invoiceCurrency,
       baseCurrency,
@@ -897,7 +910,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       totalBase,
       paidBase,
       changeBase,
-      changeUnsupported: changeBase > 0.005 && !cashCoversPaymentChange(queuePayments, totalBase, getQueueLineBaseAmount, 0.005),
+      changeUnsupported: changeBase > 0.005 && !cashCoversPaymentChange(lines, totalBase, getQueueLineBaseAmount, 0.005),
       missingBase: Math.max(0, totalBase - paidBase),
     };
   };
@@ -908,7 +921,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     if (!document) return [] as PosPaymentLine[];
     const invoiceCurrency = document.currency;
     return allocatePaymentLinesToBalance(
-      queuePayments,
+      getQueueSplit().lines,
       getQueuePaymentSummary().totalBase,
       (payment) => getPaymentLineBase(payment, invoiceCurrency),
       (appliedBase, payment) => {
@@ -956,10 +969,11 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     const appliedPayments = getQueuePaymentApplications();
     if (!appliedPayments.length) { toast.error('Registra un monto válido para cubrir el saldo pendiente.'); return; }
     const changeBase = Math.max(0, paidBase - totalBase);
+    const split = getQueueSplit();
     queueSubmittingRef.current = true;
     setQueueSubmitting(true);
     try {
-      await cajaService.payInvoiceCashQueue(queueInvoice.id, { registerId: selectedRegisterId, sessionId: activeSession.id, claimToken: queueInvoice.claimToken || undefined, payments: appliedPayments.map((payment) => ({ ...payment, bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? payment.bankAccountId : undefined, cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(payment.method) ? payment.cardCommissionPercent : undefined })) }, createIdempotencyKey('invoice-cash-queue'));
+      await cajaService.payInvoiceCashQueue(queueInvoice.id, { registerId: selectedRegisterId, sessionId: activeSession.id, claimToken: queueInvoice.claimToken || undefined, favorSurplus: split.favorSurplus.length ? split.favorSurplus.map((line) => ({ ...line, bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? line.bankAccountId : undefined })) : undefined, payments: appliedPayments.map((payment) => ({ ...payment, bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? payment.bankAccountId : undefined, cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(payment.method) ? payment.cardCommissionPercent : undefined })) }, createIdempotencyKey('invoice-cash-queue'));
       const paidInvoice = {
         ...document,
         customerId: document.customerId || '',
@@ -988,7 +1002,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       setCreatedTicketCart(receiptCart);
        // El comprobante debe conservar lo recibido para poder mostrar el
        // vuelto; `appliedPayments` contiene únicamente lo aplicado al saldo.
-       setCreatedPaymentLines([...queuePayments]);
+       setCreatedPaymentLines([...split.lines]);
       setCreatedExchangeRate(Number(document.exchangeRate || activeSession.exchangeRateUSD || 1));
       setCreatedPaymentCurrency(document.currency);
       setCreatedOperationLabel('Cobro realizado correctamente');
@@ -2036,8 +2050,10 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     const totalDocument = roundPaymentAmount(summary.total);
     const totalBase = roundPaymentAmount(toBaseAmount(totalDocument, paymentCurrency, documentRate));
     const getCurrentPaymentBase = (payment: PosPaymentLine) => getPaymentLineBase(payment, paymentCurrency);
+    const surplusAllowed = favorSurplusEnabled && Boolean(selectedCustomerId) && !holdCreateDto;
+    const split = surplusAllowed ? splitFavorSurplus(payments, totalBase, getCurrentPaymentBase) : { lines: payments, favorSurplus: [], surplusBase: 0 };
     const receivedBase = getPaymentTotalBaseForSettlement(
-      payments,
+      split.lines,
       totalBase,
       paymentCurrency,
       baseCurrency,
@@ -2064,7 +2080,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       return;
     }
     const changeBase = Math.max(0, receivedBase - totalBase);
-    if (changeBase > 0.005 && !cashCoversPaymentChange(payments, totalBase, (payment) => getPaymentLineBase(payment, paymentCurrency), 0.005)) {
+    if (changeBase > 0.005 && !cashCoversPaymentChange(split.lines, totalBase, (payment) => getPaymentLineBase(payment, paymentCurrency), 0.005)) {
       toast.error('No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe cubrirse con efectivo.');
       return;
     }
@@ -2121,7 +2137,8 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
         includeTax,
         currency: paymentCurrency,
         exchangeRate: documentRate,
-        payments: payments.filter((payment) => Number(payment.amount || 0) > 0).map((payment) => ({ ...payment, bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? payment.bankAccountId : undefined, cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(payment.method) ? payment.cardCommissionPercent : undefined })),
+        ...(split.favorSurplus.length ? { favorSurplus: split.favorSurplus.map((line) => ({ ...line, bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? line.bankAccountId : undefined })) } : {}),
+        payments: split.lines.filter((payment) => Number(payment.amount || 0) > 0).map((payment) => ({ ...payment, bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? payment.bankAccountId : undefined, cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(payment.method) ? payment.cardCommissionPercent : undefined })),
         allowPartialPayment: sendBalanceToCredit,
         dueDate: sendBalanceToCredit && remainingCreditBase > 0.01 ? new Date(`${posCreditDueDate}T12:00:00`).toISOString() : undefined,
         ...(confirmedDuplicate && duplicateMatches.length > 0
@@ -2159,7 +2176,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
         ? `Factura emitida a crédito. Saldo: ${formatCurrency(createdBalance, created.currency, created.exchangeRate)}`
         : 'Factura emitida exitosamente', { id: submitToastId });
       setCreatedInvoice(created);
-      setCreatedPaymentLines(payments.filter((payment) => Number(payment.amount || 0) > 0));
+      setCreatedPaymentLines(split.lines.filter((payment) => Number(payment.amount || 0) > 0));
       setCreatedExchangeRate(Number(activeSession.exchangeRateUSD));
       setCreatedPaymentCurrency(paymentCurrency);
       setCreatedOperationLabel('Factura emitida correctamente');
@@ -3410,8 +3427,10 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                 holdTotal !== null ? 1 : documentRate,
               ));
               const getCurrentPaymentBase = (payment: PosPaymentLine) => getPaymentLineBase(payment, paymentCurrency);
+              const surplusAllowed = favorSurplusEnabled && Boolean(selectedCustomerId) && !holdCreateDto;
+              const chargeLines = surplusAllowed ? splitFavorSurplus(payments, totalToPayBase, getCurrentPaymentBase).lines : payments;
               const totalPaidBase = getPaymentTotalBaseForSettlement(
-                payments,
+                chargeLines,
                 totalToPayBase,
                 documentCurrency,
                 baseCurrency,
@@ -3420,9 +3439,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
               );
               const pendingBase = roundPaymentAmount(Math.max(0, totalToPayBase - totalPaidBase));
               const changeLocal = roundPaymentAmount(Math.max(0, totalPaidBase - totalToPayBase));
-              const changeUnsupported = changeLocal > 0.005 && !cashCoversPaymentChange(payments, totalToPayBase, getCurrentPaymentBase, 0.005);
+              const changeUnsupported = changeLocal > 0.005 && !cashCoversPaymentChange(chargeLines, totalToPayBase, getCurrentPaymentBase, 0.005);
               const totalPaidDocument = getPaymentLinesDocumentAmount(
-                payments,
+                chargeLines,
                 paymentCurrency,
                 documentRate,
                 baseCurrency,
@@ -3569,6 +3588,17 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                       </div>
                     ))}
                   </div>
+                  <CustomerFavorPanel
+                    lines={payments}
+                    onChange={setPayments}
+                    availableBase={selectedPaymentCustomerFavorBase}
+                    balanceBase={totalToPayBase}
+                    baseCurrency={baseCurrency}
+                    globalRate={globalRate}
+                    getBaseAmount={(payment) => getPaymentLineBase(payment, paymentCurrency)}
+                    createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method, amount, currency), exchangeRate })}
+                    surplusAllowed={favorSurplusEnabled && Boolean(selectedCustomerId) && !holdCreateDto}
+                  />
                   {mixedPaymentEnabled && <Button variant="outline" className="mt-3 w-full" onClick={() => setPayments(current => [...current, paymentLine('CARD')])}>+ Agregar pago mixto</Button>}
                 </>
               );
@@ -3660,6 +3690,18 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                   {isCardPaymentMethod(payment.method) && !salesAccountingRequired && <label className="mt-2 block max-w-40 text-[10px] font-bold text-muted-foreground">Comisión de tarjeta (%)<Input type="number" min="0" max="100" step="0.01" value={payment.cardCommissionPercent || ''} onChange={(event) => setQueuePayments((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, cardCommissionPercent: Number(event.target.value) || 0, cardCommissionAmount: calculateCardCommission(Number(item.amount || 0), Number(event.target.value) || 0) } : item))} className="mt-1 h-9" /></label>}
                 </div>
               ))}
+               <CustomerFavorPanel
+                 lines={queuePayments}
+                 onChange={setQueuePayments}
+                 availableBase={getCustomerFavorBase(document.customerId)}
+                 balanceBase={toBaseAmount(Number(document.balance || 0), document.currency, document.currency === baseCurrency ? 1 : Number(document.exchangeRate || activeSession?.exchangeRateUSD || globalRate || 1))}
+                 baseCurrency={baseCurrency}
+                 globalRate={globalRate}
+                 getBaseAmount={(payment) => getPaymentLineBase(payment, document.currency)}
+                 createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method, amount, currency), exchangeRate })}
+                 surplusAllowed={favorSurplusEnabled && Boolean(document.customerId)}
+                 disabled={queueSubmitting}
+               />
                {queueMixedPaymentEnabled && <Button type="button" variant="outline" className="w-full rounded-xl" onClick={() => setQueuePayments((current) => [...current, paymentLine('CARD', 0, document.currency)])}>+ Agregar pago mixto</Button>}
              </div>
             {(() => {

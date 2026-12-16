@@ -12,6 +12,7 @@ import { toast } from '@/app/services/toast';
 import { invoicesService, paymentsService } from '../../services/ventas.service';
 import { isBankPaymentMethod, paymentMethodLabel, requiresPaymentReference } from '../../utils/paymentMethods';
 import { useCurrency } from '../../contexts/CurrencyContext';
+import { getCustomerFavorAmount } from '../../utils/customerBalance';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import type { Customer, Invoice } from '../../types';
@@ -61,6 +62,8 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const [payCurrencyChoice, setPayCurrencyChoice] = useState('');
   const [rate, setRate] = useState('');
   const [keepSurplus, setKeepSurplus] = useState(true);
+  const [useFavor, setUseFavor] = useState(false);
+  const [favorInput, setFavorInput] = useState('');
   const [invoiceSearch, setInvoiceSearch] = useState('');
   // Si quien cobra escribe el total recibido, no se marca ninguna factura sola ni se le cambia ese total al marcar.
   const [totalTyped, setTotalTyped] = useState(false);
@@ -97,7 +100,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   // Cada vez que se abre el pago empieza limpio: no arrastra la referencia, el cliente ni los montos del anterior.
   useEffect(() => {
     if (!open) return;
-    setCustomerId(''); setReference(''); setRestDate(''); setAmounts({}); setTotal(''); setTotalTyped(false); setInvoiceSearch(''); setDate(today());
+    setCustomerId(''); setReference(''); setRestDate(''); setAmounts({}); setTotal(''); setTotalTyped(false); setInvoiceSearch(''); setDate(today()); setUseFavor(false); setFavorInput('');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   useEffect(() => {
@@ -140,7 +143,18 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const applied = shown.map((invoice) => ({ invoice, amount: round(Number(amounts[invoice.id] || 0)) })).filter((row) => row.amount > 0);
   const appliedTotal = round(applied.reduce((sum, row) => sum + row.amount, 0));
   const overBalance = applied.find((row) => row.amount > balancePay(row.invoice) + 0.01);
-  const surplus = total && Number(total) > 0 ? round(Number(total) - appliedTotal) : 0;
+  // Saldo a favor de cada cliente del grupo, en la moneda del pago (hacia abajo para no pasar de lo disponible).
+  const favorOf = (id: string) => {
+    const base = getCustomerFavorAmount(groupMembers.find((member) => member.id === id));
+    const value = payCurrency === String(baseCurrency) ? base : rateNum ? base / rateNum : 0;
+    return Math.floor(value * 100 + 1e-6) / 100;
+  };
+  const customerOf = (invoice: Invoice) => String((invoice as any).customerId || customerId);
+  const favorAvailable = round(groupMembers.reduce((sum, member) => sum + favorOf(member.id), 0));
+  const favorMax = round([...new Set(applied.map((row) => customerOf(row.invoice)))].reduce((sum, id) => sum + Math.min(favorOf(id), applied.filter((row) => customerOf(row.invoice) === id).reduce((value, row) => value + row.amount, 0)), 0));
+  const favorUsed = useFavor && method !== 'CUSTOMER_BALANCE' ? round(Math.min(favorInput === '' ? favorMax : Math.max(0, Number(favorInput) || 0), favorMax)) : 0;
+  const moneyTotal = round(Math.max(0, appliedTotal - favorUsed));
+  const surplus = total && Number(total) > 0 ? round(Number(total) - appliedTotal + (totalTyped ? favorUsed : 0)) : 0;
   const advanceAmount = keepSurplus && surplus > 0.01 && method !== 'CUSTOMER_BALANCE' ? surplus : 0;
   const rateMissing = crossCurrency && !rateNum;
   const bankMethod = isBankPaymentMethod(method, true);
@@ -171,9 +185,17 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
     setSaving(true);
     try {
       const note = `(${applied.map((row) => row.invoice.number).join(', ')})`;
-      const lines: any[] = applied.map(({ invoice, amount }) => {
+      // El saldo a favor cubre primero las facturas (cada una con el de su cliente); el resto se cobra con el método elegido.
+      let favorLeft = favorUsed;
+      const favorPool: Record<string, number> = {};
+      const lines: any[] = applied.flatMap(({ invoice, amount }) => {
         const partial = amount < balancePay(invoice) - 0.01;
-        return {
+        const owner = customerOf(invoice);
+        favorPool[owner] ??= favorOf(owner);
+        const fromFavor = round(Math.max(0, Math.min(favorLeft, favorPool[owner], amount)));
+        favorLeft = round(favorLeft - fromFavor);
+        favorPool[owner] = round(favorPool[owner] - fromFavor);
+        const line = {
           customerId: (invoice as any).customerId || customerId, invoiceId: invoice.id, date: new Date(`${date}T12:00:00`).toISOString(), amount, currency: payCurrency,
           exchangeRate: crossCurrency ? rateNum : Number(invoice.exchangeRate || 1), method, bankAccountId: bankMethod ? bankAccountId : undefined,
           reference: reference.trim() || undefined, notes: `Pago a varias facturas ${note}`,
@@ -181,6 +203,11 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
           // Si el usuario eligió la fecha del saldo restante, esa decisión confirma el aplazamiento del plazo pactado.
           ...(partial && restDate ? { creditTermOverrideConfirmed: true } : {}),
         };
+        const rest = round(amount - fromFavor);
+        return [
+          ...(fromFavor > 0 ? [{ ...line, amount: fromFavor, method: 'CUSTOMER_BALANCE', bankAccountId: undefined, reference: undefined }] : []),
+          ...(rest > 0 ? [{ ...line, amount: rest }] : []),
+        ];
       });
       if (advanceAmount > 0) {
         // Lo que sobra del recibo queda como anticipo (saldo a favor) del cliente, con la misma moneda, método y referencia.
@@ -229,7 +256,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
             {currencies.length > 1 && <label className="text-xs font-semibold">Moneda<NativeSelect value={currency} onChange={(event) => { setCurrency(event.target.value); setPayCurrencyChoice(''); setAmounts({}); setTotal(''); setTotalTyped(false); }} className="mt-1 h-9">{currencies.map((code) => <option key={code} value={code}>{code}</option>)}</NativeSelect></label>}
             <label className="text-xs font-semibold">Moneda del pago<NativeSelect value={payCurrency} onChange={(event) => { setPayCurrencyChoice(event.target.value); if (event.target.value !== currency && !rate) setRate(String(tenantRate || '')); setAmounts({}); setTotal(''); setTotalTyped(false); }} className="mt-1 h-9">{payCurrencies.map((code) => <option key={code} value={code}>{code}</option>)}</NativeSelect></label>
             {crossCurrency && <label className="text-xs font-semibold">Tipo de cambio<Input type="number" min="0" step="0.0001" value={rate || String(tenantRate || '')} onChange={(event) => { setRate(event.target.value); setAmounts({}); setTotal(''); setTotalTyped(false); }} className="mt-1 h-9" /></label>}
-            <label className="text-xs font-semibold">Total recibido ({payCurrency})<Input type="number" min="0" step="0.01" value={total} onChange={(event) => typeTotal(event.target.value)} className="mt-1 h-9"  currencyPrecision/>{Number(total) > 0 && <span className="mt-0.5 block text-[11px] font-bold tabular-nums text-primary">{fmt(Number(total), payCurrency)}</span>}</label>
+            <label className="text-xs font-semibold">Total recibido ({payCurrency})<Input type="number" min="0" step="0.01" value={totalTyped || !favorUsed ? total : String(moneyTotal)} onChange={(event) => typeTotal(event.target.value)} className="mt-1 h-9"  currencyPrecision/>{Number(total) > 0 && <span className="mt-0.5 block text-[11px] font-bold tabular-nums text-primary">{fmt(totalTyped || !favorUsed ? Number(total) : moneyTotal, payCurrency)}</span>}</label>
             <label className="text-xs font-semibold">Método<NativeSelect value={method} onChange={(event) => setMethod(event.target.value)} className="mt-1 h-9">{['CASH', 'TRANSFER', 'CHECK', 'CARD', 'CUSTOMER_BALANCE'].map((code) => <option key={code} value={code}>{paymentMethodLabel(code)}</option>)}</NativeSelect></label>
             {requiresPaymentReference(method) && <label className="text-xs font-semibold">Referencia o N.º de cheque<Input value={reference} onChange={(event) => setReference(event.target.value)} className="mt-1 h-9" /></label>}
           </div>
@@ -252,6 +279,18 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
                 {applied.length > 1 ? 'Todas las facturas van en un solo recibo con este número (por dentro cada una guarda un sufijo para ser única, pero no se muestra). ' : ''}
                 {canTypeReceiptNumber ? 'Puede editarlo; se valida que no esté usado ni vetado. Si lo deja vacío vuelve el siguiente de la serie.' : 'Se asigna automáticamente al registrar.'}
               </p>
+            </div>
+          )}
+          {favorAvailable > 0.01 && method !== 'CUSTOMER_BALANCE' && (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3 text-xs">
+              <label className="flex cursor-pointer items-center gap-2 font-bold">
+                <input type="checkbox" checked={useFavor} onChange={(event) => { setUseFavor(event.target.checked); setFavorInput(''); }} />
+                Usar saldo a favor · disponible {fmt(favorAvailable, payCurrency)}
+              </label>
+              {useFavor && (<>
+                <Input type="number" min="0" step="0.01" max={favorMax} value={favorInput === '' ? String(favorUsed || '') : favorInput} onChange={(event) => setFavorInput(Number(event.target.value) > favorMax ? String(favorMax) : event.target.value)} className="h-8 w-32" aria-label="Monto de saldo a favor" />
+                <span className="text-muted-foreground">{payCurrency} · máximo {fmt(favorMax, payCurrency)} · a cobrar con {paymentMethodLabel(method)}: <b>{fmt(moneyTotal, payCurrency)}</b></span>
+              </>)}
             </div>
           )}
           {bankMethod && <BankAccountSelect currency={payCurrency} allowUnlinked={!accountingRequired} required={accountingRequired} endpoint="/bank-accounts/payment-options" value={bankAccountId} onChange={setBankAccountId} label={accountingRequired ? 'Banco global de destino' : 'Banco destino (opcional)'} />}
@@ -277,7 +316,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
             {visibleInvoices.length === 0 && <p className="px-3 py-6 text-center text-xs text-muted-foreground">Ninguna factura coincide con «{invoiceSearch}».</p>}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>Aplicado: <b>{fmt(appliedTotal, payCurrency)}</b>{surplus > 0.01 && method !== 'CUSTOMER_BALANCE' ? <label className="ml-3 inline-flex items-center gap-1 font-semibold text-primary"><input type="checkbox" checked={keepSurplus} onChange={(event) => setKeepSurplus(event.target.checked)} /> Sobran {fmt(surplus, payCurrency)}: dejar como anticipo</label> : surplus < -0.01 ? <span className="ml-2 text-destructive">Faltan {fmt(Math.abs(surplus), payCurrency)} por repartir</span> : null}</span>
+            <span>Aplicado: <b>{fmt(appliedTotal, payCurrency)}</b>{surplus > 0.01 && method !== 'CUSTOMER_BALANCE' ? <label className="ml-3 inline-flex items-center gap-1 font-semibold text-primary"><input type="checkbox" checked={keepSurplus} onChange={(event) => setKeepSurplus(event.target.checked)} /> Sobran {fmt(surplus, payCurrency)}: dejar como saldo a favor del cliente</label> : surplus < -0.01 ? <span className="ml-2 text-destructive">Faltan {fmt(Math.abs(surplus), payCurrency)} por repartir</span> : null}</span>
             {applied.some((row) => row.amount < balancePay(row.invoice) - 0.01) && <label className="flex items-center gap-2 font-semibold">Fecha para cancelar el saldo restante (opcional: sin fecha se conserva la de la factura)<DateField value={restDate} onChange={setRestDate} className="h-8" placeholder="Fecha de la factura" /></label>}
           </div>
           {overBalance && <p className="text-xs text-destructive">El monto de la factura {overBalance.invoice.number} supera su saldo.</p>}

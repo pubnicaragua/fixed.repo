@@ -6,7 +6,7 @@ import { RequestOrderCancellationButton, useOrderCancellations, ReleaseNumberChe
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
+import { BookmarkCheck,
   Plus, TrendingUp, Clock, CheckCircle2, Wallet, Eye, ChevronLeft, Trash2, Layers
 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
@@ -37,6 +37,7 @@ import { SalesDateRangeFilter } from './SalesDateRangeFilter';
 import { SalesListToolbar } from './SalesListToolbar';
 import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { SalesViewTutorial } from './SalesViewTutorial';
+import { PaymentNumberReservationsDialog } from './PaymentNumberReservationsDialog';
 import type { PdfDownloadFormat } from '../../utils/pdfDownloadFormats';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
 import { SalesActionTooltip, SalesActionTooltips } from './SalesActionTooltip';
@@ -56,6 +57,8 @@ import { formatCurrencyAmount, getCurrencySymbol, summarizeAmountsByCurrency } f
 import { cajaService, type CashRegister, type CashRegisterSession } from '../../services/caja.service';
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentCashBase, getPaymentTotalBase, getPaymentTotalBaseForSettlement } from '../../utils/paymentSettlement';
 import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
+import { CustomerFavorPanel } from './CustomerFavorPanel';
+import { splitFavorSurplus } from '../../utils/customerFavor';
 import { MultiInvoicePaymentDialog } from './MultiInvoicePaymentDialog';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
@@ -269,6 +272,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   // Número del recibo: automático, o escrito por quien puede cambiar números (igual que en facturas).
   const typeReceiptNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
   const [typedReceiptNumber, setTypedReceiptNumber] = useState('');
+  const [reservationsOpen, setReservationsOpen] = useState(false);
+  // Número elegido en «Números reservados» para el pago que se está registrando.
+  const [reservedNumber, setReservedNumber] = useState<{ id: string; number: string } | null>(null);
   const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
   const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
   useEffect(() => {
@@ -362,6 +368,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         if (Array.isArray(paymentLines)) setPaymentLines(paymentLines as ReceivedPaymentLine[]);
         setMixedPaymentEnabled(Boolean(stored.metadata?.mixedPaymentEnabled));
         setPartialPaymentEnabled(Boolean(stored.metadata?.partialPaymentEnabled));
+        setReservedNumber((stored.metadata?.reservedNumber as { id: string; number: string } | undefined) || null);
       }
       setDraftHydrated(true);
     }, 0);
@@ -378,9 +385,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       editingId: null,
       isCreating: true,
       document: localDoc,
-      metadata: { paymentLines, mixedPaymentEnabled, partialPaymentEnabled },
+      metadata: { paymentLines, mixedPaymentEnabled, partialPaymentEnabled, reservedNumber },
     });
-  }, [draftHydrated, isCreating, localDoc, mixedPaymentEnabled, partialPaymentEnabled, paymentLines, salesDraftStorageKey]);
+  }, [draftHydrated, isCreating, localDoc, mixedPaymentEnabled, partialPaymentEnabled, paymentLines, reservedNumber, salesDraftStorageKey]);
 
   useEffect(() => {
     if (!isCreating) {
@@ -504,7 +511,11 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     ? Math.max(0, paymentTotalBase - linkedDocumentBalanceBase)
     : 0;
   const paymentCashBase = getPaymentCashBase(paymentLines, getPaymentLineBase);
-  const paymentChangeUnsupported = paymentChangeBase > 0.01 && !cashCoversPaymentChange(paymentLines, linkedDocumentBalanceBase, getPaymentLineBase);
+  const paymentGeneralBalanceExceededBase = Math.max(0, rawPaymentTotalBase - paymentOpeningBalanceDue);
+  const paymentSurplusBase = customerAdvances && (linkedPaymentDocument || isGeneralBalancePayment) && localDoc?.customerId && !linkedLoanId
+    ? splitFavorSurplus(paymentLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : linkedDocumentBalanceBase, getPaymentLineBase).surplusBase : 0;
+  const paymentCashChangeBase = Math.max(0, paymentChangeBase - paymentSurplusBase);
+  const paymentChangeUnsupported = paymentSurplusBase <= 0 && paymentChangeBase > 0.01 && !cashCoversPaymentChange(paymentLines, linkedDocumentBalanceBase, getPaymentLineBase);
   const paymentRemainingBase = Math.max(0, linkedDocumentBalanceBase - paymentTotalBase);
   const paymentRemainingInDocumentCurrency = linkedPaymentDocument
     ? convertBetweenCurrencies(paymentRemainingBase, baseCurrency, linkedDocumentCurrency, 1, linkedDocumentRate)
@@ -632,6 +643,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const startNew = () => {
     clearSalesEditorDraft(salesDraftStorageKey);
     const initialLine = paymentLine('CASH');
+    setReservedNumber(null);
     setIsCreating(true);
     setPaymentLines([initialLine]);
     setMixedPaymentEnabled(false);
@@ -675,13 +687,16 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     if (!effectiveLines.length) { toast.error('Agrega al menos un medio de pago con monto mayor a 0'); return; }
     const linkedDocument = linkedPaymentDocument;
     const documentBalanceBase = linkedDocumentBalanceBase;
-    if (linkedDocument && paymentChangeBase > 0.01 && !cashCoversPaymentChange(effectiveLines, documentBalanceBase, getPaymentLineBase)) {
+    // Lo que sobra en tarjeta, transferencia o cheque se abona al saldo a favor del cliente.
+    const surplusAllowed = customerAdvances && Boolean((linkedDocument || isGeneralBalancePayment) && localDoc.customerId) && !linkedLoanId;
+    const split = surplusAllowed ? splitFavorSurplus(effectiveLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : documentBalanceBase, getPaymentLineBase) : { lines: effectiveLines, favorSurplus: [], surplusBase: 0 };
+    if (linkedDocument && !surplusAllowed && paymentChangeBase > 0.01 && !cashCoversPaymentChange(effectiveLines, documentBalanceBase, getPaymentLineBase)) {
       toast.error('No se puede dar vuelto de una tarjeta, transferencia o banco. Reduce ese excedente o agrega efectivo.');
       return;
     }
     const submittedLines = linkedDocument
       ? allocatePaymentLinesToBalance(
-        effectiveLines,
+        split.lines,
         documentBalanceBase,
         getPaymentLineBase,
         (appliedBase, line) => {
@@ -689,7 +704,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           return Number(convertBetweenCurrencies(appliedBase, baseCurrency, line.currency, 1, lineRate).toFixed(getCurrencyDecimalPlaces()));
         },
       )
-      : effectiveLines;
+      : split.lines;
     const appliedBase = linkedDocument
       ? getPaymentTotalBaseForSettlement(
         submittedLines,
@@ -732,11 +747,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     if (linkedLoanId && customerFavorAppliedBase > 0) { toast.error('Los préstamos solo admiten abonos desde Caja o Banco.'); return; }
     if (customerFavorAppliedBase > 0.01 && !localDoc.invoiceId && !localDoc.creditNoteId) { toast.error('Selecciona una factura o crédito pendiente para aplicar el saldo a favor'); return; }
     if (isGeneralBalancePayment && paymentOpeningBalanceDue <= 0.01) { toast.error('El cliente no tiene saldo general pendiente para abonar.'); return; }
-    if (paymentGeneralBalanceExceeded) { toast.error(`El abono supera el saldo general pendiente de ${formatConvertedAmount(paymentOpeningBalanceDue, baseCurrency)}.`); return; }
+    if (paymentGeneralBalanceExceeded && !split.favorSurplus.length) { toast.error(`El abono supera el saldo general pendiente de ${formatConvertedAmount(paymentOpeningBalanceDue, baseCurrency)}.`); return; }
     if (isGeneralBalancePayment && submittedLines.some((line) => line.method === 'CUSTOMER_BALANCE')) { toast.error('El saldo a favor no puede utilizarse como medio de pago de un abono general.'); return; }
     if (submittedLines.some((line) => requiresPaymentReference(line.method) && !line.reference)) { toast.error('La referencia es obligatoria para tarjeta, transferencia o cheque'); return; }
     if (salesAccountingRequired && submittedLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) { toast.error('Selecciona la cuenta contable que recibirá cada pago'); return; }
     if (salesAccountingRequired && submittedLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId)) { toast.error('Selecciona el banco global donde se recibió cada pago'); return; }
+    if (reservedNumber && (linkedLoanId || submittedLines.length > 1)) { toast.error('Un número reservado solo se puede usar en un pago con una sola forma de pago y que no sea de préstamo.'); return; }
     const saveToastId = toast.loading('Registrando pago...');
     try {
       const firstLine = submittedLines[0];
@@ -756,12 +772,17 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         notes: localDoc.notes || undefined,
         dueDate: !linkedLoanId && remainingToApplyBase > 0.01 ? new Date(`${localDoc.dueDate}T12:00:00`).toISOString() : undefined,
         creditTermOverrideConfirmed: remainingToApplyBase > 0.01 ? creditTermOverrideConfirmed : undefined,
-        number: canTypeReceiptNumber && !linkedLoanId && submittedLines.length === 1 && typedReceiptNumber.trim() ? typedReceiptNumber.trim().toUpperCase() : undefined,
+        number: reservedNumber?.number ?? (canTypeReceiptNumber && !linkedLoanId && submittedLines.length === 1 && typedReceiptNumber.trim() ? typedReceiptNumber.trim().toUpperCase() : undefined),
+        numberReservationId: reservedNumber?.id,
         cashRegisterId: cashRegisterId || undefined,
         cashSessionId: cashSession?.id || undefined,
         cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(firstLine.method) ? firstLine.cardCommissionPercent || undefined : undefined,
         cardCommissionAmount: isCardPaymentMethod(firstLine.method) ? firstLine.cardCommissionAmount || undefined : undefined,
         cardCommissionAccountId: isCardPaymentMethod(firstLine.method) ? firstLine.cardCommissionAccountId || undefined : undefined,
+        favorSurplus: split.favorSurplus.length ? split.favorSurplus.map((line) => ({
+          ...line,
+          bankAccountId: (salesAccountingRequired || salesFinanceEnabled) && isBankPaymentMethod(line.method, true) ? line.bankAccountId : undefined,
+        })) : undefined,
       } as any;
       const submittedPayment = {
         ...payload,
@@ -785,6 +806,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           ? await paymentsService.createMixed(submittedPayment)
           : await paymentsService.create(payload);
       setTypedReceiptNumber('');
+      setReservedNumber(null);
       const savedRows = savedPayment.payments?.length
         ? savedPayment.payments
         : submittedLines.map((line, index) => ({
@@ -1163,7 +1185,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           <SalesActionTooltips documentLabel="pago recibido"><div className="flex items-center gap-3" data-tour="sales-form-actions">
             <SalesViewTutorial view="payments" context="form" />
             {canPerform('SALES_PAYMENTS', 'pay') && (
-            <Button className="rounded-xl bg-primary shadow-xl shadow-primary/20 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-6" onClick={handleSave} disabled={paymentCustomerFavorExceeded || paymentGeneralBalanceExceeded || paymentChangeUnsupported || Boolean(cashRegisterId && (cashLoading || !cashSession)) || (paymentTermOverrideRequired && !creditTermOverrideConfirmed) || (Boolean(linkedPaymentDocument) && paymentRemainingBase > 0.01 && (!partialPaymentEnabled || !paymentPartialCreditFits || (!linkedLoanId && !localDoc.dueDate))) || !paymentLines.some((line) => Number(line.amount || 0) > 0) || paymentLines.some((line) => requiresPaymentReference(line.method) && !String(line.reference || '').trim()) || (salesAccountingRequired && paymentLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))}>
+            <Button className="rounded-xl bg-primary shadow-xl shadow-primary/20 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-6" onClick={handleSave} disabled={paymentCustomerFavorExceeded || (paymentGeneralBalanceExceeded && !(paymentSurplusBase > 0 && paymentGeneralBalanceExceededBase <= paymentSurplusBase + 0.01)) || paymentChangeUnsupported || Boolean(cashRegisterId && (cashLoading || !cashSession)) || (paymentTermOverrideRequired && !creditTermOverrideConfirmed) || (Boolean(linkedPaymentDocument) && paymentRemainingBase > 0.01 && (!partialPaymentEnabled || !paymentPartialCreditFits || (!linkedLoanId && !localDoc.dueDate))) || !paymentLines.some((line) => Number(line.amount || 0) > 0) || paymentLines.some((line) => requiresPaymentReference(line.method) && !String(line.reference || '').trim()) || (salesAccountingRequired && paymentLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))}>
               Confirmar Pago
             </Button>
             )}
@@ -1185,7 +1207,13 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     onChange={(val) => { const groupKey = String(val).startsWith('group:') ? String(val).slice(6) : ''; const groupMembers = groupKey ? customerSedeGroups.get(groupKey) : undefined; setLocalDoc({ ...localDoc, customerId: groupMembers?.[0]?.id || val, customerGroupKey: groupKey, paymentTarget: 'ADVANCE', balanceApplicationType: '', invoiceId: '', creditNoteId: '', amount: 0 }); setPaymentLines((current) => current.map((line, index) => index === 0 ? { ...line, amount: 0 } : line)); }}
                     placeholder="Seleccionar Cliente" 
                   /></div>
-                {canTypeReceiptNumber && paymentLines.length <= 1 && (
+                {reservedNumber && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[0.05] p-3 text-xs sm:col-span-2">
+                    <p>Este pago usará el número reservado <strong className="font-mono">{reservedNumber.number}</strong>.</p>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setReservedNumber(null)}>Quitar</Button>
+                  </div>
+                )}
+                {!reservedNumber && canTypeReceiptNumber && paymentLines.length <= 1 && (
                   <div className="sm:col-span-2">
                     <p className="text-[10px] text-muted-foreground mb-1">Número de recibo</p>
                     <Input
@@ -1234,7 +1262,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   <p className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">Saldo general pendiente</p>
                   <p className="mt-1 text-sm font-black tabular-nums text-foreground">{formatConvertedAmount(paymentOpeningBalanceDue, baseCurrency)}</p>
                   <p className="mt-1 text-[10px] text-muted-foreground">Este abono se aplicará al saldo general importado y no a una factura ni a un crédito.</p>
-                  {paymentGeneralBalanceExceeded && <p className="mt-2 text-[10px] font-bold text-rose-600 dark:text-rose-400">El importe supera el saldo general disponible.</p>}
+                  {paymentGeneralBalanceExceeded && !(paymentSurplusBase > 0) && <p className="mt-2 text-[10px] font-bold text-rose-600 dark:text-rose-400">El importe supera el saldo general disponible.</p>}
                 </div>}
                 <div><p className="text-[10px] text-muted-foreground mb-1">Fecha</p>
                   <Input type="date" value={localDoc.date} onChange={(e) => setLocalDoc({ ...localDoc, date: e.target.value })} className="h-8 text-xs" /></div>
@@ -1322,15 +1350,27 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       {hasPaymentReferenceField(line.method) && <div className="mt-2"><Label htmlFor={`received-payment-reference-${index}`} required={requiresPaymentReference(line.method)} className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">Referencia</Label><Input id={`received-payment-reference-${index}`} value={line.reference || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, reference: event.target.value } : item))} placeholder="Transferencia, voucher o cheque..." required={requiresPaymentReference(line.method)} className="h-9 text-xs" /></div>}
                     </div>
                   ))}
+                  {linkedPaymentDocument && !linkedLoanId && <CustomerFavorPanel
+                    lines={paymentLines}
+                    onChange={setPaymentLines}
+                    availableBase={paymentCustomerFavorBase}
+                    balanceBase={linkedDocumentBalanceBase}
+                    baseCurrency={baseCurrency}
+                    globalRate={globalRate}
+                    getBaseAmount={getPaymentLineBase}
+                    createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method), amount, currency, exchangeRate })}
+                    surplusAllowed={customerAdvances && Boolean(localDoc.customerId)}
+                  />}
                   {mixedPaymentEnabled && <Button type="button" variant="outline" className="w-full rounded-xl border-dashed text-[10px] font-black uppercase tracking-widest" onClick={() => setPaymentLines((current) => [...current, paymentLine('CASH')])}><Plus className="mr-2 size-4" /> Agregar pago mixto</Button>}
                   <div className="flex items-center justify-between border-t border-border/50 pt-3 text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Total aplicado (base)</span><span className="font-black text-primary">{formatConvertedAmount(paymentTotalBase, baseCurrency)}</span></div>
                   {customerAdvances && !linkedPaymentDocument && !isGeneralBalancePayment && localDoc.customerId && <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] p-3 text-xs" data-testid="payment-advance-note">Este cobro no tiene factura: quedará como <strong>anticipo</strong> del cliente. En sus próximas ventas se aplica eligiendo «Saldo a favor».</p>}
+                  {isGeneralBalancePayment && paymentSurplusBase > 0 && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{formatConvertedAmount(paymentSurplusBase, baseCurrency)} de sobrante irá al saldo a favor del cliente (no se da vuelto).</p>}
                   {isGeneralBalancePayment && <div className="flex items-center justify-between text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Pendiente general después del abono</span><span className={cn('font-black tabular-nums', paymentGeneralBalanceExceeded ? 'text-rose-600' : 'text-amber-600')}>{formatConvertedAmount(paymentGeneralBalanceRemainingBase, baseCurrency)}</span></div>}
                   {linkedPaymentDocument && <div className="flex items-center justify-between text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Aplicado en documento</span><span className="font-black text-primary">{formatExplicitAmount(paymentTotalInDocumentCurrency, linkedDocumentCurrency)}</span></div>}
                    {linkedPaymentDocument && <div className="flex items-center justify-between text-xs"><span className={cn("font-black uppercase tracking-widest", paymentSettlementLabel === 'Pendiente' ? 'text-amber-600' : 'text-muted-foreground')}>{paymentSettlementLabel}</span><span className={cn("font-black", paymentSettlementLabel === 'Pendiente' ? 'text-amber-600' : 'text-emerald-600 dark:text-emerald-400')}>{formatConvertedAmount(paymentSettlementLabel === 'Pendiente' ? paymentRemainingBase : paymentChangeBase, baseCurrency)}</span></div>}
                   {linkedPaymentDocument && <div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">Equivalente en documento</span><span className="font-black">{formatExplicitAmount(paymentRemainingBase > 0.01 ? paymentRemainingInDocumentCurrency : paymentChangeInDocumentCurrency, linkedDocumentCurrency)}</span></div>}
                   {!linkedPaymentDocument && <div className="flex items-center justify-between gap-3 text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Destino</span><span className="text-right font-black text-muted-foreground">{isGeneralBalancePayment ? 'Abono al saldo general del cliente' : 'Anticipo de cliente'}</span></div>}
-                   {paymentChangeBase > 0.01 && <p className={cn("rounded-lg px-3 py-2 text-[10px] font-bold", paymentChangeUnsupported ? 'bg-rose-500/10 text-rose-600' : 'bg-emerald-500/10 text-emerald-600')}>{paymentChangeUnsupported ? 'No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe ser efectivo.' : `Vuelto por dar: ${formatConvertedAmount(paymentChangeBase, baseCurrency)} · efectivo disponible: ${formatConvertedAmount(paymentCashBase, baseCurrency)}`}</p>}
+                   {paymentCashChangeBase > 0.01 && <p className={cn("rounded-lg px-3 py-2 text-[10px] font-bold", paymentChangeUnsupported ? 'bg-rose-500/10 text-rose-600' : 'bg-emerald-500/10 text-emerald-600')}>{paymentChangeUnsupported ? 'No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe ser efectivo.' : `Vuelto por dar: ${formatConvertedAmount(paymentCashChangeBase, baseCurrency)} · efectivo disponible: ${formatConvertedAmount(paymentCashBase, baseCurrency)}`}</p>}
                 </div>
                 {linkedPaymentDocument && <div className="space-y-2 rounded-xl border border-border/60 bg-muted/10 p-3">
                   <div className="flex items-center justify-between gap-3"><p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Caja (opcional)</p>{cashSession && <span className="text-[10px] font-black text-emerald-600">Abierta</span>}</div>
@@ -1402,6 +1442,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           searchValue={searchTerm}
           onSearchChange={(value) => { setSearchTerm(value); onSearchChange?.(value); }}
           moreLabel="Pagos recibidos"
+          moreOptions={<DropdownMenuItem onSelect={() => setReservationsOpen(true)}><BookmarkCheck className="size-4" /> Números reservados</DropdownMenuItem>}
           notificationAction={salesAlert && <PurchaseAlertsButton alert={salesAlert} sectionLabel="ventas" storageNamespace="erp-sales-alerts" onItemSelect={setHighlightedAlertId} showLabel buttonLabel="Novedades" />}
           preferenceKey="sales.received-payments"
           columnOptions={columns.map((column) => ({ key: String(column.key), label: column.header }))}
@@ -1458,6 +1499,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         />
       </div>
 
+      <PaymentNumberReservationsDialog
+        open={reservationsOpen}
+        onOpenChange={setReservationsOpen}
+        onUse={(reservation) => { setReservationsOpen(false); startNew(); setReservedNumber({ id: reservation.id, number: reservation.number }); }}
+      />
+
       <Sheet open={Boolean(detailPayment)} onOpenChange={(open) => { if (!open) setDetailPayment(null); }}>
         <SheetContent side="right" className="erp-detail-panel erp-detail-panel--compact flex w-full min-w-0 flex-col gap-0 overflow-hidden border-l border-border/50 bg-background p-0">
           <SheetHeader className="sticky top-0 z-10 space-y-3 border-b border-border/50 bg-background/95 px-5 py-5 pr-12 backdrop-blur-md sm:px-6" data-tour="sales-payment-detail-title">
@@ -1473,7 +1520,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" data-tour="sales-payment-detail-data">
               <div className="rounded-2xl border border-primary/20 bg-primary/[0.06] p-4">
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto recibido</p>
-                <p className="mt-1 text-3xl font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
+                <p className="mt-1 text-3xl font-black tabular-nums text-primary">{displayMode !== 'ORIGINAL' && displayCurrency === baseCurrency && detailPayment.currency !== baseCurrency && Number((detailPayment as any).baseAmount) > 0 ? formatConvertedAmount(Number((detailPayment as any).baseAmount), baseCurrency, 1) : formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground">
                   <Badge className="border-none bg-primary/10 text-primary">{isVoidedReceipt(detailPayment) ? 'Anulado' : detailIsCreditSettled ? 'Cancelado' : 'Registrado'}</Badge>
                   <Badge variant="outline" className="border-primary/20 text-primary">{detailPayment.paymentLabel || 'Pago único'}</Badge>

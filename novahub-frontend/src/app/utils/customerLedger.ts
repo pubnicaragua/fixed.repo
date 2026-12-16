@@ -81,7 +81,9 @@ export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProd
     if (invoice) {
       const currency = String(invoice.currency || 'NIO');
       const rate = Number(payment.exchangeRate) || 1;
-      const amount = round(paymentCurrency === currency ? Number(payment.amount) : currency === 'NIO' ? Number(payment.amount) * rate : Number(payment.amount) / rate);
+      // El monto en córdobas ya viene calculado y guardado con el recibo; reconvertir el monto en dólares (redondeado a 2 decimales) deja centavos de más.
+      const storedBase = Number(payment.baseAmount);
+      const amount = round(paymentCurrency === currency ? Number(payment.amount) : currency === 'NIO' && storedBase > 0 ? storedBase : currency === 'NIO' ? Number(payment.amount) * rate : Number(payment.amount) / rate);
       applied.set(invoice.id, (applied.get(invoice.id) || 0) + amount);
       const key = String(invoice.number || '');
       const sources: any[] = Array.isArray(payment.advanceAllocations) ? payment.advanceAllocations.filter((item: any) => known.has(item.paymentId)) : [];

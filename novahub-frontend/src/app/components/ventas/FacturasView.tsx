@@ -82,6 +82,8 @@ import { getCustomerDebtAmount, getCustomerFavorAmount, getMaximumCustomerFavorT
 import { printThermalPaymentTicket } from '../../utils/thermalPaymentTicket';
 import { equivalentInOtherCurrency, summarizeAmountsByCurrency } from '../../utils/currency';
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentCashBase, getPaymentChangeBase } from '../../utils/paymentSettlement';
+import { splitFavorSurplus } from '../../utils/customerFavor';
+import { CustomerFavorPanel, useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
 import { VoiceSaleComposer } from './VoiceSaleComposer';
 import type { VoiceSaleLine, VoiceSaleMetadata } from '../../utils/voice-sale-parser';
@@ -346,6 +348,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [paymentCreditManualInstallments, setPaymentCreditManualInstallments] = useState<CustomerCreditManualInstallmentDraft[]>([{ dueDate: '', totalAmount: '', interestAmount: '0' }]);
   const [mixedPaymentEnabled, setMixedPaymentEnabled] = useState(false);
   const [paymentLines, setPaymentLines] = useState<InvoicePaymentLine[]>([]);
+  const favorSurplusEnabled = useCustomerFavorSurplus();
   const [paymentDate, setPaymentDate] = useState('');
   const [paymentDueDate, setPaymentDueDate] = useState('');
   const [paymentCreditTermOverrideConfirmed, setPaymentCreditTermOverrideConfirmed] = useState(false);
@@ -1350,13 +1353,16 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       return toBaseAmount(Number(line.amount || 0), line.currency, lineRate);
     };
     const balanceBase = getInvoiceBalanceInBase(paymentInvoice);
-    const changeBase = getPaymentChangeBase(paymentLines, balanceBase, getLineBaseAmount);
-    if (changeBase > 0.01 && !cashCoversPaymentChange(paymentLines, balanceBase, getLineBaseAmount)) {
+    // Lo que sobra en tarjeta, transferencia o cheque se abona al saldo a favor del cliente.
+    const surplusAllowed = favorSurplusEnabled && Boolean(paymentInvoice.id && paymentInvoice.customerId);
+    const split = surplusAllowed ? splitFavorSurplus(paymentLines, balanceBase, getLineBaseAmount) : { lines: paymentLines, favorSurplus: [], surplusBase: 0 };
+    const changeBase = getPaymentChangeBase(split.lines, balanceBase, getLineBaseAmount);
+    if (changeBase > 0.01 && !cashCoversPaymentChange(split.lines, balanceBase, getLineBaseAmount)) {
       toast.error('No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe cubrirse con efectivo.');
       return;
     }
     const submittedPaymentLines = allocatePaymentLinesToBalance(
-      paymentLines,
+      split.lines,
       balanceBase,
       getLineBaseAmount,
       (appliedBase, line) => {
@@ -1550,6 +1556,10 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? line.bankAccountId : undefined,
           cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(line.method) ? line.cardCommissionPercent : undefined,
         })),
+        favorSurplus: split.favorSurplus.length ? split.favorSurplus.map((line) => ({
+          ...line,
+          bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? line.bankAccountId : undefined,
+        })) : undefined,
         dueDate: remaining > 0.01 ? new Date(`${remainingDueDate}T12:00:00`).toISOString() : undefined,
         creditTermOverrideConfirmed: remaining > 0.01 ? paymentCreditTermOverrideConfirmed : undefined,
         planEnabled: usePaymentCreditPlan,
@@ -2053,11 +2063,14 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     line.currency,
     line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
   ));
-  const paymentChangeBase = getPaymentChangeBase(paymentLines, paymentBalanceBase, (line) => toBaseAmount(
+  const getModalLineBase = (line: InvoicePaymentLine) => toBaseAmount(
     Number(line.amount || 0),
     line.currency,
     line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
-  ));
+  );
+  const paymentSurplusAllowed = favorSurplusEnabled && Boolean(paymentInvoice?.id && paymentInvoice?.customerId);
+  const paymentChangeBase = Math.max(0, getPaymentChangeBase(paymentLines, paymentBalanceBase, getModalLineBase)
+    - (paymentSurplusAllowed ? splitFavorSurplus(paymentLines, paymentBalanceBase, getModalLineBase).surplusBase : 0));
   const paymentChangeUnsupported = paymentChangeBase > 0.01 && paymentCashTotalBase + 0.01 < paymentChangeBase;
   const paymentChangeInInvoiceCurrency = paymentInvoice
     ? convertBetweenCurrencies(paymentChangeBase, baseCurrency, paymentInvoiceCurrency, 1, paymentInvoice.exchangeRate)
@@ -2998,6 +3011,17 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     {line.method === 'CUSTOMER_BALANCE' && <p className="mt-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Disponible a favor: {formatConvertedAmount(paymentCustomerFavorBase, baseCurrency)}. Puedes aplicar solo una parte.</p>}
                   </div>
                 ))}
+                {paymentInvoice && <CustomerFavorPanel
+                  lines={paymentLines}
+                  onChange={setPaymentLines}
+                  availableBase={paymentCustomerFavorBase}
+                  balanceBase={paymentBalanceBase}
+                  baseCurrency={baseCurrency}
+                  globalRate={globalRate}
+                  getBaseAmount={getModalLineBase}
+                  createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method, amount, currency), exchangeRate })}
+                  surplusAllowed={paymentSurplusAllowed}
+                />}
                 {mixedPaymentEnabled && (
                   <Button type="button" variant="outline" className="w-full border-dashed text-[10px] font-black uppercase tracking-widest" onClick={() => setPaymentLines((current) => [...current, paymentLine('CARD')])}>
                     <Plus className="mr-2 size-4" /> Agregar pago mixto

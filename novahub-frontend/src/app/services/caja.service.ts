@@ -720,7 +720,7 @@ export const cajaService = {
   reconcileInvoiceCashQueue: (dto?: { queueId?: string; sessionId?: string }) =>
     api.post<{ examined: number; stale: number; released: number; markedPaid: number; cancelled?: number; affectedQueueIds: string[] }>('/caja/invoice-cash-queue/reconcile', dto || {}),
 
-  payInvoiceCashQueue: (id: string, dto: { registerId: string; sessionId: string; claimToken?: string; payments: PosPaymentLine[] }, idempotencyKey?: string) =>
+  payInvoiceCashQueue: (id: string, dto: { registerId: string; sessionId: string; claimToken?: string; payments: PosPaymentLine[]; favorSurplus?: unknown[] }, idempotencyKey?: string) =>
     api.idempotentPatch<{ queue: InvoiceCashQueue; payment: any }>(`/caja/invoice-cash-queue/${id}/pay`, dto, idempotencyKey),
 
   // --- Ventas suspendidas / reservadas (entrega inter-sucursal) ---

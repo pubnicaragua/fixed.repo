@@ -480,7 +480,22 @@ export const recurringInvoicesService = {
 };
 
 // ---- Payments Received ----
+export interface PaymentNumberReservation {
+  id: string;
+  number: string;
+  status: 'RESERVED' | 'RELEASED' | 'USED' | 'VETOED';
+  reason: string;
+  createdAt: string;
+  reservedByName: string | null;
+  resolutionReason: string | null;
+  resolvedByName: string | null;
+  resolvedAt: string | null;
+}
+
 export const paymentsService = {
+  getNumberReservations: () => api.get<{ prefix: string; nextNumber: string; items: PaymentNumberReservation[] }>('/sales/payment-number-reservations'),
+  reserveNumbers: (values: number[], reason: string) => api.post<{ numbers: string[] }>('/sales/payment-number-reservations', { values, reason }),
+  resolveNumberReservations: (ids: string[], action: 'RELEASE' | 'VETO', reason: string) => api.post<{ numbers: string[] }>('/sales/payment-number-reservations/resolve', { ids, action, reason }),
   /** Próximo número de cada serie general (recibos PAG, órdenes ORD...). */
   getDocumentNumbers: () => api.get<Array<{ prefix: string; nextNumber: string }>>('/sales/document-numbers'),
   getIntegrationPolicy: () => api.get<{ financeEnabled: boolean; accountingEnabled: boolean; accountingRequired: boolean }>('/sales/integration-policy'),

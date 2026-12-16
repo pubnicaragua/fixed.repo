@@ -18,6 +18,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
+import { useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { buildGeneralBalancePaymentPayload, isValidGeneralBalancePaymentAmount } from './salesGeneralBalancePayment';
 
 export interface CustomerGeneralBalancePaymentTarget {
@@ -51,11 +52,16 @@ function CustomerGeneralBalancePaymentForm({ target, open, onOpenChange, onPaid 
   const [saving, setSaving] = useState(false);
   const isBankMethod = isBankPaymentMethod(method, true);
   const hasReference = requiresPaymentReference(method);
+  const surplusEnabled = useCustomerFavorSurplus();
+  // En tarjeta, transferencia o cheque lo que excede el saldo no se devuelve: queda a favor del cliente.
+  const typedAmount = Number(String(amount || '').replace(/,/g, '')) || 0;
+  const surplus = surplusEnabled && method !== 'CASH' ? Math.max(0, Math.round((typedAmount - balanceInBaseCurrency) * 100) / 100) : 0;
+  const appliedAmount = surplus > 0 ? Math.round((typedAmount - surplus) * 100) / 100 : typedAmount;
 
   const submit = async () => {
     if (!target) return;
     if (!canPerform('SALES_PAYMENTS', 'pay')) return void toast.error('No tienes permiso para registrar pagos.');
-    const numericAmount = Number(String(amount || '').replace(/,/g, ''));
+    const numericAmount = appliedAmount;
     if (!isValidGeneralBalancePaymentAmount(numericAmount, balanceInBaseCurrency)) {
       return void toast.error('Ingresa un abono mayor que cero y no superior al saldo general pendiente.');
     }
@@ -75,7 +81,9 @@ function CustomerGeneralBalancePaymentForm({ target, open, onOpenChange, onPaid 
     setSaving(true);
     let registeredPayment: PaymentReceived | null = null;
     try {
-      const savedPayment = await paymentsService.create(payload, createIdempotencyKey('force-sales-opening-balance-payment'));
+      const savedPayment = await paymentsService.create((surplus > 0
+        ? { ...payload, favorSurplus: [{ method, amount: surplus, currency: baseCurrency, exchangeRate: 1, bankAccountId: (payload as any).bankAccountId, reference: hasReference ? reference.trim() : undefined }] }
+        : payload) as Parameters<typeof paymentsService.create>[0], createIdempotencyKey('force-sales-opening-balance-payment'));
       const receiptPayment = {
         ...savedPayment,
         customer: savedPayment.customer || { id: target.customerId, name: target.customerName },
@@ -129,15 +137,16 @@ function CustomerGeneralBalancePaymentForm({ target, open, onOpenChange, onPaid 
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="force-sales-general-payment-amount">Monto ({getCurrencySymbol(baseCurrency)})</Label>
-              <Input id="force-sales-general-payment-amount" type="number" min="0.01" max={balanceInBaseCurrency} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal"  currencyPrecision/>
+              <Input id="force-sales-general-payment-amount" type="number" min="0.01" max={surplusEnabled && method !== 'CASH' ? undefined : balanceInBaseCurrency} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal"  currencyPrecision/>
             </div>
           </div>
           {(accountingRequired || financeEnabled) && isBankMethod && <BankAccountSelect currency={baseCurrency} allowUnlinked={!accountingRequired && financeEnabled} required={accountingRequired} endpoint="/bank-accounts/payment-options" value={bankAccountId} onChange={setBankAccountId} label={accountingRequired ? 'Banco global de destino' : 'Banco de destino (opcional)'} />}
           {hasReference && <div className="space-y-1.5"><Label htmlFor="force-sales-general-payment-reference" required>Referencia</Label><Input id="force-sales-general-payment-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Transferencia, voucher o cheque" /></div>}
+          {surplus > 0 && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{formatCurrencyAmount(surplus, baseCurrency)} de sobrante irá al saldo a favor del cliente (no se da vuelto).</p>}
         </div>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button type="button" onClick={() => void submit()} disabled={saving || !target || !isValidGeneralBalancePaymentAmount(Number(amount), balanceInBaseCurrency) || (accountingRequired && isBankMethod && !bankAccountId) || (hasReference && !reference.trim())}>{saving ? 'Registrando…' : 'Registrar abono'}</Button>
+          <Button type="button" onClick={() => void submit()} disabled={saving || !target || !isValidGeneralBalancePaymentAmount(appliedAmount, balanceInBaseCurrency) || (accountingRequired && isBankMethod && !bankAccountId) || (hasReference && !reference.trim())}>{saving ? 'Registrando…' : 'Registrar abono'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
