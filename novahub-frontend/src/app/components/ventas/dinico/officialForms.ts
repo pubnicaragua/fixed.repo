@@ -135,6 +135,8 @@ function header(logo: string, subtitle: string) {
 }
 const watermark = (logo: string) => `<img src="${logo}" alt="" style="left:70mm;top:62mm;width:100mm;opacity:0.1">`;
 
+/** Letra más grande sobre el formulario preimpreso: sube la caja lo justo para que el renglón (la base de la letra) quede donde estaba. */
+const bigger = (full: boolean, box: Box, size: number): Box => (full ? box : { ...box, size, y: box.y - (size - (box.size ?? 9)) * 0.34 });
 const INVOICE_INK = '<style>.sheet div{font-weight:700!important;color:#000!important;-webkit-text-stroke:0.15pt #000}</style>';
 
 export function buildInvoicePages(data: InvoiceFormData, full: boolean, settings: FormSettings, logo: string): string[] {
@@ -179,25 +181,25 @@ export function buildInvoicePages(data: InvoiceFormData, full: boolean, settings
     const rows = lines.map((row, i) => {
       const y = 57 + down + dy('lines') + i * 5;
       const x = dx('lines');
-      return part('lines', value({ x: 15 + x, y, w: 26, align: 'right', size: 8.5 }, `${formatNumber(row.quantity)}${row.unit ? ` ${row.unit}` : ''}`)
-        + at({ x: 45 + x, y, w: 106 }, escapeHtml(row.description), 'overflow:hidden;text-overflow:ellipsis;')
-        + value({ x: 153 + x, y, w: 33, align: 'right' }, row.unitPrice ? formatNumber(row.unitPrice) : '')
-        + value({ x: 188 + x, y, w: 36, align: 'right' }, formatNumber(row.subtotal)));
+      return part('lines', value(bigger(full, { x: (full ? 15 : 10) + x, y, w: full ? 26 : 31, align: 'right', size: 8.5 }, 10.5), `${formatNumber(row.quantity)}${row.unit ? ` ${row.unit}` : ''}`)
+        + at(bigger(full, { x: 45 + x, y, w: 106 }, 11), escapeHtml(row.description), 'overflow:hidden;text-overflow:ellipsis;')
+        + value(bigger(full, { x: 153 + x, y, w: 33, align: 'right' }, 11), row.unitPrice ? formatNumber(row.unitPrice) : '')
+        + value(bigger(full, { x: 188 + x, y, w: 36, align: 'right' }, 11), formatNumber(row.subtotal)));
     }).join('');
     const totals = last
-      ? part('subtotal', value({ x: 188 + dx('subtotal'), y: 107.8 + dy('subtotal'), w: 36, align: 'right' }, `${symbol(data.currency)} ${formatNumber(data.subtotal)}`))
-        + part('tax', value({ x: 188 + dx('tax'), y: 114.8 + dy('tax'), w: 36, align: 'right' }, formatNumber(data.tax)))
-        + part('total', at({ x: 188 + dx('total'), y: 121.8 + dy('total'), w: 36, align: 'right', bold: true }, escapeHtml(`${symbol(data.currency)} ${formatNumber(data.total)}`)))
+      ? part('subtotal', value(bigger(full, { x: 188 + dx('subtotal'), y: 107.8 + dy('subtotal'), w: 36, align: 'right' }, 11), `${symbol(data.currency)} ${formatNumber(data.subtotal)}`))
+        + part('tax', value(bigger(full, { x: 188 + dx('tax'), y: 114.8 + dy('tax'), w: 36, align: 'right' }, 11), formatNumber(data.tax)))
+        + part('total', at(bigger(full, { x: 188 + dx('total'), y: 121.8 + dy('total'), w: 36, align: 'right', bold: true }, 11), escapeHtml(`${symbol(data.currency)} ${formatNumber(data.total)}`)))
       : part('total', value({ x: 188 + dx('total'), y: 121.8 + dy('total'), w: 36, align: 'right' }, 'Continúa…'));
     // La factura sale en negrita y negro puro: en el formulario preimpreso la letra normal se veía muy tenue.
     return INVOICE_INK + fixed
       + (full ? at({ x: 188, y: 12, w: 40, size: 11, bold: true }, escapeHtml(data.number), 'color:#b42318;') : '')
-      + part('payment', at({ x: 208 + dx('payment'), y: (data.isCredit ? 27.6 : 19.6) + down + dy('payment'), w: 18, size: 11, bold: true, align: 'center' }, 'X'))
-      + part('customer', value({ x: 31 + dx('customer'), y: 35.8 + down + dy('customer'), w: 193, size: 10 }, data.customer))
-      + part('issueDate', value({ x: 48 + dx('issueDate'), y: 42.3 + down + dy('issueDate'), w: 66 }, shortDate(data.issueDate)))
-      + part('paymentDate', value({ x: 157 + dx('paymentDate'), y: 42.3 + down + dy('paymentDate'), w: 66 }, shortDate(data.paymentDate)))
+      + part('payment', at(bigger(full, { x: 208 + dx('payment'), y: (data.isCredit ? 27.6 : 19.6) + down + dy('payment'), w: 18, size: 11, bold: true, align: 'center' }, 12), 'X'))
+      + part('customer', value(bigger(full, { x: 31 + dx('customer'), y: 35.8 + down + dy('customer'), w: 193, size: 10 }, 11.5), data.customer))
+      + part('issueDate', value(bigger(full, { x: 48 + dx('issueDate'), y: 42.3 + down + dy('issueDate'), w: 66 }, 11), shortDate(data.issueDate)))
+      + part('paymentDate', value(bigger(full, { x: 157 + dx('paymentDate'), y: 42.3 + down + dy('paymentDate'), w: 66 }, 11), shortDate(data.paymentDate)))
       + rows + totals
-      + (last && data.remission ? part('remission', value({ x: 45 + dx('remission'), y: 87 + down + dy('remission'), w: 106, size: 8.5 }, `Remisión: ${data.remission}`)) : '');
+      + (last && data.remission ? part('remission', value(bigger(full, { x: 45 + dx('remission'), y: 87 + down + dy('remission'), w: 106, size: 8.5 }, 10), `Remisión: ${data.remission}`)) : '');
   });
 }
 
@@ -243,19 +245,19 @@ export function buildReceiptPages(data: ReceiptFormData, full: boolean, settings
     const move = full ? undefined : settings.receiptAdjust?.[key];
     return html.replace(/<div style="left:(-?[\d.]+)mm;top:(-?[\d.]+)mm;/g, (_match, x, y) => `<div data-part="${key}" style="left:${Number(x) + (Number(move?.x) || 0)}mm;top:${Number(y) + (Number(move?.y) || 0)}mm;`);
   };
-  return [fixed
+  return [(full ? '' : INVOICE_INK) + fixed
     + (full ? at({ x: 197, y: 13, w: 31, size: 11, bold: true }, escapeHtml(data.number), 'color:#b42318;') : '')
-    + part('receiptCode', value({ x: 138, y: 34, w: 21, size: 9.5, bold: true, align: 'right' }, `RC ${centralCode}`))
-    + part('date', value({ x: 15, y: 42.5, w: 24, align: 'center', size: 11 }, date.day) + value({ x: 39, y: 42.5, w: 24, align: 'center', size: 11 }, date.month) + value({ x: 63, y: 42.5, w: 24, align: 'center', size: 11 }, date.year))
-    + part('amount', value({ x: 172, y: dollars ? 29 : 41, w: 52, align: 'right', size: 12 }, formatNumber(data.amount)))
-    + part('customer', value({ x: 48, y: 56, w: 174, size: 10.5 }, data.customer))
+    + part('receiptCode', value(bigger(full, { x: 138, y: 34, w: 21, size: 9.5, bold: true, align: 'right' }, 11), `RC ${centralCode}`))
+    + part('date', value(bigger(full, { x: 15, y: 42.5, w: 24, align: 'center', size: 11 }, 12.5), date.day) + value(bigger(full, { x: 39, y: 42.5, w: 24, align: 'center', size: 11 }, 12.5), date.month) + value(bigger(full, { x: 63, y: 42.5, w: 24, align: 'center', size: 11 }, 12.5), date.year))
+    + part('amount', value(bigger(full, { x: 172, y: dollars ? 29 : 41, w: 52, align: 'right', size: 12 }, 13.5), formatNumber(data.amount)))
+    + part('customer', value(bigger(full, { x: 48, y: 56, w: 174, size: 10.5 }, 12), data.customer))
     + part('words', value({ x: 48, y: 66, w: 174, size: 10 }, amountInWords(data.amount, data.currency).toLocaleUpperCase('es')))
-    + part('concept', at({ x: 50, y: 76, w: 172, h: 12, size: 10, wrap: true }, escapeHtml(data.concept), 'overflow:hidden;'))
+    + part('concept', at(bigger(full, { x: 50, y: 76, w: 172, h: 12, size: 10, wrap: true }, 11), escapeHtml(data.concept), 'overflow:hidden;'))
     + part('method', METHOD_BOXES.filter((box) => groups.has(box.key)).map((box) => at({ x: box.x, y: 93.8, w: 4.2, size: 11, bold: true, align: 'center' }, 'X')).join(''))
-    + part('checkNumber', value({ x: 161, y: 94, w: 33, size: 10 }, data.checkNumber || ''))
-    + part('bank', value({ x: 38, y: 105, w: 68, size: 10 }, data.bankName))
-    + part('reference', value({ x: 38, y: 115, w: 68, size: 10 }, data.reference))
-    + part('rate', value({ x: 112, y: 114, w: 18, size: 10 }, data.exchangeRate ? data.exchangeRate.toFixed(4) : ''))];
+    + part('checkNumber', value(bigger(full, { x: 161, y: 94, w: 33, size: 10 }, 11), data.checkNumber || ''))
+    + part('bank', value(bigger(full, { x: 38, y: 105, w: 68, size: 10 }, 11), data.bankName))
+    + part('reference', value(bigger(full, { x: 38, y: 115, w: 68, size: 10 }, 11), data.reference))
+    + part('rate', value(bigger(full, { x: 112, y: 114, w: 18, size: 10 }, 11), data.exchangeRate ? data.exchangeRate.toFixed(4) : ''))];
 }
 
 export function buildPrintDocument(pages: string[], settings: FormSettings, title: string, canvas: { width: number; height: number } = CANVAS): string {
