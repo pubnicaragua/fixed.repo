@@ -1,8 +1,9 @@
 import { Table } from "@/app/components/ui/table";
 import { useState } from 'react';
-import { History, Loader2, Pencil, Search, Tags } from 'lucide-react';
+import { ChevronDown, History, Loader2, Pencil, Search, Tags } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { toast } from '@/app/services/toast';
 import { priceListsService, type PriceList, type PriceListItem, type PriceListMatrixProduct } from '../../services/price-lists.service';
 import { formatSalesAmount } from '../../utils/salesPriceList';
@@ -31,14 +32,19 @@ export function PriceListRowsTable({ lists, products, items, canEdit, baseCurren
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<{ listId: string; productId: string; value: string } | null>(null);
   const [saving, setSaving] = useState('');
+  const [productIds, setProductIds] = useState<string[]>([]);
 
   // El precio del producto (sin variante) es el de la fila.
   const prices = new Map(items.filter((item) => !item.variantId).map((item) => [`${item.priceListId}:${item.productId}`, item]));
   const variantPrices = new Set(items.filter((item) => item.variantId).map((item) => item.priceListId + ":" + item.productId));
   for (const tariff of tariffProducts) variantPrices.add(tariff.priceListId + ":" + tariff.productId);
-  const columns = [...products].sort((a, b) => String(a.code).localeCompare(String(b.code), 'es', { numeric: true }));
+  const sorted = [...products].sort((a, b) => String(a.code).localeCompare(String(b.code), 'es', { numeric: true }));
   const term = plain(search.trim());
-  const rows = lists.filter((list) => !term || plain(list.name).includes(term));
+  // Con productos elegidos se muestran sus columnas y las listas que les tienen precio.
+  const chosen = sorted.filter((product) => productIds.includes(product.id));
+  const columns = chosen.length ? chosen : sorted;
+  const rows = lists.filter((list) => (!term || plain(list.name).includes(term))
+    && (!chosen.length || chosen.some((product) => prices.has(list.id + ':' + product.id) || variantPrices.has(list.id + ':' + product.id))));
 
   const save = async () => {
     if (!editing || saving) return;
@@ -65,9 +71,28 @@ export function PriceListRowsTable({ lists, products, items, canEdit, baseCurren
   };
 
   return <div className="space-y-3">
-    <div className="relative w-full sm:w-96">
-      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input className="h-11 pl-9" placeholder="Buscar lista de precios por nombre" aria-label="Buscar lista de precios por nombre" value={search} onChange={(event) => setSearch(event.target.value)} />
+    <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="relative w-full sm:w-96">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input className="h-11 pl-9" placeholder="Buscar lista de precios por nombre" aria-label="Buscar lista de precios por nombre" value={search} onChange={(event) => setSearch(event.target.value)} />
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="outline" className="h-11 w-full justify-between sm:w-72">
+            <span className="truncate">{!chosen.length ? 'Todos los productos' : chosen.length === 1 ? chosen[0].name : `${chosen.length} productos`}</span>
+            <ChevronDown className="ml-2 size-4 shrink-0" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-h-72 w-72 overflow-y-auto">
+          <DropdownMenuCheckboxItem checked={!chosen.length} onCheckedChange={() => setProductIds([])}>Todos los productos</DropdownMenuCheckboxItem>
+          {sorted.map((product) => <DropdownMenuCheckboxItem key={product.id} checked={productIds.includes(product.id)}
+            // El menú queda abierto para marcar varios.
+            onSelect={(event) => event.preventDefault()}
+            onCheckedChange={(checked) => setProductIds((ids) => checked ? [...ids, product.id] : ids.filter((id) => id !== product.id))}>
+            {product.name}
+          </DropdownMenuCheckboxItem>)}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
     <p className="text-sm text-foreground">{rows.length} de {lists.length} listas.{canEdit ? ' Toque un precio para cambiarlo; se guarda con Enter o al salir de la casilla. Escape cancela.' : ''}</p>
     <div className="max-h-[70vh] min-w-0 max-w-full overflow-auto rounded-xl border bg-card focus-visible:outline-primary" tabIndex={0} role="region" aria-label="Precios por cliente y producto">
@@ -116,7 +141,7 @@ export function PriceListRowsTable({ lists, products, items, canEdit, baseCurren
               </td>;
             })}
           </tr>)}
-          {!rows.length && <tr><td colSpan={columns.length + 1} className="p-6 text-center">No hay listas con ese nombre.</td></tr>}
+          {!rows.length && <tr><td colSpan={columns.length + 1} className="p-6 text-center">No hay listas que coincidan.</td></tr>}
         </tbody>
       </Table>
     </div>

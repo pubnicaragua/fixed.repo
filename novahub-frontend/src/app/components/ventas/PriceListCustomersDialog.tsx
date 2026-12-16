@@ -19,7 +19,7 @@ export function PriceListCustomersDialog({ open, onOpenChange, onCreateList, ...
       onEscapeKeyDown={(event) => { if (document.activeElement?.hasAttribute('data-price-cell')) event.preventDefault(); }}>
       <DialogHeader>
         <DialogTitle>Precios por cliente</DialogTitle>
-        <DialogDescription>Busca una lista para ver sus precios. Con el lápiz cambias su nombre y sus clientes.</DialogDescription>
+        <DialogDescription>Busca una lista o filtra por productos para ver sus precios. Con el lápiz cambias su nombre y sus clientes.</DialogDescription>
       </DialogHeader>
       {onCreateList && <div className="flex justify-end">
         <Button type="button" size="sm" onClick={onCreateList}><Plus className="mr-2 size-4" aria-hidden="true" /> Nueva lista</Button>
