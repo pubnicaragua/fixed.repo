@@ -73,6 +73,9 @@ const currencyLabels: Record<string, string> = {
   USD: 'Dólares (USD)',
 };
 
+/** Un cobro anulado se conserva en la factura con monto cero y la nota del motivo. */
+const isVoidedPayment = (payment: { amount?: unknown; notes?: unknown }) => Number(payment.amount || 0) === 0 && String(payment.notes || '').includes('Anulado:');
+
 export function InvoiceDetailSheet({
   invoice,
   sourceBadge,
@@ -173,6 +176,32 @@ export function InvoiceDetailSheet({
                 {canExport && <SalesActionTooltip label="Imprimir factura"><span className="inline-flex"><PdfDownloadButton onDownload={(format) => onDownloadPdf(invoice, format)} includePageSizes includeRoll label="Imprimir" action="print" /></span></SalesActionTooltip>}
               </section>
 
+              {!!invoice.payments?.length && (
+                <section className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-4" aria-label="Pagos recibidos vinculados">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Pagos recibidos</p>
+                    <span className="text-[10px] font-black text-primary">{invoice.payments.length} registro{invoice.payments.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <ul className="mt-2 divide-y divide-border/50">
+                    {invoice.payments.map((payment) => (
+                      <li key={payment.id} className="flex min-w-0 items-center justify-between gap-3 py-2 last:pb-0">
+                        <div className="min-w-0">
+                          <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                            {payment.number}
+                            {isVoidedPayment(payment) && <Badge className="border-none bg-rose-500/10 px-1.5 py-0 text-[9px] font-black uppercase text-rose-700 dark:text-rose-300">Anulado</Badge>}
+                          </p>
+                          <p className="mt-0.5 break-words text-[11px] text-muted-foreground">{(formatDateTime || formatDate)(payment.date)} · {paymentMethodLabels[String(payment.method || '').toUpperCase()] || 'Sin especificar'}{payment.reference ? ` · Ref. ${payment.reference}` : ''}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className={`text-sm font-black tabular-nums ${isVoidedPayment(payment) ? 'text-muted-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>{formatAmount(Number(payment.amount || 0), payment.currency, payment.exchangeRate)}</span>
+                          {canExport && !isVoidedPayment(payment) && <SalesActionTooltip label={`Imprimir comprobante del pago ${payment.number}`}><span className="inline-flex"><PdfDownloadButton onDownload={(format) => onDownloadPayment(payment, invoice, format, getPaymentRemaining(payment, invoice))} includePageSizes includeRoll label="Imprimir" action="print" /></span></SalesActionTooltip>}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
               <section className="rounded-2xl border border-border/50 p-4">
                 <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Información general</p>
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
@@ -250,7 +279,9 @@ export function InvoiceDetailSheet({
                       const remainingAfterPayment = getPaymentRemaining(payment, invoice);
                       const paidAfterPayment = Math.max(0, Number((Number(invoice.total || 0) - remainingAfterPayment).toFixed(getCurrencyDecimalPlaces())));
                       const isCreditPayment = Boolean(payment.creditNoteId || payment.creditNote || (payment as any).creditNoteNumber);
-                      const paymentStatus = isCreditPayment && remainingAfterPayment <= 0.01
+                      const paymentStatus = isVoidedPayment(payment)
+                        ? { label: 'Anulado', className: 'bg-rose-500/10 text-rose-700' }
+                        : isCreditPayment && remainingAfterPayment <= 0.01
                         ? { label: 'Cancelado', className: 'bg-primary/10 text-primary' }
                         : remainingAfterPayment > 0.01
                           ? { label: 'Saldo pendiente', className: 'bg-primary/10 text-primary' }
