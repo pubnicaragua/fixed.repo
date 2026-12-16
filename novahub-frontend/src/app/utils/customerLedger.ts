@@ -56,7 +56,7 @@ function markReceipts(moves: { number: string; detail: string; invoice?: string;
   }
 }
 
-export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProductId?: Map<string, string>): LedgerGroup[] {
+export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProductId?: Map<string, string>, returns: any[] = []): LedgerGroup[] {
   const valid = invoices.filter((invoice) => !HIDDEN.has(String(invoice.status).toUpperCase()));
   const byId = new Map<string, any>(valid.map((invoice) => [invoice.id, invoice]));
   const applied = new Map<string, number>();
@@ -110,6 +110,13 @@ export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProd
     for (const [currency, amount] of used.get(payment.id) || []) {
       moves.push({ currency, kind: 1, date: day(payment.date), number: `RC ${String(payment.number || '').replace(/^0+/, '')}`, detail: `Anticipo recibido${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` · ref. ${payment.reference}` : ''}`, charge: 0, credit: round(amount) });
     }
+  }
+
+  // Cupón a favor (nota sin factura): solo lo que falta por usar; lo ya usado sale como abono de la factura.
+  for (const coupon of returns) {
+    if (String(coupon.status).toUpperCase() !== 'APPLIED' || coupon.invoiceId || coupon.invoice || coupon.items?.length) continue;
+    const free = round(Number(coupon.total || 0) - Number(coupon.appliedToInvoice || 0));
+    if (free > 0) moves.push({ currency: String(coupon.currency || 'NIO'), kind: 1, date: day(coupon.date), number: String(coupon.number || ''), detail: `Cupón a favor sin usar${coupon.reason ? ` · ${coupon.reason}` : ''}`, charge: 0, credit: free });
   }
 
   // Notas de crédito y otros ajustes rebajan la factura sin recibo: se muestran para que el saldo cuadre.
