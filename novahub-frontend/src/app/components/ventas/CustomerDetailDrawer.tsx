@@ -50,6 +50,7 @@ import {
 } from '../ui/tabs';
 import { SalesActionTooltips } from './SalesActionTooltip';
 import { CustomerStatementTab } from './CustomerStatementTab';
+import { CustomerPriceListsSummary } from './CustomerPriceListsSummary';
 import { CustomerRemindersPanel } from './CustomerRemindersPanel';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -903,7 +904,7 @@ export function CustomerDetailDrawer({
                     <InfoField label={customerRucLabel} value={customer?.ruc || '—'} icon={Hash} mono muted={!customer?.ruc} />
                     <InfoField label={customerTaxLabel} value={customer?.taxId || 'No registrado'} icon={Hash} mono muted={!customer?.taxId} />
                     <InfoField label="Régimen Fiscal" value={customer?.fiscalRegime || 'No registrado'} icon={ShieldAlert} muted={!customer?.fiscalRegime} />
-                    <InfoField label="Lista de Precios" value={customer?.priceList?.name || 'Sin lista asignada'} icon={Tag} muted={!customer?.priceList} />
+                    <InfoField label="Listas de Precios" value={<CustomerPriceListsSummary customerId={customer?.id || ''} fallback={customer?.priceList?.name} />} icon={Tag} />
                     <InfoField label={`Límite de Crédito Concedido (${creditLimitCurrency})`} value={formatCurrencyAmount(creditLimit, creditLimitCurrency)} icon={DollarSign} mono />
                     <InfoField label="Plazo de Crédito" value={creditDays == null ? 'Sin plazo configurado' : creditDays === 0 ? 'Vence el mismo día (0 días)' : `${creditDays} días`} icon={Clock} mono />
                     <InfoField label="Saldo pendiente" value={formatConvertedAmount(customerDebt, baseCurrency)} icon={DollarSign} mono />
@@ -1265,7 +1266,7 @@ function MetricCard({ label, value, icon: Icon, accent = 'text-foreground', load
   );
 }
 
-interface InfoFieldProps { label: string; value: string; icon: React.ComponentType<{ className?: string }>; mono?: boolean; muted?: boolean; }
+interface InfoFieldProps { label: string; value: ReactNode; icon: React.ComponentType<{ className?: string }>; mono?: boolean; muted?: boolean; }
 function InfoField({ label, value, icon: Icon, mono, muted }: InfoFieldProps) {
   return (
     <div className="space-y-1">

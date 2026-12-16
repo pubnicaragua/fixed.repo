@@ -24,7 +24,6 @@ import { formatSalesAmount } from '../../utils/salesPriceList';
 import { filterAllowedPriceLists } from '../../utils/permissions';
 import { formatExchangeRate } from '../../utils/currency';
 import { toast } from '@/app/services/toast';
-import { SalesViewTutorial } from './SalesViewTutorial';
 import { SalesKpiCard } from './SalesKpiCard';
 import { SalesActionTooltip } from './SalesActionTooltip';
 import { KpiSummaryNotice } from '../ui/KpiSummaryNotice';
@@ -33,6 +32,7 @@ import { VirtualizedImportList, useVirtualizedImportRows } from '../ui/Virtualiz
 import { buildDownloadFileName } from '../../utils/exportFileNames';
 import { AuditHistoryModal } from '../ui/AuditHistoryModal';
 import { PriceListCustomersDialog } from './PriceListCustomersDialog';
+import { PriceListFormDialog } from './PriceListFormDialog';
 import { PriceListRowsTable } from './PriceListRowsTable';
 import { PriceVariantsDialog } from './PriceVariantsDialog';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
@@ -318,15 +318,9 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
   const [importCurrency, setImportCurrency] = useState(baseCurrency === 'USD' ? 'USD' : 'NIO');
   const [importRate, setImportRate] = useState<number>(Number(exchangeRate || 1));
   const [newListOpen, setNewListOpen] = useState(false);
-  const [creatingList, setCreatingList] = useState(false);
-  const creatingListRef = useRef(false);
   const [editingListId, setEditingListId] = useState<string | null>(null);
-  const [editingListName, setEditingListName] = useState('');
   const [auditHistoryList, setAuditHistoryList] = useState<any | null>(null);
-  const [savingListName, setSavingListName] = useState(false);
-  const savingListNameRef = useRef(false);
   const [showTutorial, setShowTutorial] = useState(false);
-  const [newListName, setNewListName] = useState('');
   const [variantDetailOpen, setVariantDetailOpen] = useState(false);
   const [selectedVariantProduct, setSelectedVariantProduct] = useState<any>(null);
   const [editingVariantPrices, setEditingVariantPrices] = useState<Record<string, Record<string, string>>>({});
@@ -954,62 +948,11 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
     />;
   }
 
-  const createList = async () => {
-    if (!canCreatePriceList || creatingListRef.current) return;
-    const name = newListName.trim();
-    if (!name) return;
-    if (lists.some((list) => normalize(list.name) === normalize(name))) {
-      toast.error('Ya existe una lista de precios con ese nombre en esta sucursal.');
-      return;
-    }
-    creatingListRef.current = true;
-    setCreatingList(true);
-    try {
-      await priceListsService.create({ name });
-      setNewListOpen(false); setNewListName(''); await refreshMatrix(); toast.success('Lista de precios creada');
-    } catch (error: any) { toast.error(error.message || 'No se pudo crear la lista'); }
-    finally { creatingListRef.current = false; setCreatingList(false); }
-  };
+  const editingList = lists.find((list) => list.id === editingListId);
 
   const beginEditListName = (list: (typeof lists)[number]) => {
     if (!canEditPriceList) return;
     setEditingListId(list.id);
-    setEditingListName(list.name);
-  };
-
-  const saveListName = async () => {
-    if (!editingListId || !canEditPriceList || savingListNameRef.current) return;
-    const name = editingListName.trim();
-    if (!name) {
-      toast.error('El nombre de la lista es requerido');
-      return;
-    }
-    if (lists.some((list) => list.id !== editingListId && normalize(list.name) === normalize(name))) {
-      toast.error('Ya existe una lista de precios con ese nombre en esta sucursal.');
-      return;
-    }
-
-    savingListNameRef.current = true;
-    setSavingListName(true);
-    try {
-      const updated = await priceListsService.update(editingListId, { name });
-      queryClient.setQueryData(['sales', 'price-lists', 'matrix', tenantKey], (current: any) => {
-        if (!current) return current;
-        return {
-          ...current,
-          lists: (current.lists || []).map((list: any) => list.id === updated.id ? { ...list, ...updated } : list),
-        };
-      });
-      setEditingListId(null);
-      setEditingListName('');
-      await onRefresh?.();
-      toast.success('Nombre de lista actualizado');
-    } catch (error: any) {
-      toast.error(error.message || 'No se pudo actualizar el nombre de la lista');
-    } finally {
-      savingListNameRef.current = false;
-      setSavingListName(false);
-    }
   };
 
   const renderMissingProductCard = (product: any) => {
@@ -1228,7 +1171,7 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
   );
 
   return <div className="space-y-5">
-    <PriceListCustomersDialog open={customersDialogOpen} onOpenChange={setCustomersDialogOpen} lists={lists} products={matrixQuery.data?.products || []} items={matrixQuery.data?.items || []} />
+    <PriceListCustomersDialog open={customersDialogOpen} onOpenChange={setCustomersDialogOpen} lists={lists} products={matrixQuery.data?.products || []} items={matrixQuery.data?.items || []} onCreateList={canCreatePriceList ? () => setNewListOpen(true) : undefined} onEditList={canEditPriceList ? beginEditListName : undefined} />
     {variantList && variantProduct && <PriceVariantsDialog key={variantList.id + variantProduct.id} list={variantList} product={variantProduct} items={matrixQuery.data?.items || []} onClose={() => setVariantCell(undefined)} />}
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-2"><h2 className="nh-module-title" data-tour="price-lists-title">Listas de Precios</h2><Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-muted-foreground" onClick={() => setShowTutorial(true)} aria-label="Cómo actualizar precios" title="Cómo actualizar precios"><CircleHelp className="size-4" /></Button></div>
@@ -1435,8 +1378,14 @@ export function PriceListsView({ products = [], onRefresh, isSidebarCollapsed = 
         <DialogFooter className="flex-wrap"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={previewLoading}>Cerrar</Button>{importFile && <Button onClick={handleOpenImportPreview} disabled={previewLoading}>Previsualizar actualización</Button>}</DialogFooter>
       </DialogContent>
     </Dialog>
-    <Dialog open={newListOpen} onOpenChange={(open) => { if (!creatingList) setNewListOpen(open); }}><DialogContent className="w-[calc(100vw-2rem)] !max-w-[34rem]"><DialogHeader data-tour="sales-form-title"><DialogTitle>Nueva lista de precios</DialogTitle><DialogDescription>Agrega una tarifa adicional para mostrarla como nueva columna en la matriz. El nombre se usa en las plantillas de importación y debe ser único en esta sucursal.</DialogDescription><SalesViewTutorial view="price-lists" context="form" /></DialogHeader><div data-tour="sales-form-data"><Input placeholder="Nombre (ej. Promocional)" value={newListName} onChange={(event) => setNewListName(event.target.value)} autoFocus disabled={creatingList} /></div><DialogFooter data-tour="sales-form-actions"><Button variant="outline" onClick={() => setNewListOpen(false)} disabled={creatingList}>Cancelar</Button><Button onClick={() => void createList()} disabled={creatingList || !newListName.trim()}>{creatingList ? 'Creando…' : 'Crear lista'}</Button></DialogFooter></DialogContent></Dialog>
-    <Dialog open={editingListId !== null} onOpenChange={(open) => { if (!open && !savingListName) { setEditingListId(null); setEditingListName(''); } }}><DialogContent className="w-[calc(100vw-2rem)] !max-w-[36rem]"><DialogHeader><DialogTitle>Editar nombre de lista</DialogTitle><DialogDescription>El cambio se aplicará a la lista existente. Los clientes asignados seguirán vinculados a la misma lista y mostrarán el nuevo nombre automáticamente.</DialogDescription></DialogHeader><Input placeholder="Nombre de la lista" value={editingListName} onChange={(event) => setEditingListName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void saveListName(); }} autoFocus disabled={savingListName} /><DialogFooter><Button variant="outline" onClick={() => { setEditingListId(null); setEditingListName(''); }} disabled={savingListName}>Cancelar</Button><Button onClick={() => void saveListName()} disabled={savingListName || !editingListName.trim()}>{savingListName ? 'Guardando…' : 'Guardar nombre'}</Button></DialogFooter></DialogContent></Dialog>
+    {(newListOpen || editingList) && <PriceListFormDialog
+      key={editingList?.id || 'new'}
+      list={editingList}
+      lists={lists}
+      canAssign={canEditPriceList}
+      onClose={() => { setNewListOpen(false); setEditingListId(null); }}
+      onSaved={async () => { await refreshMatrix(); await onRefresh?.(); }}
+    />}
     <ImportProgressOverlay open={previewLoading} progress={previewProgress} title="Preparando previsualización" description="Leyendo el archivo, identificando los SKU y validando los precios de las listas seleccionadas." />
     <Dialog open={variantDetailOpen} onOpenChange={(open) => { if (!open && savingVariant) return; setVariantDetailOpen(open); }}>
       <DialogContent className="!max-w-[90vw] !w-[90vw] max-h-[85vh] flex flex-col !overflow-hidden p-4">

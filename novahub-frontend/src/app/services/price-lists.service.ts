@@ -118,6 +118,10 @@ export const priceListsService = {
   update: (id: string, data: Partial<Pick<PriceList, 'name' | 'description' | 'isActive'>>) =>
     api.patch<PriceList>(`/sales/price-lists/${id}`, data),
 
+  /** Solo cambia a los clientes indicados; los demás conservan su lista. */
+  updateCustomers: (id: string, data: { assign: string[]; unassign: string[] }) =>
+    api.patch<{ added: number; removed: number }>(`/sales/price-lists/${id}/customers`, data),
+
   updateItem: (id: string, productId: string, data: {
     price: number;
     currency: string;
@@ -174,6 +178,17 @@ export interface PriceListCustomersPage {
   pageSize: number;
   counts: Array<{ priceListId: string | null; count: number }>;
 }
+
+export interface CustomerLinkedPriceList {
+  id: string;
+  name: string;
+  assigned: boolean;
+}
+
+export const customerPriceListsService = {
+  get: (customerId: string, signal?: AbortSignal) =>
+    api.get<CustomerLinkedPriceList[]>(`/sales/price-lists/customers/${encodeURIComponent(customerId)}/lists`, { signal }),
+};
 
 export const priceListCustomersService = {
   /** priceListId: id de la lista, 'none' para clientes sin lista, vacío para todos. */

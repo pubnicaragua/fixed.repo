@@ -2,7 +2,7 @@ import { Table } from "@/app/components/ui/table";
 import { useState } from 'react';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { keepPreviousData } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, Tags } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Tags } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Combobox } from '../ui/Combobox';
 import { Input } from '../ui/input';
@@ -26,10 +26,13 @@ interface Props {
   lists: PriceList[];
   products: PriceListMatrixProduct[];
   items: PriceListItem[];
+  /** Sin estas acciones (falta de permiso) no se muestran los botones. */
+  onCreateList?: () => void;
+  onEditList?: (list: PriceList) => void;
 }
 
 /** Precios de cada cliente en una sola tabla (cliente × producto), según la lista que tiene asignada. */
-export function PriceListCustomersDialog({ open, onOpenChange, lists, products, items }: Props) {
+export function PriceListCustomersDialog({ open, onOpenChange, lists, products, items, onCreateList, onEditList }: Props) {
   const featureEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const [destinationCustomer, setDestinationCustomer] = useState<{ id: string; name: string; priceListId?: string; productId?: string } | null>(null);
   const [search, setSearch] = useState('');
@@ -76,6 +79,12 @@ export function PriceListCustomersDialog({ open, onOpenChange, lists, products, 
           : 'Cada fila es un cliente y cada columna un producto, con el precio de su lista asignada.'}</DialogDescription>
       </DialogHeader>
       {!destinationCustomer && <>
+        {(onCreateList || onEditList) && <div className="flex flex-wrap items-center gap-2">
+          {onEditList && lists.map((list) => <Button key={list.id} type="button" variant="outline" size="sm" aria-label={`Editar lista ${list.name}`} onClick={() => onEditList(list)}>
+            <Pencil className="mr-2 size-3.5" aria-hidden="true" />{list.name} ({countOf(list.id)})
+          </Button>)}
+          {onCreateList && <Button type="button" size="sm" onClick={onCreateList}><Plus className="mr-2 size-4" aria-hidden="true" /> Nueva lista</Button>}
+        </div>}
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
