@@ -26,6 +26,7 @@ interface MultiSelectProps {
   selected: string[]
   onChange: (values: string[]) => void
   placeholder?: string
+  searchPlaceholder?: string
   emptyMessage?: string
   className?: string
   disabled?: boolean
@@ -36,6 +37,7 @@ export function MultiSelect({
   selected,
   onChange,
   placeholder = "Seleccionar...",
+  searchPlaceholder = "Buscar usuario...",
   emptyMessage = "No se encontraron resultados.",
   className,
   disabled = false,
@@ -55,7 +57,7 @@ export function MultiSelect({
   }
 
   return (
-    <Popover open={open} onOpenChange={disabled ? undefined : setOpen}>
+    <Popover modal open={open} onOpenChange={disabled ? undefined : setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -91,7 +93,7 @@ export function MultiSelect({
                           e.preventDefault()
                           e.stopPropagation()
                         }}
-                        onClick={() => handleUnselect(val)}
+                        onClick={(e) => { e.stopPropagation(); handleUnselect(val) }}
                       >
                         <X className="h-3 w-3 text-muted-foreground hover:text-foreground" />
                       </button>
@@ -108,7 +110,7 @@ export function MultiSelect({
       </PopoverTrigger>
       <PopoverContent className="w-[350px] p-0 rounded-xl border-border/50 shadow-2xl backdrop-blur-xl bg-background/95" align="start">
         <Command className="bg-transparent">
-          <CommandInput placeholder="Buscar usuario..." className="h-10 text-xs border-none" />
+          <CommandInput placeholder={searchPlaceholder} className="h-10 text-xs border-none" />
           <CommandList className="max-h-60 no-scrollbar">
             <CommandEmpty className="text-xs py-6 font-medium text-muted-foreground">{emptyMessage}</CommandEmpty>
             <CommandGroup className="p-2">

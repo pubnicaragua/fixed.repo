@@ -1,9 +1,9 @@
 import { Table } from "@/app/components/ui/table";
 import { useState } from 'react';
-import { ChevronDown, History, Loader2, Pencil, Search, Tags } from 'lucide-react';
+import { History, Loader2, Pencil, Search, Tags } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu';
+import { MultiSelect } from '../ui/MultiSelect';
 import { toast } from '@/app/services/toast';
 import { priceListsService, type PriceList, type PriceListItem, type PriceListMatrixProduct } from '../../services/price-lists.service';
 import { formatSalesAmount } from '../../utils/salesPriceList';
@@ -76,23 +76,10 @@ export function PriceListRowsTable({ lists, products, items, canEdit, baseCurren
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input className="h-11 pl-9" placeholder="Buscar lista de precios por nombre" aria-label="Buscar lista de precios por nombre" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" className="h-11 w-full justify-between sm:w-72">
-            <span className="truncate">{!chosen.length ? 'Todos los productos' : chosen.length === 1 ? chosen[0].name : `${chosen.length} productos`}</span>
-            <ChevronDown className="ml-2 size-4 shrink-0" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-72 w-72 overflow-y-auto">
-          <DropdownMenuCheckboxItem checked={!chosen.length} onCheckedChange={() => setProductIds([])}>Todos los productos</DropdownMenuCheckboxItem>
-          {sorted.map((product) => <DropdownMenuCheckboxItem key={product.id} checked={productIds.includes(product.id)}
-            // El menú queda abierto para marcar varios.
-            onSelect={(event) => event.preventDefault()}
-            onCheckedChange={(checked) => setProductIds((ids) => checked ? [...ids, product.id] : ids.filter((id) => id !== product.id))}>
-            {product.name}
-          </DropdownMenuCheckboxItem>)}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <div className="w-full min-w-0 sm:flex-1">
+        <MultiSelect options={sorted.map((product) => ({ label: product.name, value: product.id }))} selected={chosen.map((product) => product.id)} onChange={setProductIds}
+          placeholder="Todos los productos" searchPlaceholder="Buscar producto..." emptyMessage="No hay productos con ese nombre." className="min-h-11 text-sm" />
+      </div>
     </div>
     <p className="text-sm text-foreground">{rows.length} de {lists.length} listas.{canEdit ? ' Toque un precio para cambiarlo; se guarda con Enter o al salir de la casilla. Escape cancela.' : ''}</p>
     <div className="max-h-[70vh] min-w-0 max-w-full overflow-auto rounded-xl border bg-card focus-visible:outline-primary" tabIndex={0} role="region" aria-label="Precios por cliente y producto">
