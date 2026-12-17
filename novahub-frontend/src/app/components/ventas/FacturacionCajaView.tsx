@@ -13,6 +13,7 @@ import { Input, MIN_DECIMAL_QUANTITY, QuantityInput } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from '@/app/services/toast';
+import { toastInsufficientStock } from '../../utils/stockAlert';
 import { Switch } from '../ui/switch';
 import { GuidedTour, type GuidedTourStep } from '../ui/GuidedTour';
 import { ProductThumbnail } from '../ui/ProductImage';
@@ -1575,7 +1576,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
 
   const notifyInsufficientStock = (message: string, product: PosProduct, quantity: number, variantId?: string) => {
     if (!canViewPosOtherLocations) {
-      toast.error(message);
+      toastInsufficientStock(message);
       return;
     }
     void openAvailabilityFor(product, quantity, variantId);
@@ -1602,7 +1603,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     }
     if (product.trackInventory && product.currentStock !== null && product.currentStock !== undefined && product.currentStock <= 0) {
       if (canViewPosOtherLocations) void openAvailabilityFor(product, 1);
-      else toast.error(stockBlockedMessage(product, 0));
+      else toastInsufficientStock(stockBlockedMessage(product, 0));
       return;
     }
     addItem(product);
@@ -2779,7 +2780,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                 </Badge>
                               ) : (
                                 prod.trackInventory && (
-                                  <Badge variant="outline" className={`text-[9px] px-1.5 py-0 font-mono ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-rose-500 border-rose-500/30"}`}>
+                                  <Badge variant="outline" className={`text-[9px] px-1.5 py-0 font-mono ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-red-600 border-red-600 bg-red-600/10 font-black"}`}>
                                     {getSalesStockOptionLabel(prod, selectedWarehouseId)}
                                   </Badge>
                                 )
@@ -2869,7 +2870,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                   </Badge>
                                 ) : (
                                   prod.trackInventory && (
-                                    <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-rose-500 border-rose-500/30"}`}>
+                                    <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-red-600 border-red-600 bg-red-600/10 font-black"}`}>
                                       {getSalesStockOptionLabel(prod, selectedWarehouseId)}
                                     </Badge>
                                   )
@@ -2949,7 +2950,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                       </Badge>
                                     ) : (
                                       prod.trackInventory && (
-                                        <Badge variant="outline" className={`text-[9px] px-1.5 py-0 font-mono ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-rose-500 border-rose-500/30"}`}>
+                                        <Badge variant="outline" className={`text-[9px] px-1.5 py-0 font-mono ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-red-600 border-red-600 bg-red-600/10 font-black"}`}>
                                           {getSalesStockOptionLabel(prod, selectedWarehouseId)}
                                         </Badge>
                                       )

@@ -16,6 +16,7 @@ import { EditableDataTable, ColumnDef } from '../ui/EditableDataTable';
 import { ViewLayoutSelect } from '../ui/ViewLayoutSelect';
 import { salesOrdersService, type SalesOrderKpiSummary } from '../../services/ventas.service';
 import { toast } from '@/app/services/toast';
+import { toastInsufficientStock } from '../../utils/stockAlert';
 import { cn } from '../ui/utils';
 import type { SalesOrder, Customer, Product, Employee, SalesPaginationControls } from '../../types';
 import { Badge } from '../ui/badge';
@@ -353,7 +354,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
           ? getProductStockForSalesWarehouse(product, orderForConversion.warehouseId, item.variantId)
           : undefined;
         if (availableStock !== null && availableStock !== undefined && availableStock < Number(item.quantity)) {
-          toast.error(`Stock insuficiente para ${item.description} en la bodega seleccionada`);
+          toastInsufficientStock(`Stock insuficiente para ${item.description} en la bodega seleccionada`);
           return;
         }
       }
@@ -1493,7 +1494,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                           : undefined;
                         if (availableStock !== null && availableStock !== undefined && newQty > availableStock) {
                           // No se ajusta la cantidad en silencio: se rechaza el valor y se conserva la anterior.
-                          toast.error(`Stock insuficiente para ${item.description || 'el producto'} en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
+                          toastInsufficientStock(`Stock insuficiente para ${item.description || 'el producto'} en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
                           return;
                         }
                         const newItems = [...(localDoc.items || [])] as any[];

@@ -26,6 +26,7 @@ import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { customersService, invoicesService, paymentsService, type InvoiceKpiSummary } from '../../services/ventas.service';
 import { useSalesIntegrationPolicy } from '../../hooks/useSalesIntegrationPolicy';
 import { toast } from '@/app/services/toast';
+import { toastInsufficientStock } from '../../utils/stockAlert';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
 import { cn } from '../ui/utils';
@@ -3848,7 +3849,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                         const availableStock = getItemStock(item, p);
                         if (p && resolveItemType(item) !== 'SERVICE' && availableStock !== null && newQty > availableStock) {
                           // No se ajusta la cantidad en silencio: se rechaza el valor y se conserva la anterior.
-                          toast.error(`Stock insuficiente para ${item.description || 'el producto'} en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
+                          toastInsufficientStock(`Stock insuficiente para ${item.description || 'el producto'} en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
                           return;
                         }
                         const newItems = [...(localDoc.items || [])];

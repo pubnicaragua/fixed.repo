@@ -52,7 +52,7 @@ export function SalesWarehouseStockHint({ product, warehouseId, warehouses = [],
     <div
       className={cn(
         'flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-[10px] leading-4',
-        hasSelectedStock ? 'text-muted-foreground' : selectedStock === null || noWarehouse ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400',
+        hasSelectedStock ? 'text-muted-foreground' : selectedStock === null || noWarehouse ? 'text-muted-foreground' : 'text-red-600 dark:text-red-400 font-black',
         className,
       )}
       role="status"
