@@ -162,7 +162,13 @@ function groupReceivedPayments(
       || (new Date(row.date).getTime() === new Date(current.date).getTime() && String(row.number) > String(current.number));
     if (later) settlingPaymentOf.set(row.invoiceId as string, row.id);
   });
-  const conceptOf = (row: PaymentReceived) => !row.invoiceId && !row.creditNoteId ? 'ANTICIPA' : settlingPaymentOf.get(row.invoiceId as string) === row.id ? 'CANCELA' : 'ABONA';
+  // El servidor decide «cancela» con todos los cobros de la factura; con una búsqueda o página parcial, la lista local no basta.
+  const conceptOf = (row: PaymentReceived) => {
+    if (!row.invoiceId && !row.creditNoteId) return 'ANTICIPA';
+    const settles = (row as any).settlesInvoice;
+    if (typeof settles === 'boolean') return settles ? 'CANCELA' : 'ABONA';
+    return settlingPaymentOf.get(row.invoiceId as string) === row.id ? 'CANCELA' : 'ABONA';
+  };
   // Los cobros de una misma factura solo se juntan si se registraron en el mismo momento (un pago mixto);
   // cada abono hecho en otro momento es su propio recibo y se ve por separado, con su número y su monto.
   const SAME_REGISTRATION_MS = 5_000;
@@ -1618,7 +1624,40 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 </div>
               </div>
 
-              {detailPayment.payments && detailPayment.payments.length > 1 && (
+              {(detailPayment as any).receiptInvoices && (
+                <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Facturas del recibo</p>
+                    <span className="text-[10px] font-black text-primary">{(detailPayment as any).receiptInvoices.length} factura{(detailPayment as any).receiptInvoices.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {((detailPayment as any).receiptInvoices as Array<{ number: string; concept?: string; amount: number }>).map((item) => {
+                      const child = (detailPayment.payments || []).find((part) => part.invoice?.number === item.number);
+                      return (
+                        <div key={item.number} className="rounded-xl border border-border/50 bg-background/70 p-3">
+                          <div className="flex items-center justify-between gap-3 text-xs">
+                            <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.concept === 'CANCELA' ? 'Cancela la factura' : 'Abona a la factura'}</span></span>
+                            <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                          </div>
+                          {child && (
+                            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+                              <span>{paymentMethodLabel(String(child.method || '').toUpperCase())}</span>
+                              <span>Referencia: {child.reference || 'Sin referencia'}</span>
+                              {child.bankAccount?.bankName && <span>{child.bankAccount.bankName}</span>}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
+                    <span className="font-black">Total del recibo</span>
+                    <span className="font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                  </div>
+                </div>
+              )}
+
+              {!(detailPayment as any).receiptInvoices && detailPayment.payments && detailPayment.payments.length > 1 && (
                 <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Desglose del registro</p>
@@ -1644,7 +1683,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 </div>
               )}
 
-              {showDetailFinancials && detailDocument && (
+              {showDetailFinancials && detailDocument && !(detailPayment as any).receiptInvoices && (
                 <div className="space-y-3 rounded-2xl border border-primary/15 bg-primary/[0.03] p-4">
                   <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Resumen del documento</p>
                   <div className="space-y-2 text-sm">
