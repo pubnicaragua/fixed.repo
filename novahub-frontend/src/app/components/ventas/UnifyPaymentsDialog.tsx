@@ -60,7 +60,7 @@ export function UnifyPaymentsDialog({ open, onOpenChange, customers, onDone }: P
   const ids = chosen.map((payment: any) => payment.id);
   const canSave = chosen.length >= 2 && currencies.size === 1 && number.trim().length > 0 && !saving;
 
-  const toggle = (key: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const toggle = (key: string) => setSelected((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
 
   const save = async () => {
     setSaving(true);
