@@ -39,6 +39,7 @@ const ACCOUNTING_FIELD_DETAILS: Record<string, string> = {
   income: 'reconocer el ingreso generado por la operación',
   receivable: 'registrar o cancelar el saldo pendiente por cobrar al cliente',
   customerBalance: 'registrar el saldo a favor del cliente',
+  withholdingReceivable: 'registrar la retención que el cliente aplicó al pagar (crédito fiscal a favor)',
   payable: 'registrar la deuda pendiente con el proveedor',
   expense: 'reconocer el gasto de la operación',
   inventory: 'registrar el valor de inventario que entra, sale o se revierte',
