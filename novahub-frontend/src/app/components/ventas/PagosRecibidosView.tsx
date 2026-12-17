@@ -196,13 +196,15 @@ function groupReceivedPayments(
     const moneyChildren = children.filter((row) => !isWithholdingRow(row));
     const withholdingPercent = Number(effective.find(isWithholdingRow)?.withholdingPercent || 0);
     const first = effective.find((row) => row.invoice?.number && receiptKeyOf(row) && !isWithholdingRow(row)) || effective.find((row) => row.invoice?.number && receiptKeyOf(row)) || moneyRows[0] || effective[0] || ordered[0];
-    const currencies = new Set(effective.map((row) => row.currency));
-    const baseAmount = Number(effective.reduce((sum, row) => sum + (row.baseAmount !== undefined && row.baseAmount !== null
+    // El recibo muestra lo que realmente se cobró: la retención no suma al total ni cuenta como forma de pago.
+    const receivedRows = moneyRows.length ? moneyRows : effective;
+    const currencies = new Set(receivedRows.map((row) => row.currency));
+    const baseAmount = Number(receivedRows.reduce((sum, row) => sum + (row.baseAmount !== undefined && row.baseAmount !== null
       ? Number(row.baseAmount)
       : toBaseAmount(Number(row.amount || 0), row.currency, Number(row.exchangeRate || globalRate))), 0).toFixed(getCurrencyDecimalPlaces()));
     const sameCurrency = currencies.size <= 1;
     const amount = sameCurrency
-      ? Number(effective.reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces()))
+      ? Number(receivedRows.reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces()))
       : baseAmount;
     const methods = new Set((moneyRows.length ? moneyRows : effective).map((row) => String(row.method || '').toUpperCase()));
     const hasWithholdingRow = effective.some(isWithholdingRow);
@@ -219,10 +221,10 @@ function groupReceivedPayments(
 
     const isMultiInvoiceReceipt = effective.length > 1 && effective.every((row) => receiptKeyOf(row)) && receiptKeyOf(effective[0]) === receiptKeyOf(effective[effective.length - 1]);
     const receiptInvoices = isMultiInvoiceReceipt
-      ? effective.filter((row) => row.invoice?.number).map((row) => ({ number: String(row.invoice?.number), concept: conceptOf(row), amount: Number(row.amount || 0), remissions: (row.remisionNumbers || []).filter(Boolean) }))
+      ? receivedRows.filter((row) => row.invoice?.number).map((row) => ({ number: String(row.invoice?.number), concept: conceptOf(row), amount: Number(row.amount || 0), remissions: (row.remisionNumbers || []).filter(Boolean) }))
         .sort((a, b) => a.number.localeCompare(b.number))
       : [];
-    const receiptAdvance = isMultiInvoiceReceipt ? Number(effective.filter((row) => !row.invoice?.number).reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces())) : 0;
+    const receiptAdvance = isMultiInvoiceReceipt ? Number(receivedRows.filter((row) => !row.invoice?.number).reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces())) : 0;
 
     return {
       ...first,
@@ -1540,7 +1542,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         <EditableDataTable preferenceKey="sales.received-payments" data={filteredData}
           showColumnVisibility={false}
           applySavedColumnVisibility
-          pagination={pagination}
+          pagination={pagination ? { ...pagination, groupedRows: filteredData.length } : pagination}
           columns={columns} onRowUpdate={handleUpdate} onRowClick={(row) => setDetailPayment(row)} isLoading={loading} actionsWidth="w-28" fitContent showHorizontalControls
           showSelection={canPerform('SALES_PAYMENTS', 'cancel')}
           isRowSelectable={(row) => canPerform('SALES_PAYMENTS', 'cancel') && Number(row.amount || 0) > 0 && row.isActive !== false && !['CANCELLED', 'VOIDED'].includes(String(row.status || '').toUpperCase())}

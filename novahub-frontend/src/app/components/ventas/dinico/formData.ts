@@ -84,12 +84,28 @@ export function receiptConcept(payment: PaymentReceived, invoiceNumber?: string 
   return `${settles ? 'CANCELA' : 'ABONA A'} FACTURA ${shortInvoiceNumber(invoiceNumber)}`;
 }
 
+const isWithholdingRow = (row: PaymentReceived) => String(row.method || '').toUpperCase() === 'WITHHOLDING';
+
+/** «Con retención de 2% = C$ 28,080.00»: lo que el cliente retuvo; no es dinero recibido y no suma al recibo. */
+export function withholdingNote(rows: PaymentReceived[], currency: string) {
+  const held = rows.filter((row) => row.isActive !== false && isWithholdingRow(row) && Number(row.amount) > 0);
+  if (!held.length) return '';
+  const total = Math.round(held.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100;
+  const percents = [...new Set(held.map((row) => Number(row.withholdingPercent) || 0).filter((value) => value > 0).map((value) => String(Number(value.toFixed(4)))))];
+  return `Con retención${percents.length ? ` de ${percents.join(' / ')}%` : ''} = ${formatCurrencyAmount(total, currency || 'NIO')}`;
+}
+
 export function receiptFormData(payment: PaymentReceived, customerName: string, baseCurrency: string, history: PaymentReceived[] = []): ReceiptFormData {
   const invoiceNumber = payment.invoice?.number || payment.invoiceNumber;
   const rate = Number(payment.exchangeRate) || 0;
   // Un pago mixto llega agrupado: cada línea trae su método, banco y referencia.
-  const active = (payment.payments || []).filter((row) => row.isActive !== false);
+  const allActive = (payment.payments || []).filter((row) => row.isActive !== false);
+  // La retención no es una forma de pago: se imprime aparte, en el concepto.
+  const active = allActive.filter((row) => !isWithholdingRow(row));
   const rows = active.length ? active : [payment];
+  const received = allActive.length > active.length && active.length && new Set(active.map((row) => row.currency)).size === 1
+    ? Math.round(active.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100
+    : Number(payment.amount) || 0;
   const join = (values: Array<string | null | undefined>) => [...new Set(values.map((text) => String(text || '').trim()).filter(Boolean))].join(' / ');
   // En efectivo no se imprime banco ni número; el número del cheque va en su propia casilla.
   const banked = rows.filter((row) => methodGroup(String(row.method)) !== 'CASH');
@@ -97,10 +113,11 @@ export function receiptFormData(payment: PaymentReceived, customerName: string, 
     number: displayReceiptNumber(payment.number),
     customer: customerName,
     date: dateOnly(payment.date),
-    amount: Number(payment.amount) || 0,
+    amount: received,
     currency: payment.currency || baseCurrency,
     exchangeRate: rate > 1 ? rate : null,
     concept: receiptConcept(payment, invoiceNumber, history),
+    withholdingNote: withholdingNote(allActive, payment.currency || baseCurrency),
     method: String(payment.method || ''),
     methods: rows.map((row) => String(row.method || '')),
     bankName: join(banked.map((row) => String(row.bankAccount?.bankName || ''))),
@@ -119,12 +136,28 @@ const MULTI_NOTE = /^(?:Anticipo del pago|Pago) a varias facturas \(([^)]*)\)/;
  */
 export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceived[], customerName: string, baseCurrency: string): ReceiptFormData {
   const single = receiptFormData(payment, customerName, baseCurrency, all);
+  // Recibo único ya armado por la lista: cada factura dice si la cancela o la abona según haya quedado pagada.
+  const listed = (payment as any).receiptInvoices as Array<{ number: string; concept?: string }> | undefined;
+  if (listed && listed.length > 1) {
+    const named = (verb: string) => listed.filter((item) => item.concept === verb).map((item) => shortInvoiceNumber(item.number));
+    const cancels = named('CANCELA');
+    const pays = named('ABONA');
+    const advance = Number((payment as any).receiptAdvance) || 0;
+    const parts = [
+      cancels.length ? `CANCELA FACTURA${cancels.length > 1 ? 'S' : ''} ${cancels.join(', ')}` : '',
+      pays.length ? `ABONA A FACTURA${pays.length > 1 ? 'S' : ''} ${pays.join(', ')}` : '',
+      advance > 0 ? `ANTICIPA ${formatCurrencyAmount(advance, single.currency || 'NIO')} A FAVOR DEL CLIENTE` : '',
+    ].filter(Boolean);
+    return { ...single, concept: parts.join(' · ') || single.concept };
+  }
   const match = MULTI_NOTE.exec(String(payment.notes || ''));
   if (!match) return single;
   const day = dateOnly(payment.date);
   const siblings = all.filter((row) => row.isActive !== false && (MULTI_NOTE.exec(String(row.notes || ''))?.[1] === match[1])
     && dateOnly(row.date) === day && String(row.reference || '') === String(payment.reference || ''));
-  const rows = siblings.some((row) => row.id === payment.id) ? siblings : [payment, ...siblings];
+  const allRows = siblings.some((row) => row.id === payment.id) ? siblings : [payment, ...siblings];
+  const flat = allRows.flatMap((row) => (row.payments?.length ? row.payments : [row]));
+  const rows = allRows.filter((row) => !isWithholdingRow(row));
   if (rows.length < 2) return single;
   const numberOf = (row: PaymentReceived) => row.invoice?.number || row.invoiceNumber || '';
   const applied = rows.filter((row) => numberOf(row));
@@ -139,5 +172,6 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
     advanceTotal > 0 ? `ANTICIPA ${formatCurrencyAmount(advanceTotal, single.currency || 'NIO')} A FAVOR DEL CLIENTE` : '',
   ].filter(Boolean);
   const concept = parts.join(' · ') || single.concept;
-  return { ...single, number: displayReceiptNumber(rows.map((row) => row.number).sort()[0]) || single.number, amount: Math.round(rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100, concept };
+  const note = withholdingNote([...new Map(flat.map((row) => [row.id || Math.random(), row])).values()], single.currency || 'NIO') || single.withholdingNote;
+  return { ...single, withholdingNote: note, number: displayReceiptNumber(rows.map((row) => row.number).sort()[0]) || single.number, amount: Math.round(rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100, concept };
 }

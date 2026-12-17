@@ -95,6 +95,8 @@ export interface ReceiptFormData {
   reference: string;
   /** Va junto a la casilla «CK N°». */
   checkNumber?: string;
+  /** Retención del cliente («Con retención de 2% = C$ 28,080.00»): se imprime en una línea aparte del concepto. */
+  withholdingNote?: string;
 }
 
 const COMPANY = {
@@ -252,7 +254,7 @@ export function buildReceiptPages(data: ReceiptFormData, full: boolean, settings
     + part('amount', value(bigger(full, { x: 172, y: dollars ? 29 : 41, w: 52, align: 'right', size: 12 }, 13.5), formatNumber(data.amount)))
     + part('customer', value(bigger(full, { x: 48, y: 56, w: 174, size: 10.5 }, 12), data.customer))
     + part('words', value({ x: 48, y: 66, w: 174, size: 10 }, amountInWords(data.amount, data.currency).toLocaleUpperCase('es')))
-    + part('concept', at(bigger(full, { x: 50, y: 76, w: 172, h: 12, size: 10, wrap: true }, 11), escapeHtml(data.concept), 'overflow:hidden;'))
+    + part('concept', at(bigger(full, { x: 50, y: 76, w: 172, h: 15, size: 10, wrap: true }, 11), escapeHtml(data.concept) + (data.withholdingNote ? `<br>${escapeHtml(data.withholdingNote)}` : ''), 'overflow:hidden;'))
     + part('method', METHOD_BOXES.filter((box) => groups.has(box.key)).map((box) => at({ x: box.x, y: 93.8, w: 4.2, size: 11, bold: true, align: 'center' }, 'X')).join(''))
     + part('checkNumber', value(bigger(full, { x: 161, y: 94, w: 33, size: 10 }, 11), data.checkNumber || ''))
     + part('bank', value(bigger(full, { x: 38, y: 105, w: 68, size: 10 }, 11), data.bankName))
