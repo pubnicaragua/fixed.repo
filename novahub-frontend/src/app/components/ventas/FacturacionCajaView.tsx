@@ -2387,11 +2387,15 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
           <p className="text-muted-foreground max-w-md mb-6">
             {availabilityMessage.description}
           </p>
-          {canOpenRegisterManager && <Button onClick={() => setManageCajasOpen(true)} className="gap-2 rounded-xl font-bold">
-            <Settings2 className="size-4" /> Configurar caja
-          </Button>}
+          {canOpenRegisterManager ? (
+            <Button onClick={() => setManageCajasOpen(true)} className="gap-2 rounded-xl font-bold">
+              <Settings2 className="size-4" /> Configurar caja
+            </Button>
+          ) : (
+            <p className="text-sm font-bold text-destructive" role="status">Sin permiso para configurar cajas</p>
+          )}
         </div>
-        <AdministrarCajasModal
+        {canOpenRegisterManager && <AdministrarCajasModal
           open={manageCajasOpen}
           onOpenChange={setManageCajasOpen}
           onRegistersChanged={() => {
@@ -2399,7 +2403,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
             setActiveSession(null);
           }}
           permissionModule="RETAIL_CASH_CONTROL"
-        />
+        />}
       </>
     );
   }
