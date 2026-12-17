@@ -28,7 +28,7 @@ const LINK_LABEL: Record<FuelTraceRow['linkStatus'], string> = {
 
 const isoDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const day = (value: string | null) => (value ? String(value).slice(0, 10).split('-').reverse().join('/') : '—');
-const money = (value: number | null | undefined, currency: string | null) => (value == null ? '—' : formatCurrencyAmount(value, currency || 'NIO'));
+const money = (value: number | null | undefined, currency: string | null, decimals?: number) => (value == null ? '—' : formatCurrencyAmount(value, currency || 'NIO', false, decimals));
 
 /**
  * Ventas con su compra para contabilidad. Solo existe si el superadmin habilitó la función para la empresa y el rol puede ver
@@ -53,7 +53,10 @@ const matchesStatus = (row: FuelTraceRow, status: StatusFilter) => {
 const EXCEL_AMOUNTS: Record<string, (row: FuelTraceRow) => number | null> = {
   'Precio venta': (row) => row.saleUnitPrice,
   'Total venta': (row) => row.saleTotal,
+  'Precio base': (row) => row.basePrice,
+  'Precio flete': (row) => row.freightPrice,
   'Precio compra': (row) => row.purchaseUnitPrice,
+  'Margen por galón': (row) => row.unitMargin,
   'Compra de lo vendido': (row) => row.purchaseAmount,
   'Venta sin IVA': (row) => row.saleNet,
   'Ganancia bruta': (row) => row.grossProfit,
@@ -101,6 +104,10 @@ function FuelTraceTable() {
     ['Producto', (row) => row.product],
     ['Cantidad', (row) => row.quantity],
     ['Precio venta', (row) => money(row.saleUnitPrice, row.saleCurrency, 4)],
+    ...(showTripCost ? ([
+      ['Precio base', (row: FuelTraceRow) => money(row.basePrice, row.saleCurrency, 4)],
+      ['Precio flete', (row: FuelTraceRow) => money(row.freightPrice, row.saleCurrency, 4)],
+    ] as Array<[string, (row: FuelTraceRow) => string]>) : []),
     ['Total venta', (row) => money(row.saleTotal, row.saleCurrency)],
     ['Origen', (row) => row.origin || '—'],
     ['Pedido proveedor', (row) => row.supplierOrderCode || '—'],
@@ -109,6 +116,7 @@ function FuelTraceTable() {
     ['Factura proveedor', (row) => row.supplierInvoiceNumber || '—'],
     ['Fecha compra', (row) => day(row.purchaseDate)],
     ['Precio compra', (row) => money(row.purchaseUnitPrice, row.purchaseCurrency, 4)],
+    ['Margen por galón', (row) => money(row.unitMargin, row.saleCurrency, 4)],
     ['Compra de lo vendido', (row) => money(row.purchaseAmount, row.purchaseCurrency)],
     ['Venta sin IVA', (row) => money(row.saleNet, row.saleCurrency)],
     ['Ganancia bruta', (row) => money(row.grossProfit, row.saleCurrency)],
