@@ -338,7 +338,7 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
                     {fuelTrace && <datalist id={id('pedidos-lista')}>{(supplierOrders.data || []).map((order) => <option key={order.id} value={order.code}>{`${order.purchaseOrderNumber} · ${order.supplierName || 'Sin proveedor'}`}</option>)}</datalist>}
                     {fuelTrace && draft.supplierOrderNumber.trim() && supplierOrders.data && (() => {
                       const linked = findSupplierOrder(draft.supplierOrderNumber);
-                      return <p className={`mt-1 text-[10px] ${linked ? 'text-emerald-600' : 'text-amber-600'}`}>{linked ? `Vinculado a ${linked.purchaseOrderNumber} · ${linked.supplierName || 'Sin proveedor'}` : 'Ninguna orden de compra tiene este código todavía.'}</p>;
+                      return <p role={linked ? undefined : 'alert'} className={linked ? 'mt-1 text-[10px] text-emerald-600' : 'mt-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[12px] font-semibold text-destructive'}>{linked ? `Vinculado a ${linked.purchaseOrderNumber} · ${linked.supplierName || 'Sin proveedor'}` : 'Este pedido no existe en Compras. Revisa el código: sin él esta venta no tendrá su compra ni su ganancia por galón en el reporte.'}</p>;
                     })()}
                   </Field>
                   <Field label="Proveedor" htmlFor={id('proveedor')}>
