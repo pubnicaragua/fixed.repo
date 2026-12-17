@@ -160,7 +160,7 @@ export const flotaService = {
   saveTrip: (sourceType: TripSourceType, sourceId: string, data: TripCostInput) => api.put<SavedTripCost & { summary: TripCostResult }>(`/fleet/trips/${sourceType}/${sourceId}`, data),
   removeTrip: (sourceType: TripSourceType, sourceId: string, lineId = '') => api.delete<{ deleted: number }>(`/fleet/trips/${sourceType}/${sourceId}?lineId=${encodeURIComponent(lineId)}`),
   /** Compras con código de pedido del proveedor (sin precios) y reporte de ventas con su compra. */
-  supplierOrders: (signal?: AbortSignal) => api.get<SupplierOrderOption[]>('/fleet/supplier-orders', { signal }),
+  supplierOrders: (signal?: AbortSignal, search?: string) => api.get<SupplierOrderOption[]>('/fleet/supplier-orders', { params: search ? { search } : undefined, signal }),
   pendingTripCosts: (signal?: AbortSignal) => api.get<PendingTripCosts>('/fleet/trips/pending-costs', { signal }),
   linkedSales: (purchaseOrderId: string, signal?: AbortSignal) => api.get<{ code: string | null; sales: LinkedSale[] }>(`/fleet/supplier-orders/${purchaseOrderId}/linked-sales`, { signal }),
   fuelTrace: (params: { dateFrom?: string; dateTo?: string; search?: string }, signal?: AbortSignal) => api.get<FuelTraceReportData>('/fleet/reports/fuel-trace', { params, signal }),

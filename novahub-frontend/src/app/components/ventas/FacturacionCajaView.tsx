@@ -2391,6 +2391,15 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
             <Settings2 className="size-4" /> Configurar caja
           </Button>}
         </div>
+        <AdministrarCajasModal
+          open={manageCajasOpen}
+          onOpenChange={setManageCajasOpen}
+          onRegistersChanged={() => {
+            loadInitialData();
+            setActiveSession(null);
+          }}
+          permissionModule="RETAIL_CASH_CONTROL"
+        />
       </>
     );
   }

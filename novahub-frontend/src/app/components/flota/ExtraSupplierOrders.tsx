@@ -3,6 +3,18 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import type { SupplierOrderOption } from '../../services/flota.service';
 
+export type SupplierCodeStatus = 'EMPTY' | 'CHECKING' | 'MISSING' | SupplierOrderOption;
+
+/** Aviso bajo un código de pedido: la compra a la que se vincula, o el bloqueo si no existe en Compras. */
+export function SupplierCodeHint({ status }: { status: SupplierCodeStatus }) {
+  if (status === 'EMPTY') return null;
+  if (status === 'CHECKING') return <p className="mt-1 text-[10px] text-muted-foreground" role="status">Buscando en Compras…</p>;
+  if (status === 'MISSING') {
+    return <p role="alert" className="mt-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[12px] font-semibold text-destructive">Este pedido no existe en Compras. No se podrá guardar hasta corregir el código: sin esa compra la venta no tendría su costo ni su ganancia por galón.</p>;
+  }
+  return <p className="mt-1 text-[10px] text-emerald-600">Vinculado a {status.purchaseOrderNumber} · {status.supplierName || 'Sin proveedor'}</p>;
+}
+
 export interface SupplierOrderRow { supplierOrderNumber: string; remisionNumber: string; quantity: string }
 
 interface Props {
@@ -10,6 +22,8 @@ interface Props {
   mainQuantity: string;
   rows: SupplierOrderRow[];
   options: SupplierOrderOption[] | undefined;
+  /** Qué dice la búsqueda en Compras de un código: aún buscando, no existe o la compra encontrada. */
+  statusOf: (code: string) => SupplierCodeStatus;
   disabled?: boolean;
   idPrefix: string;
   onChange: (change: { supplierOrderQuantity?: string; extraOrders?: SupplierOrderRow[] }) => void;
@@ -18,14 +32,9 @@ interface Props {
 const amount = (value: string) => Number(value) || 0;
 
 /** Pedidos adicionales del proveedor para una sola venta: cada uno con su remisión y los galones que aporta. */
-export function ExtraSupplierOrders({ mainQuantity, rows, options, disabled, idPrefix, onChange }: Props) {
+export function ExtraSupplierOrders({ mainQuantity, rows, options, statusOf, disabled, idPrefix, onChange }: Props) {
   const total = rows.reduce((sum, row) => sum + amount(row.quantity), amount(mainQuantity));
   const update = (index: number, change: Partial<SupplierOrderRow>) => onChange({ extraOrders: rows.map((row, i) => (i === index ? { ...row, ...change } : row)) });
-  const hint = (code: string) => {
-    if (!code.trim() || !options) return null;
-    const linked = options.find((option) => option.code.trim().toLowerCase() === code.trim().toLowerCase());
-    return <p role={linked ? undefined : 'alert'} className={linked ? 'mt-1 text-[10px] text-emerald-600' : 'mt-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[12px] font-semibold text-destructive'}>{linked ? `Vinculado a ${linked.purchaseOrderNumber} · ${linked.supplierName || 'Sin proveedor'}` : 'Este pedido no existe en Compras. Revisa el código: sin él esta venta no tendrá su compra ni su ganancia por galón en el reporte.'}</p>;
-  };
 
   return (
     <div className="space-y-2 rounded-xl border border-dashed border-border p-3" data-testid="extra-supplier-orders">
@@ -39,7 +48,7 @@ export function ExtraSupplierOrders({ mainQuantity, rows, options, disabled, idP
         <div key={index} className="grid items-start gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
           <div>
             <Input aria-label={`Pedido del proveedor ${index + 2}`} placeholder="Pedido del proveedor Nº" disabled={disabled} maxLength={40} value={row.supplierOrderNumber} onChange={(event) => update(index, { supplierOrderNumber: event.target.value })} list={`${idPrefix}-pedidos-lista`} className="h-9" />
-            {hint(row.supplierOrderNumber)}
+            <SupplierCodeHint status={statusOf(row.supplierOrderNumber)} />
           </div>
           <Input aria-label={`Remisión del pedido ${index + 2}`} placeholder="Remisión Nº" disabled={disabled} maxLength={40} value={row.remisionNumber} onChange={(event) => update(index, { remisionNumber: event.target.value })} className="h-9" />
           <Input aria-label={`Galones del pedido ${index + 2}`} placeholder="Galones" type="number" min="0" step="any" inputMode="decimal" showStepper disabled={disabled} value={row.quantity} onChange={(event) => update(index, { quantity: event.target.value })} className="h-9 pr-9" />

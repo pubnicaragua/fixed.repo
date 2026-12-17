@@ -1,5 +1,6 @@
 import { Table } from "@/app/components/ui/table";
-import { ExtraSupplierOrders, type SupplierOrderRow } from './ExtraSupplierOrders';
+import { ExtraSupplierOrders, SupplierCodeHint, type SupplierCodeStatus, type SupplierOrderRow } from './ExtraSupplierOrders';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Loader2, Save, Trash2, Truck, TriangleAlert, Wand2 } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -11,7 +12,7 @@ import { canAccessModuleView } from '../../utils/moduleViewAccess';
 import { useTenantQuery } from '../../hooks/useTenantQuery';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import {
-  flotaService, type DriverType, type FleetRoute, type FleetVehicle, type PriceResult, type SavedTripCost, type TripCostInput, type TripCostResult, type TripMeta, type TripSourceType,
+  flotaService, type DriverType, type FleetRoute, type FleetVehicle, type PriceResult, type SavedTripCost, type SupplierOrderOption, type TripCostInput, type TripCostResult, type TripMeta, type TripSourceType,
 } from '../../services/flota.service';
 import { hrService } from '../../services/hr.service';
 import { suppliersService } from '../../services/compras.service';
@@ -169,6 +170,28 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
   const fuelTrace = tenantFeatures.has('SALES_FUEL_TRACE_REPORT');
   const supplierOrders = useTenantQuery(['fleet', 'supplier-orders'], (signal) => flotaService.supplierOrders(signal), { enabled: enabled && fuelTrace, retry: false });
   const findSupplierOrder = (code: string) => (supplierOrders.data || []).find((order) => order.code.trim().toLowerCase() === code.trim().toLowerCase());
+  // Buscador en toda la empresa (no solo las compras recientes): cada código escrito se consulta en Compras tras una pausa al teclear.
+  const typedCodes = [...new Set([draft.supplierOrderNumber, ...draft.extraOrders.map((row) => row.supplierOrderNumber)].map((code) => code.trim().toLowerCase()).filter(Boolean))];
+  const codesKey = useDebouncedValue(typedCodes.join('\u0001'), 400);
+  const codeLookup = useTenantQuery(['fleet', 'supplier-orders', 'check', codesKey], async (signal) => {
+    const found: Record<string, SupplierOrderOption | null> = {};
+    await Promise.all(codesKey.split('\u0001').filter(Boolean).map(async (code) => {
+      const matches = await flotaService.supplierOrders(signal, code);
+      found[code] = matches.find((order) => order.code.trim().toLowerCase() === code) || null;
+    }));
+    return found;
+  }, { enabled: enabled && fuelTrace && Boolean(codesKey), retry: false });
+  const codeStatus = (code: string): SupplierCodeStatus => {
+    const key = code.trim().toLowerCase();
+    if (!key) return 'EMPTY';
+    const result = codeLookup.data?.[key];
+    if (result) return result;
+    if (codeLookup.isError) return 'EMPTY'; // si la búsqueda falla no se bloquea aquí; el servidor igual valida al guardar
+    return codeLookup.data && key in codeLookup.data ? 'MISSING' : 'CHECKING';
+  };
+  // Con la trazabilidad activa no se guarda un pedido que Compras no conoce.
+  const hasMissingCode = fuelTrace && typedCodes.some((code) => codeStatus(code) === 'MISSING');
+  const checkingCodes = fuelTrace && typedCodes.some((code) => codeStatus(code) === 'CHECKING');
   const remissionOptions = useTenantQuery(['fleet', 'remission-options'], (signal) => flotaService.remissionOptions(signal), { enabled: enabled && !full, retry: false });
   const vehicles = { data: full ? fullVehicles.data : remissionOptions.data?.vehicles as unknown as FleetVehicle[] | undefined };
   const routes = { data: full ? fullRoutes.data : remissionOptions.data?.routes.map((route) => ({ ...route, rate: 0, rateUnit: 'PER_TRIP' as const, distanceKm: null })) as unknown as FleetRoute[] | undefined };
@@ -336,10 +359,7 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
                   <Field label="Remisión Nº" htmlFor={id('remision')}><Input id={id('remision')} disabled={disabled} value={draft.remisionNumber} onChange={(event) => set({ remisionNumber: event.target.value })} placeholder="Ej.: 30718" /></Field>
                   <Field label="Pedido del proveedor Nº" htmlFor={id('pedido')} hint="El código del pedido en Puma u otro proveedor."><Input id={id('pedido')} disabled={disabled} value={draft.supplierOrderNumber} onChange={(event) => { const linked = findSupplierOrder(event.target.value); set({ supplierOrderNumber: event.target.value, ...(linked?.supplierName ? { supplierName: linked.supplierName } : {}) }); }} placeholder="Ej.: 5010" list={fuelTrace ? id('pedidos-lista') : undefined} />
                     {fuelTrace && <datalist id={id('pedidos-lista')}>{(supplierOrders.data || []).map((order) => <option key={order.id} value={order.code}>{`${order.purchaseOrderNumber} · ${order.supplierName || 'Sin proveedor'}`}</option>)}</datalist>}
-                    {fuelTrace && draft.supplierOrderNumber.trim() && supplierOrders.data && (() => {
-                      const linked = findSupplierOrder(draft.supplierOrderNumber);
-                      return <p role={linked ? undefined : 'alert'} className={linked ? 'mt-1 text-[10px] text-emerald-600' : 'mt-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[12px] font-semibold text-destructive'}>{linked ? `Vinculado a ${linked.purchaseOrderNumber} · ${linked.supplierName || 'Sin proveedor'}` : 'Este pedido no existe en Compras. Revisa el código: sin él esta venta no tendrá su compra ni su ganancia por galón en el reporte.'}</p>;
-                    })()}
+                    {fuelTrace && <SupplierCodeHint status={codeStatus(draft.supplierOrderNumber)} />}
                   </Field>
                   <Field label="Proveedor" htmlFor={id('proveedor')}>
                     {suppliers.data && suppliers.data.length > 0 ? (
@@ -379,7 +399,7 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
                 </div>
                 {fuelTrace && (
                   <div className="mt-3">
-                    <ExtraSupplierOrders mainQuantity={draft.supplierOrderQuantity} rows={draft.extraOrders} options={supplierOrders.data} disabled={disabled} idPrefix={id('extra')} onChange={(change) => set(change)} />
+                    <ExtraSupplierOrders mainQuantity={draft.supplierOrderQuantity} rows={draft.extraOrders} options={supplierOrders.data} statusOf={codeStatus} disabled={disabled} idPrefix={id('extra')} onChange={(change) => set(change)} />
                   </div>
                 )}
               </div>
@@ -491,7 +511,7 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {calculating && full && <span className="mr-auto flex items-center gap-1.5 text-[12px] text-muted-foreground"><Loader2 className="size-3.5 animate-spin" aria-hidden="true" />Calculando…</span>}
                   {savedRow && <Button type="button" variant="outline" size="sm" onClick={() => void remove()} disabled={saving}><Trash2 className="size-4" aria-hidden="true" />Quitar datos del viaje</Button>}
-                  <Button type="button" size="sm" onClick={() => void save()} disabled={saving || (full && !result)}>{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" aria-hidden="true" />}{full ? 'Guardar costo del viaje' : 'Guardar remisión'}</Button>
+                  <Button type="button" size="sm" onClick={() => void save()} disabled={saving || (full && !result) || hasMissingCode || checkingCodes}>{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" aria-hidden="true" />}{full ? 'Guardar costo del viaje' : 'Guardar remisión'}</Button>
                 </div>
               )}
             </>
