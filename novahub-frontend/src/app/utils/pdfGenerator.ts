@@ -1969,6 +1969,7 @@ async function generateSalesPaymentVoucherPDF({
   settings,
   save = true,
   copies = 1,
+  rollWidthMm,
 }: {
   document: any;
   tenantName: string;
@@ -1978,6 +1979,8 @@ async function generateSalesPaymentVoucherPDF({
   settings: Record<string, any>;
   save?: boolean;
   copies?: number;
+  /** Ancho real del rollo en mm cuando no es de 58 ni de 80 (p. ej. 76 mm de la Bixolon). */
+  rollWidthMm?: number;
 }) {
   if (save) ensurePdfBrowserPreview(SALES_TRANSACTION_TITLES.payment);
   const rows = getPaymentVoucherRows(transaction);
@@ -2031,8 +2034,8 @@ async function generateSalesPaymentVoucherPDF({
   });
 
   if (isRoll) {
-    const width = format === 'roll-58' ? 58 : 80;
-    const margin = width === 58 ? 3 : 4;
+    const width = rollWidthMm && rollWidthMm >= 50 && rollWidthMm <= 120 ? rollWidthMm : format === 'roll-58' ? 58 : 80;
+    const margin = width <= 58 ? 3 : 4;
     const contentWidth = width - margin * 2;
     const probe = new jsPDF({ unit: 'mm', format: [width, 1000], orientation: 'portrait' });
     probe.setFont(fontName, 'normal');
@@ -2550,6 +2553,7 @@ export async function previewSalesTransactionPDF({
   withImages = true,
   autoPrint = false,
   copies = 1,
+  rollWidthMm,
 }: {
   document: any | Promise<any>;
   tenantName: string;
@@ -2560,6 +2564,7 @@ export async function previewSalesTransactionPDF({
   withImages?: boolean;
   autoPrint?: boolean;
   copies?: number;
+  rollWidthMm?: number;
 }) {
   const title = SALES_TRANSACTION_TITLES[documentType];
   const previewSession = ensurePdfBrowserPreview(title);
@@ -2577,6 +2582,7 @@ export async function previewSalesTransactionPDF({
       save: false,
       withImages,
       copies,
+      rollWidthMm,
     });
     const fileName = buildSalesPdfFileName(documentType, transaction?.number, format);
     // El PDF ya fue generado en el navegador. Subirlo otra vez al backend
@@ -2659,6 +2665,8 @@ export async function printSalesPaymentTicket({
     tenantLogo,
     documentType: 'payment',
     format: 'roll-80',
+    // Impresora Bixolon de 76 mm (papel continuo 76 × 3276 mm): el ticket mide lo mismo que el papel, con el logo dentro del documento.
+    rollWidthMm: 76,
     autoPrint: true,
     copies: Math.max(1, Math.min(99, Math.floor(Number(copies) || 1))),
   });
@@ -2675,6 +2683,7 @@ export async function generateSalesTransactionPDF({
   designOverride,
   withImages = true,
   copies = 1,
+  rollWidthMm,
 }: {
   document: any;
   tenantName: string;
@@ -2686,6 +2695,7 @@ export async function generateSalesTransactionPDF({
   designOverride?: any;
   withImages?: boolean;
   copies?: number;
+  rollWidthMm?: number;
 }) {
   if (save) ensurePdfBrowserPreview(SALES_TRANSACTION_TITLES[documentType]);
   const invoiceHasInstallmentCredit = documentType === 'invoice'
@@ -2750,6 +2760,7 @@ export async function generateSalesTransactionPDF({
       settings: paymentDesign?.settings || {},
       save,
         copies,
+      rollWidthMm,
     });
   }
   if (renderFormat === 'roll-58' || renderFormat === 'roll-80') {
