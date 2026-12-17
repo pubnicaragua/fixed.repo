@@ -62,7 +62,7 @@ import { formatSalesAmount, getConfiguredPriceForVariant, getMissingSalesPriceMe
 import { getLegacySalesExtraCostFields, getSalesExtraChargesAmount, getSalesExtraChargesPayload, normalizeSalesExtraCharges, type SalesExtraChargeLine } from '../../utils/salesCharges';
 import { getSalesInvoiceStatusColor } from '../../utils/salesStatus';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
-import { computeWithholding, displayedLineAmount, storedFromDisplayedAmount, emptyWithholding, isWithholdingActive, parseWithholdingPercent, withWithholdingLine, WITHHOLDING_METHOD, type WithholdingConfig } from '../../utils/paymentWithholding';
+import { computeWithholding, displayedLineAmount, storedFromDisplayedAmount, emptyWithholding, isWithholdingActive, splitWithheld, withWithholdingLine, WITHHOLDING_METHOD, type WithholdingConfig } from '../../utils/paymentWithholding';
 import { isBankPaymentMethod, requiresPaymentReference, isCardPaymentMethod, calculateCardCommission, formatCommissionPercent } from '../../utils/paymentMethods';
 import { getPdfDesign, generateEstimatePDF, renderCuratedTemplateToPdf } from '../../utils/pdfGenerator';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
@@ -712,7 +712,6 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       return [...others, ...(withWithholdingLine(money, config, { currency, exchangeRate: rate }) as PosPaymentLine[])];
     }
     // Monedas mezcladas: la retención se calcula y registra en moneda base.
-    const percent = parseWithholdingPercent(config)!;
     const enteredBase = roundPaymentAmount(money.reduce((sum, payment) => sum + getPaymentLineBase(payment, fallbackCurrency), 0));
     const { withheld } = computeWithholding(enteredBase, config);
     if (withheld <= 0) return lines;
@@ -724,7 +723,8 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       remaining = roundPaymentAmount(remaining - take);
       return { ...payment, amount: roundPaymentAmount(Number(payment.amount || 0) * (lineBase > 0 ? 1 - take / lineBase : 0)) };
     }).reverse().filter((payment) => Number(payment.amount || 0) > 0);
-    return [...others, ...adjusted, { method: WITHHOLDING_METHOD, amount: withheld, currency: baseCurrency as PaymentCurrency, exchangeRate: 1, withholdingPercent: percent } as PosPaymentLine];
+    // Una línea por tipo de retención (DGI / IMI), cada una con su porcentaje y su cuenta contable.
+    return [...others, ...adjusted, ...splitWithheld(withheld, config).map((part) => ({ method: WITHHOLDING_METHOD, amount: part.amount, currency: baseCurrency as PaymentCurrency, exchangeRate: 1, withholdingPercent: part.percent, withholdingKind: part.kind } as PosPaymentLine))];
   };
 
   // La retención se reinicia al abrir/cerrar cada diálogo de cobro (ajuste de estado durante el render).

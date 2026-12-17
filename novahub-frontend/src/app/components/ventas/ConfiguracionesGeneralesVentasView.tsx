@@ -17,11 +17,12 @@ export function ConfiguracionesGeneralesVentasView() {
   const settingsQuery = useSalesGeneralSettings();
   const [saving, setSaving] = useState(false);
   const enabled = settingsQuery.data?.allowCreditWithoutCustomerLimit === true;
+  const withholdingsEnabled = settingsQuery.data?.paymentWithholdingsEnabled === true;
 
-  const save = async (allowCreditWithoutCustomerLimit: boolean) => {
+  const save = async (changes: { allowCreditWithoutCustomerLimit?: boolean; paymentWithholdingsEnabled?: boolean }) => {
     setSaving(true);
     try {
-      const settings = await salesGeneralSettingsService.save({ allowCreditWithoutCustomerLimit });
+      const settings = await salesGeneralSettingsService.save(changes);
       queryClient.setQueryData(salesGeneralSettingsQueryKey(tenantId), settings);
       toast.success('Configuración general de ventas guardada.');
     } catch (error) {
@@ -64,8 +65,30 @@ export function ConfiguracionesGeneralesVentasView() {
               className="shrink-0"
               checked={enabled}
               disabled={saving || settingsQuery.isLoading}
-              onCheckedChange={(value) => void save(value)}
+              onCheckedChange={(value) => void save({ allowCreditWithoutCustomerLimit: value })}
               aria-label="Permitir crédito sin límite configurado"
+            />
+          </div>
+        )}
+        {settingsQuery.data && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <label htmlFor="sales-payment-withholdings" className="cursor-pointer text-sm font-semibold">
+                Retenciones en pagos (DGI e IMI)
+              </label>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                Muestra en los formularios de cobro (pagos, pago a varias facturas, facturas y caja) las opciones de
+                retención DGI e IMI que el cliente aplica al pagar. Si está apagado, esas opciones no aparecen y no se
+                pueden registrar retenciones. Los cobros con retención ya registrados no cambian.
+              </p>
+            </div>
+            <Switch
+              id="sales-payment-withholdings"
+              className="shrink-0"
+              checked={withholdingsEnabled}
+              disabled={saving || settingsQuery.isLoading}
+              onCheckedChange={(value) => void save({ paymentWithholdingsEnabled: value })}
+              aria-label="Habilitar retenciones en pagos"
             />
           </div>
         )}

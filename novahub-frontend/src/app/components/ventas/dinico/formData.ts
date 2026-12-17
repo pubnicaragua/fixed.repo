@@ -86,13 +86,21 @@ export function receiptConcept(payment: PaymentReceived, invoiceNumber?: string 
 
 const isWithholdingRow = (row: PaymentReceived) => String(row.method || '').toUpperCase() === 'WITHHOLDING';
 
-/** «Con retención de 2% = C$ 28,080.00»: lo que el cliente retuvo; no es dinero recibido y no suma al recibo. */
+/**
+ * «Con retención DGI de 2% = C$ 28,080.00 · Retención IMI de 1% = C$ 14,040.00»: lo que el cliente retuvo, por tipo
+ * (DGI o IMI; una línea sin tipo es DGI). No es dinero recibido y no suma al recibo.
+ */
 export function withholdingNote(rows: PaymentReceived[], currency: string) {
   const held = rows.filter((row) => row.isActive !== false && isWithholdingRow(row) && Number(row.amount) > 0);
   if (!held.length) return '';
-  const total = Math.round(held.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100;
-  const percents = [...new Set(held.map((row) => Number(row.withholdingPercent) || 0).filter((value) => value > 0).map((value) => String(Number(value.toFixed(4)))))];
-  return `Con retención${percents.length ? ` de ${percents.join(' / ')}%` : ''} = ${formatCurrencyAmount(total, currency || 'NIO')}`;
+  const segments = (['DGI', 'IMI'] as const).map((kind) => {
+    const ofKind = held.filter((row) => (String(row.withholdingKind || '').toUpperCase() === 'IMI' ? 'IMI' : 'DGI') === kind);
+    if (!ofKind.length) return '';
+    const total = Math.round(ofKind.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100;
+    const percents = [...new Set(ofKind.map((row) => Number(row.withholdingPercent) || 0).filter((value) => value > 0).map((value) => String(Number(value.toFixed(4)))))];
+    return `${kind}${percents.length ? ` de ${percents.join(' / ')}%` : ''} = ${formatCurrencyAmount(total, currency || 'NIO')}`;
+  }).filter(Boolean);
+  return segments.map((segment, index) => (index === 0 ? `Con retención ${segment}` : `Retención ${segment}`)).join(' · ');
 }
 
 export function receiptFormData(payment: PaymentReceived, customerName: string, baseCurrency: string, history: PaymentReceived[] = []): ReceiptFormData {

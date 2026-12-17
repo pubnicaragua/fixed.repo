@@ -259,6 +259,8 @@ export interface PosPaymentLine {
   amount: number;
   /** Solo en líneas `WITHHOLDING`: porcentaje que retuvo el cliente. */
   withholdingPercent?: number;
+  /** Solo en líneas `WITHHOLDING`: tipo de retención (DGI o IMI). Vacío = DGI. */
+  withholdingKind?: 'DGI' | 'IMI';
   currency?: 'NIO' | 'USD';
   exchangeRate?: number;
   reference?: string;

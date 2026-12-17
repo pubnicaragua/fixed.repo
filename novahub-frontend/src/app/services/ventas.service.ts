@@ -371,11 +371,13 @@ export interface SalesNumberingSettings {
 
 export interface SalesGeneralSettings {
   allowCreditWithoutCustomerLimit: boolean;
+  /** Habilita las retenciones del cliente (DGI / IMI) en los formularios de cobro. Apagado por defecto. */
+  paymentWithholdingsEnabled: boolean;
 }
 
 export const salesGeneralSettingsService = {
   get: () => api.get<SalesGeneralSettings>('/sales/general-settings'),
-  save: (data: SalesGeneralSettings) => api.put<SalesGeneralSettings>('/sales/general-settings', data),
+  save: (data: Partial<SalesGeneralSettings>) => api.put<SalesGeneralSettings>('/sales/general-settings', data),
 };
 
 export const invoicesService = {

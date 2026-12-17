@@ -761,6 +761,8 @@ export interface PaymentReceived {
   cardCommissionPercent?: number | null;
   /** Porcentaje de una línea de retención (método WITHHOLDING). */
   withholdingPercent?: number | string | null;
+  /** Tipo de una línea de retención: DGI (IR/IVA) o IMI (alcaldía). Vacío = DGI. */
+  withholdingKind?: 'DGI' | 'IMI' | string | null;
   cardCommissionAmount?: number | null;
   cardCommissionBaseAmount?: number | null;
   salesAccountingEnabledAtCreation?: boolean | null;

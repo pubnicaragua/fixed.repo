@@ -194,7 +194,13 @@ function groupReceivedPayments(
     const isWithholdingRow = (row: PaymentReceived) => String(row.method || '').toUpperCase() === 'WITHHOLDING';
     const moneyRows = effective.filter((row) => !isWithholdingRow(row));
     const moneyChildren = children.filter((row) => !isWithholdingRow(row));
-    const withholdingPercent = Number(effective.find(isWithholdingRow)?.withholdingPercent || 0);
+    // Etiqueta por tipo: «DGI 2% + IMI 1%» (una línea sin tipo es DGI).
+    const withholdingTag = (['DGI', 'IMI'] as const).map((kind) => {
+      const row = effective.find((item) => isWithholdingRow(item) && (String(item.withholdingKind || '').toUpperCase() === 'IMI' ? 'IMI' : 'DGI') === kind);
+      if (!row) return '';
+      const percent = Number(row.withholdingPercent || 0);
+      return `${kind}${percent > 0 ? ` ${percent}%` : ''}`;
+    }).filter(Boolean).join(' + ');
     const first = effective.find((row) => row.invoice?.number && receiptKeyOf(row) && !isWithholdingRow(row)) || effective.find((row) => row.invoice?.number && receiptKeyOf(row)) || moneyRows[0] || effective[0] || ordered[0];
     // El recibo muestra lo que realmente se cobró: la retención no suma al total ni cuenta como forma de pago.
     const receivedRows = moneyRows.length ? moneyRows : effective;
@@ -217,7 +223,7 @@ function groupReceivedPayments(
       : isMixed
       ? hasPartialSettlement && invoiceStatus === 'PAID' ? 'Pago mixto · liquidado' : hasPartialSettlement ? 'Pago mixto · parcial' : 'Pago mixto'
       : hasPartialSettlement && invoiceStatus === 'PAID' ? 'Pago parcial · liquidado' : hasPartialSettlement ? 'Pago parcial' : 'Pago único';
-    const paymentLabel = hasWithholdingRow ? `${baseLabel} · con retención${withholdingPercent > 0 ? ` ${withholdingPercent}%` : ''}` : baseLabel;
+    const paymentLabel = hasWithholdingRow ? `${baseLabel} · con retención${withholdingTag ? ` ${withholdingTag}` : ''}` : baseLabel;
 
     const isMultiInvoiceReceipt = effective.length > 1 && effective.every((row) => receiptKeyOf(row)) && receiptKeyOf(effective[0]) === receiptKeyOf(effective[effective.length - 1]);
     const receiptInvoices = isMultiInvoiceReceipt
@@ -852,6 +858,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             reference: hasPaymentReferenceField(line.method) ? line.reference : undefined,
             notes: localDoc.notes || undefined,
             withholdingPercent: String(line.method) === WITHHOLDING_METHOD ? (line as any).withholdingPercent : undefined,
+            withholdingKind: String(line.method) === WITHHOLDING_METHOD ? (line as any).withholdingKind : undefined,
             cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(line.method) ? line.cardCommissionPercent || undefined : undefined,
             cardCommissionAmount: isCardPaymentMethod(line.method) ? line.cardCommissionAmount || undefined : undefined,
             cardCommissionAccountId: isCardPaymentMethod(line.method) ? line.cardCommissionAccountId || undefined : undefined,

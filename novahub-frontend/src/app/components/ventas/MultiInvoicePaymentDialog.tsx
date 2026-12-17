@@ -18,7 +18,7 @@ import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import type { Customer, Invoice } from '../../types';
 import { formatCurrencyAmount } from '../../utils/currency';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
-import { WITHHOLDING_METHOD, computeWithholding, emptyWithholding, isWithholdingActive, parseWithholdingPercent, type WithholdingConfig } from '../../utils/paymentWithholding';
+import { WITHHOLDING_METHOD, computeWithholding, emptyWithholding, isWithholdingActive, parseWithholdingPercent, splitWithheld, type WithholdingConfig } from '../../utils/paymentWithholding';
 
 const round = (value: number) => Math.round(value * 100) / 100;
 const fmt = (value: number, currency = 'NIO') => formatCurrencyAmount(Number.isFinite(value) ? value : 0, currency);
@@ -269,7 +269,8 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
           ...(fromFavor > 0 ? [{ ...line, amount: fromFavor, method: 'CUSTOMER_BALANCE', bankAccountId: undefined, reference: undefined }] : []),
           ...(rest > 0 ? [{ ...line, amount: rest }] : []),
           // La retención salda su parte de la factura sin mover caja ni banco.
-          ...(withheld > 0 ? [{ ...line, amount: withheld, method: WITHHOLDING_METHOD, withholdingPercent: withholdingPct, bankAccountId: undefined, reference: undefined }] : []),
+          // Una línea por tipo de retención (DGI / IMI), cada una con su porcentaje y su cuenta contable.
+          ...splitWithheld(withheld, withholding).map((part) => ({ ...line, amount: part.amount, method: WITHHOLDING_METHOD, withholdingPercent: part.percent, withholdingKind: part.kind, bankAccountId: undefined, reference: undefined })),
         ];
       });
       if (advanceAmount > 0) {
