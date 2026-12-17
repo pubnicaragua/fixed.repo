@@ -99,3 +99,21 @@ export function withWithholdingLine<T extends { amount: number; method?: string 
     { ...template, method: WITHHOLDING_METHOD, amount: withheld, withholdingPercent: percent, reference: undefined, bankAccountId: undefined, accountId: undefined },
   ];
 }
+
+/**
+ * Lo que se ve en el campo «Monto» de la línea de cobro. En «No deducido» el usuario ingresa el monto completo
+ * de la factura y el campo muestra lo que realmente se recibe (monto menos la retención); en los demás casos
+ * muestra el monto tal cual. `stored` es siempre el monto ingresado (lo que salda la factura).
+ */
+export function displayedLineAmount(stored: number, config: WithholdingConfig | null | undefined, decimals = 2) {
+  if (!isWithholdingActive(config) || config.mode !== 'ON_ENTERED') return stored;
+  return computeWithholding(stored, config, decimals).received;
+}
+
+/** Inverso de `displayedLineAmount`: lo que el usuario teclea en «Monto» (cobrado) y el monto que salda la factura. */
+export function storedFromDisplayedAmount(typed: number, config: WithholdingConfig | null | undefined, decimals = 2) {
+  if (!isWithholdingActive(config) || config.mode !== 'ON_ENTERED') return typed;
+  const percent = parseWithholdingPercent(config)!;
+  if (percent >= 100 || !(typed > 0)) return typed;
+  return round(typed / (1 - percent / 100), decimals);
+}

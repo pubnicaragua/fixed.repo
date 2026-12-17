@@ -68,7 +68,7 @@ import { SALES_STATUS_COLORS, SALES_WORKFLOW_STATUS_COLORS } from '../../utils/s
 import { getInvoicePaymentPresentation, hasPaymentReferenceField, isBankPaymentMethod, requiresPaymentReference, isCardPaymentMethod, calculateCardCommission, formatCommissionPercent, paymentMethodLabel } from '../../utils/paymentMethods';
 import { getSalesAdditionalCharges } from '../../utils/salesCharges';
 import { getPaymentLineDocumentAmount } from '../../utils/paymentSettlement';
-import { appliedAmount, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
+import { appliedAmount, displayedLineAmount, storedFromDisplayedAmount, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
 import { SalesActionTooltip, SalesActionTooltips } from './SalesActionTooltip';
@@ -1956,6 +1956,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const paymentInvoiceCurrency = paymentInvoice && String(paymentInvoice.currency || baseCurrency).toUpperCase() === 'USD' ? 'USD' : 'NIO';
   // Retención del cliente: lo ingresado se traduce a lo que realmente salda la factura.
   const paymentWithholdingOn = isWithholdingActive(withholding);
+  // Con una sola línea de dinero, «Monto» muestra lo realmente recibido (el ingresado menos la retención).
+  const paymentSingleMoneyLineWithholding = paymentLines.filter((line) => line.method !== 'CUSTOMER_BALANCE').length === 1;
   const paymentLinesMixedCurrency = paymentLines.some((line) => line.currency !== paymentLines[0]?.currency);
   const paymentEnteredAmount = paymentLinesMixedCurrency
     ? paymentTotalBase
@@ -3017,7 +3019,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                         }))}
                       />
                       <div>
-                        <Input type="number" min="0.01" step="0.01" value={line.amount || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: Number(event.target.value) || 0, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(Number(event.target.value) || 0, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount } : item))} autoFocus={index === 0} placeholder="Monto" className="h-9 text-xs tabular-nums"  currencyPrecision/>
+                        <Input type="number" min="0.01" step="0.01" value={displayedLineAmount(Number(line.amount || 0), paymentSingleMoneyLineWithholding && line.method !== 'CUSTOMER_BALANCE' && paymentWithholdingOn ? withholding : null, getCurrencyDecimalPlaces()) || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const storedAmount = storedFromDisplayedAmount(Number(event.target.value) || 0, paymentSingleMoneyLineWithholding && item.method !== 'CUSTOMER_BALANCE' && paymentWithholdingOn ? withholding : null, getCurrencyDecimalPlaces()); return { ...item, amount: storedAmount, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(storedAmount, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount }; }))} autoFocus={index === 0} placeholder="Monto" className="h-9 text-xs tabular-nums"  currencyPrecision/>
                       </div>
                     </div>
                     {(salesAccountingRequired || salesFinanceEnabled) && isBankPaymentMethod(line.method, true) && <BankAccountSelect currency={line.currency} className="mt-2" allowUnlinked={!salesAccountingRequired && salesFinanceEnabled} required={salesAccountingRequired} endpoint="/bank-accounts/payment-options" value={line.bankAccountId} onChange={(bankAccountId) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, bankAccountId } : item))} onAccountSelect={(account) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, cardCommissionPercent: account?.cardCommissionPercent || 0, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(Number(item.amount || 0), account?.cardCommissionPercent || 0) : 0, cardCommissionAccountId: account?.cardCommissionAccountId || undefined } : item))} label={salesAccountingRequired ? 'Banco global de destino' : 'Banco destino (opcional)'} />}
@@ -3841,13 +3843,13 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   <div data-invoice-label="Cantidad" className="invoice-line-quantity min-w-0">
                     <QuantityInput aria-label={`Cantidad de la línea ${idx + 1}`} max={resolveItemType(item) === 'SERVICE' || getItemStock(item) === null ? 1000000 : Math.max(0, getItemStock(item) ?? 0)} value={Number(item.quantity) || ''} placeholder="1" stepperWrapperClassName="h-8"
                       onChange={(e) => {
-                        let newQty = Number(e.target.value);
+                        const newQty = Number(e.target.value);
                         const p = findProductForItem(item);
                         const availableStock = getItemStock(item, p);
                         if (p && resolveItemType(item) !== 'SERVICE' && availableStock !== null && newQty > availableStock) {
-                          toast.warning(`Stock insuficiente en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
-                          if (availableStock <= 0) return;
-                          newQty = availableStock;
+                          // No se ajusta la cantidad en silencio: se rechaza el valor y se conserva la anterior.
+                          toast.error(`Stock insuficiente para ${item.description || 'el producto'} en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
+                          return;
                         }
                         const newItems = [...(localDoc.items || [])];
                         newItems[idx] = { ...newItems[idx], quantity: newQty, total: newQty * Number(newItems[idx].unitPrice || 0) };

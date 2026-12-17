@@ -10,7 +10,7 @@ const source = readFileSync(fileURLToPath(new URL('../src/app/utils/paymentWithh
 const js = ts.transpileModule(source, { compilerOptions: { module: 'commonjs', target: 'es2020' } }).outputText;
 const mod = { exports: {} };
 new Function('module', 'exports', 'require', js)(mod, mod.exports, () => ({}));
-const { computeWithholding, withWithholdingLine, isWithholdingActive, parseWithholdingPercent } = mod.exports;
+const { computeWithholding, withWithholdingLine, isWithholdingActive, parseWithholdingPercent, displayedLineAmount, storedFromDisplayedAmount } = mod.exports;
 
 const on = (percent, mode) => ({ enabled: true, percent: String(percent), mode });
 
@@ -45,4 +45,9 @@ assert.deepEqual(net.map((l) => [l.method, l.amount]), [['CASH', 98], ['WITHHOLD
 // Sin retención: las líneas pasan intactas.
 const same = [{ ...base, method: 'CASH', amount: 10 }];
 assert.equal(withWithholdingLine(same, { enabled: false, percent: '', mode: 'ON_ENTERED' }, base), same);
+// El campo «Monto» muestra lo recibido en «No deducido» y se convierte de vuelta al monto que salda la factura.
+assert.equal(displayedLineAmount(3990750, on(2, 'ON_ENTERED')), 3910935);
+assert.equal(storedFromDisplayedAmount(3910935, on(2, 'ON_ENTERED')), 3990750);
+assert.equal(displayedLineAmount(98, on(2, 'DEDUCTED')), 98);
+assert.equal(displayedLineAmount(100, null), 100);
 console.log('Retención en cobros: OK');

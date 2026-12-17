@@ -1486,14 +1486,15 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                       value={Number(item.quantity) || ''} 
                       placeholder="1"
                       onChange={(e) => {
-                        let newQty = Number(e.target.value);
+                        const newQty = Number(e.target.value);
                         const p = products.find(x => x.id === item.productId);
                         const availableStock = p && resolveItemType(item) !== 'SERVICE'
                           ? getProductStockForSalesWarehouse(p, item.warehouseId || localDoc?.warehouseId, item.variantId)
                           : undefined;
                         if (availableStock !== null && availableStock !== undefined && newQty > availableStock) {
-                          toast.warning(`Stock insuficiente en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
-                          newQty = Math.max(1, availableStock);
+                          // No se ajusta la cantidad en silencio: se rechaza el valor y se conserva la anterior.
+                          toast.error(`Stock insuficiente para ${item.description || 'el producto'} en la bodega seleccionada. Disponible: ${availableStock}`, { id: `stock-warn-${idx}` });
+                          return;
                         }
                         const newItems = [...(localDoc.items || [])] as any[];
                         newItems[idx].quantity = newQty;

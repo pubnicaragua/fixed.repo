@@ -69,7 +69,7 @@ import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { getCreditTermDeadline } from '../../utils/creditTerms';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
-import { WITHHOLDING_METHOD, computeWithholding, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
+import { WITHHOLDING_METHOD, displayedLineAmount, storedFromDisplayedAmount, computeWithholding, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
 
 interface PagosRecibidosViewProps {
   data: PaymentReceived[];
@@ -479,6 +479,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const withholdingEntered = Number(withholdingMoneyLines.reduce((sum, line) => sum + Number(line.amount || 0), 0).toFixed(getCurrencyDecimalPlaces()));
   const withholdingCurrency = withholdingMoneyLines[0]?.currency || displayCurrency;
   const withholdingMixedCurrency = withholdingMoneyLines.some((line) => line.currency !== withholdingCurrency);
+  // Con una sola línea de dinero, «Monto» muestra lo realmente recibido (el ingresado menos la retención).
+  const singleMoneyLineWithholding = withholdingMoneyLines.length === 1;
   const withholdingEnabled = withholdingAvailable && withholding.enabled;
   const withholdingActive = withholdingAvailable && isWithholdingActive(withholding);
   const withholdingInvalid = withholdingEnabled && !isWithholdingActive(withholding);
@@ -1387,7 +1389,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                           const nextRate = paymentLineRate(nextCurrency);
                           return { ...item, amount: Number(convertBetweenCurrencies(Number(item.amount || 0), item.currency, nextCurrency, previousRate, nextRate).toFixed(getCurrencyDecimalPlaces())), currency: nextCurrency, exchangeRate: nextRate, bankAccountId: undefined, cardCommissionPercent: 0, cardCommissionAmount: 0, cardCommissionAccountId: undefined };
                         }))} />
-                        <div><p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto ({getCurrencySymbol(line.currency)})</p><Input type="number" min="0" step="0.01" value={line.amount || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: Number(event.target.value) || 0, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(Number(event.target.value) || 0, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount } : item))} className="h-9 text-xs tabular-nums"  currencyPrecision/></div>
+                        <div><p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto ({getCurrencySymbol(line.currency)})</p><Input type="number" min="0" step="0.01" value={(singleMoneyLineWithholding ? displayedLineAmount(line.amount, withholdingActive ? withholding : null, getCurrencyDecimalPlaces()) : line.amount) || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const typed = Number(event.target.value) || 0; const nextAmount = singleMoneyLineWithholding ? storedFromDisplayedAmount(typed, withholdingActive ? withholding : null, getCurrencyDecimalPlaces()) : typed; return { ...item, amount: nextAmount, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(nextAmount, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount }; }))} className="h-9 text-xs tabular-nums"  currencyPrecision/></div>
                         <Button type="button" variant="ghost" size="icon" disabled={paymentLines.length === 1} onClick={() => setPaymentLines((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Eliminar medio de pago" className="size-9 shrink-0 text-muted-foreground hover:text-rose-500 sm:mt-[19px]"><Trash2 className="size-4" /></Button>
                       </div>
                       {linkedPaymentDocument && line.currency !== linkedDocumentCurrency && <p className="mt-1 text-[10px] font-bold text-muted-foreground">Equivalente pendiente: {formatExplicitAmount(convertBetweenCurrencies(paymentRemainingBase, baseCurrency, line.currency, 1, Number(line.exchangeRate || globalRate || 1)), line.currency)}</p>}

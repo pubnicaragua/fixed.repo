@@ -62,7 +62,7 @@ import { formatSalesAmount, getConfiguredPriceForVariant, getMissingSalesPriceMe
 import { getLegacySalesExtraCostFields, getSalesExtraChargesAmount, getSalesExtraChargesPayload, normalizeSalesExtraCharges, type SalesExtraChargeLine } from '../../utils/salesCharges';
 import { getSalesInvoiceStatusColor } from '../../utils/salesStatus';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
-import { computeWithholding, emptyWithholding, isWithholdingActive, parseWithholdingPercent, withWithholdingLine, WITHHOLDING_METHOD, type WithholdingConfig } from '../../utils/paymentWithholding';
+import { computeWithholding, displayedLineAmount, storedFromDisplayedAmount, emptyWithholding, isWithholdingActive, parseWithholdingPercent, withWithholdingLine, WITHHOLDING_METHOD, type WithholdingConfig } from '../../utils/paymentWithholding';
 import { isBankPaymentMethod, requiresPaymentReference, isCardPaymentMethod, calculateCardCommission, formatCommissionPercent } from '../../utils/paymentMethods';
 import { getPdfDesign, generateEstimatePDF, renderCuratedTemplateToPdf } from '../../utils/pdfGenerator';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
@@ -690,6 +690,8 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   // La retención es una línea más (`WITHHOLDING`) que salda la factura sin mover caja ni banco.
   // Solo las líneas de dinero (no saldo a favor) cuentan como «monto ingresado».
   const isWithholdingMoneyLine = (payment: PosPaymentLine) => payment.method !== 'CUSTOMER_BALANCE' && payment.method !== WITHHOLDING_METHOD;
+  const singleMoneyPosLine = payments.filter(isWithholdingMoneyLine).length === 1;
+  const singleMoneyQueueLine = queuePayments.filter(isWithholdingMoneyLine).length === 1;
   const getWithholdingEntered = (lines: PosPaymentLine[], fallbackCurrency: PaymentCurrency): { amount: number; currency: PaymentCurrency } => {
     const money = lines.filter(isWithholdingMoneyLine);
     const currencies = [...new Set(money.map((payment) => payment.currency || fallbackCurrency))];
@@ -1742,7 +1744,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
 
   const updateQty = (productId: string, quantity: number, variantId?: string, warehouseId?: string) => {
     const product = productsById.get(productId);
-    let finalQty = quantity;
+    const finalQty = quantity;
     if (product && product.trackInventory && product.currentStock !== null && product.currentStock !== undefined) {
       const variant = variantId ? product.variants?.find((candidate) => candidate.id === variantId) : undefined;
       const availableStock = variantId ? Number(variant?.currentStock || 0) : Number(product.currentStock);
@@ -1752,8 +1754,8 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
           ? `Stock insuficiente para ${product.name} - ${variant.attributes?.map((attribute) => attribute.value).join(' / ') || variant.name}. Disponible en esta bodega: ${Math.max(0, availableStock - globalQty)}`
           : stockBlockedMessage(product, globalQty);
         notifyInsufficientStock(message, product, quantity, variantId);
-        finalQty = availableStock - globalQty;
-        if (finalQty < MIN_DECIMAL_QUANTITY) return;
+        // No se ajusta la cantidad en silencio: se rechaza el cambio y se conserva la cantidad anterior.
+        return;
       }
     }
 
@@ -3654,7 +3656,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                             const nextRate = paymentLineRate(nextCurrency);
                             return { ...item, amount: Number(convertBetweenCurrencies(Number(item.amount || 0), previousCurrency, nextCurrency, previousRate, nextRate).toFixed(getCurrencyDecimalPlaces())), currency: nextCurrency, exchangeRate: nextRate, bankAccountId: undefined, cardCommissionPercent: 0, cardCommissionAmount: 0, cardCommissionAccountId: undefined };
                           }))} />
-                          <Input type="number" min="0" step="0.01" placeholder={`Monto (${payment.currency || paymentCurrency})`} value={payment.amount || ''} onChange={(event) => setPayments(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: Number(event.target.value) || 0, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(Number(event.target.value) || 0, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount } : item))}  currencyPrecision/>
+                          <Input type="number" min="0" step="0.01" placeholder={`Monto (${payment.currency || paymentCurrency})`} value={(singleMoneyPosLine ? displayedLineAmount(payment.amount, isWithholdingActive(withholding) ? withholding : null) : payment.amount) || ''} onChange={(event) => setPayments(current => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const typed = Number(event.target.value) || 0; const nextAmount = singleMoneyPosLine ? storedFromDisplayedAmount(typed, isWithholdingActive(withholding) ? withholding : null) : typed; return { ...item, amount: nextAmount, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(nextAmount, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount }; }))}  currencyPrecision/>
                           <Button variant="ghost" disabled={payments.length === 1} onClick={() => setPayments(current => current.filter((_, itemIndex) => itemIndex !== index))}>✕</Button>
                         </div>
                         {payment.currency && payment.currency !== paymentCurrency && <p className="mt-1 text-[10px] font-bold text-muted-foreground">Equivalente pendiente: {formatExplicitAmount(convertBetweenCurrencies(pendingBase, baseCurrency, payment.currency, 1, Number(payment.exchangeRate || globalRate || activeSession.exchangeRateUSD || 1)), payment.currency)}</p>}
@@ -3771,7 +3773,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                       <SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="CASH">Efectivo</SelectItem><SelectItem value="CARD">Tarjeta</SelectItem><SelectItem value="TRANSFER">Transferencia</SelectItem><SelectItem value="CHECK">Cheque</SelectItem>{getCustomerFavorBase(document.customerId) > 0.01 && <SelectItem value="CUSTOMER_BALANCE">Saldo a favor</SelectItem>}</SelectContent>
                     </Select>
                     <CurrencySelector value={payment.currency || document.currency} baseCurrency={baseCurrency} exchangeRate={globalRate} label="Moneda" hideLabel rateDecimals={2} disabled={payment.method === 'CUSTOMER_BALANCE' || queueSubmitting} onChange={(nextCurrency) => setQueuePayments((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const previousCurrency = item.currency || document.currency; const previousRate = previousCurrency === baseCurrency ? 1 : Number(item.exchangeRate || activeSession?.exchangeRateUSD || globalRate || 1); const nextRate = nextCurrency === baseCurrency ? 1 : Number(activeSession?.exchangeRateUSD || globalRate || 1); return { ...item, amount: Number(convertBetweenCurrencies(Number(item.amount || 0), previousCurrency, nextCurrency, previousRate, nextRate).toFixed(getCurrencyDecimalPlaces())), currency: nextCurrency, exchangeRate: nextRate, bankAccountId: undefined, cardCommissionPercent: 0, cardCommissionAmount: 0, cardCommissionAccountId: undefined }; }))} />
-                  <Input type="number" min="0" step="0.01" value={payment.amount || ''} onChange={(event) => setQueuePayments((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: Number(event.target.value) || 0 } : item))} placeholder="Monto" currencyPrecision />
+                  <Input type="number" min="0" step="0.01" value={(singleMoneyQueueLine ? displayedLineAmount(payment.amount, isWithholdingActive(queueWithholding) ? queueWithholding : null) : payment.amount) || ''} onChange={(event) => setQueuePayments((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: singleMoneyQueueLine ? storedFromDisplayedAmount(Number(event.target.value) || 0, isWithholdingActive(queueWithholding) ? queueWithholding : null) : Number(event.target.value) || 0 } : item))} placeholder="Monto" currencyPrecision />
                     <Button type="button" variant="ghost" disabled={queuePayments.length === 1} onClick={() => setQueuePayments((current) => current.filter((_, itemIndex) => itemIndex !== index))}>×</Button>
                   </div>
                   {payment.currency && payment.currency !== document.currency && <p className="mt-1 text-[10px] font-bold text-muted-foreground">Equivalente pendiente: {formatExplicitAmount(convertBetweenCurrencies(getQueuePaymentSummary().missingBase, baseCurrency, payment.currency, 1, Number(payment.exchangeRate || activeSession?.exchangeRateUSD || globalRate || 1)), payment.currency)}</p>}

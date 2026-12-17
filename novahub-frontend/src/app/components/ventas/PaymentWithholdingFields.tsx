@@ -71,9 +71,11 @@ export function PaymentWithholdingFields({ value, onChange, entered, currency, d
       {invalid && <p role="alert" className="text-[11px] font-semibold text-destructive">
         {value.mode === 'DEDUCTED' ? 'El porcentaje debe estar entre 1 y menos de 100.' : 'El porcentaje debe estar entre 1 y 100.'}
       </p>}
-      {showPreview && <p className="text-[11px] font-semibold tabular-nums text-muted-foreground" data-testid={`${idPrefix}-preview`}>
-        Aplica {formatCurrencyAmount(breakdown.applied, currency)} · Retención {formatCurrencyAmount(breakdown.withheld, currency)} · Cobra {formatCurrencyAmount(breakdown.received, currency)}
-      </p>}
+      {showPreview && <dl className="space-y-1 border-t border-border/50 pt-2 text-xs tabular-nums" data-testid={`${idPrefix}-preview`}>
+        <div className="flex items-center justify-between gap-3"><dt className="text-muted-foreground">Aplicado a la factura</dt><dd className="font-bold">{formatCurrencyAmount(breakdown.applied, currency)}</dd></div>
+        <div className="flex items-center justify-between gap-3"><dt className="font-bold text-amber-700 dark:text-amber-400">Retención {percent !== null ? `${Number(percent.toFixed(4))}%` : ''}</dt><dd className="font-bold text-amber-700 dark:text-amber-400">− {formatCurrencyAmount(breakdown.withheld, currency)}</dd></div>
+        <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-1"><dt className="font-black uppercase tracking-widest text-muted-foreground">Cobrado (recibes)</dt><dd className="font-black text-primary">{formatCurrencyAmount(breakdown.received, currency)}</dd></div>
+      </dl>}
     </div>
   );
 }
