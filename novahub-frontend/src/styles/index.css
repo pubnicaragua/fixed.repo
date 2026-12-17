@@ -2744,6 +2744,15 @@ th .column-filter-menu .column-filter-icon,
   color: var(--contrast-text) !important;
 }
 
+/* La regla anterior iguala en especificidad a la de opciones resaltadas (hover/teclado) y,
+   al ir después, les dejaba texto negro sobre el fondo primario oscuro (p. ej. un ítem con
+   «[&_svg:not([class*='text-'])]:text-muted-foreground» en su clase). Esta la supera y
+   garantiza el contraste del texto sobre el fondo resaltado. */
+:where(body) :is([data-slot='dropdown-menu-item'], [data-slot='dropdown-menu-checkbox-item'], [data-slot='dropdown-menu-radio-item'], [data-slot='dropdown-menu-sub-trigger'], [data-slot='select-item'])[data-highlighted][data-highlighted]:not([data-variant='destructive']),
+:where(body) :is([data-slot='dropdown-menu-item'], [data-slot='dropdown-menu-checkbox-item'], [data-slot='dropdown-menu-radio-item'], [data-slot='dropdown-menu-sub-trigger'], [data-slot='select-item'])[data-highlighted][data-highlighted]:not([data-variant='destructive']) * {
+  color: var(--primary-foreground) !important;
+}
+
 /* Los estados con opacity-* no deben atenuar texto visible. Las transiciones
    opacity-0 se conservan para contenido que aparece al interactuar. */
 :where(body) [class*="opacity-"]:not([class*="opacity-0"]):has(

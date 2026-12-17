@@ -68,6 +68,8 @@ export interface SalesPaginationControls {
   page: number;
   pageSize: SalesPageSize;
   total: number;
+  /** Cuando la lista junta varios registros en una sola fila (p. ej. un recibo con varias facturas), cuántas filas se ven en esta página. */
+  groupedRows?: number;
   totalPages: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: SalesPageSize) => void;

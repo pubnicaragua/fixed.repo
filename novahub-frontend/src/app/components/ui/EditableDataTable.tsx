@@ -1238,7 +1238,7 @@ export function EditableDataTable<T extends { [key: string]: any }>({
             </Select>
             <span>por página</span>
             <span className="ml-2 rounded-lg border border-border/40 px-2 py-1">
-              {pagination.total === 0 ? '0' : `${formatQuantityNumber((pagination.page - 1) * pagination.pageSize + 1)}-${formatQuantityNumber(Math.min(pagination.page * pagination.pageSize, pagination.total))}`} de {formatQuantityNumber(pagination.total)}
+              {pagination.total === 0 ? '0' : `${formatQuantityNumber((pagination.page - 1) * pagination.pageSize + 1)}-${formatQuantityNumber(Math.min(pagination.page * pagination.pageSize, pagination.total))}`} de {formatQuantityNumber(pagination.total)}{pagination.groupedRows !== undefined && pagination.groupedRows !== Math.min(pagination.pageSize, pagination.total - (pagination.page - 1) * pagination.pageSize) ? ` cobros · ${formatQuantityNumber(pagination.groupedRows)} ${pagination.groupedRows === 1 ? 'recibo' : 'recibos'} en pantalla` : ''}
             </span>
           </div>
           <div className="flex items-center gap-1">
