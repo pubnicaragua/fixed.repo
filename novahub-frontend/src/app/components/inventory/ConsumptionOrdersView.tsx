@@ -68,6 +68,7 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
   const [results, setResults] = useState<{ processed: string[]; failed: Array<{ number: string; message: string }> } | null>(null);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const inFlight = useRef(new Set<string>());
+  const retries = useRef(new Map<string, number>());
   const latest = useRef<Row[]>([]);
   latest.current = rows;
   const cells = useRef(new Map<string, HTMLElement>());
@@ -119,11 +120,25 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
         warehouseId: row.warehouseId || null, productId: row.productId || null, quantity: row.quantity === '' ? null : Number(row.quantity), description: row.description,
       });
       // Si la persona siguió escribiendo mientras se guardaba, solo se anota el id; lo nuevo se guarda enseguida.
+      retries.current.delete(key);
       setRows((current) => current.map((candidate) => candidate.key === key ? { ...candidate, id: saved.id, save: 'saved' } : candidate));
       const after = latest.current.find((candidate) => candidate.key === key);
       if (after && (after.number !== row.number || after.date !== row.date || after.equipment !== row.equipment || after.driverName !== row.driverName || after.warehouseId !== row.warehouseId || after.productId !== row.productId || after.quantity !== row.quantity || after.description !== row.description)) schedule(key, 300);
     } catch (error: any) {
-      patch(key, { save: 'error', error: error?.response?.data?.message || error?.message || 'No se pudo guardar' });
+      const reason = error?.response?.data?.message || error?.message || 'No se pudo guardar';
+      // Fallos temporales (límite de peticiones, red, servidor): reintenta solo con espera creciente antes de avisar.
+      const status = Number(error?.status ?? error?.response?.status);
+      const transient = status === 429 || status >= 500 || !status || /demasiad|conexi|servidor|failed to fetch|network/i.test(String(reason));
+      const attempt = (retries.current.get(key) || 0) + 1;
+      if (transient && attempt <= 4) {
+        retries.current.set(key, attempt);
+        patch(key, { save: 'saving', error: undefined });
+        schedule(key, Math.min(2000 * 2 ** (attempt - 1), 15000));
+        return;
+      }
+      retries.current.delete(key);
+      patch(key, { save: 'error', error: reason });
+      toast.error(`La orden ${row.number} no se guardó: ${reason}`, { id: `consumption-save-${key}`, duration: 12000 });
     } finally { inFlight.current.delete(key); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -401,7 +416,7 @@ export function ConsumptionOrdersView({ warehouses, active = true }: { warehouse
                   {row.status === 'CANCELLED' ? <span className="font-semibold text-muted-foreground">Cancelada</span>
                     : row.status === 'PROCESSED' ? <span className="flex items-center gap-1 font-semibold text-blue-700"><CheckCircle2 className="size-3.5" />{row.dirty ? 'Sin guardar' : 'Procesada'}</span>
                     : row.save === 'saving' ? <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                    : row.save === 'error' ? <span title={row.error} className="font-semibold text-rose-600">{row.error?.slice(0, 22) || 'Error'}</span>
+                    : row.save === 'error' ? <button type="button" title={`${row.error || 'Error'} — clic para reintentar`} className="max-w-[16rem] text-left font-semibold leading-tight text-rose-600 underline-offset-2 hover:underline" onClick={() => { patch(row.key, { save: 'idle' }); schedule(row.key, 0); }}>{row.error || 'Error'}</button>
                     : row.id ? <span className="flex items-center gap-1 font-semibold text-emerald-700"><CheckCircle2 className="size-3.5" />Guardada</span>
                     : (row.date || row.equipment || row.driverName || row.quantity) && !row.number.trim() ? <span className="font-semibold text-amber-700">Falta N.°</span> : null}
                 </td>
