@@ -30,6 +30,8 @@ export interface FleetRoute {
   rateUnit: 'PER_GALLON' | 'PER_TRIP';
   isActive: boolean;
   notes?: string | null;
+  /** Listas de precios vinculadas: una ruta puede tener varias, pero cada lista solo está en una ruta. */
+  priceLists?: Array<{ id: string; code: string; name: string; isActive: boolean }>;
 }
 
 export interface CommissionTier { upToGallons: number; percent: number }
@@ -249,7 +251,7 @@ export interface FuelTraceRow {
   saleUnitPrice: number; saleTotal: number; saleCurrency: string; supplierOrderCode: string | null; supplierName: string | null;
   purchaseOrderNumber: string | null; supplierInvoiceNumber: string | null; purchaseDate: string | null;
   purchaseUnitPrice: number | null; purchaseAmount: number | null; purchaseCurrency: string | null;
-  saleNet: number; grossProfit: number | null; unitMargin: number | null; basePrice: number | null; freightPrice: number | null;
+  saleNet: number; grossProfit: number | null; unitMargin: number | null; basePrice: number | null; freightPrice: number | null; priceSource: 'LIST' | 'TRIP' | null;
   tripCost: number | null; netProfit: number | null;
   linkStatus: 'LINKED' | 'NO_CODE' | 'CODE_NOT_FOUND' | 'PRODUCT_NOT_IN_PURCHASE' | 'QUANTITY_UNASSIGNED';
 }

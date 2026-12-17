@@ -10,12 +10,15 @@ import { useTenantQuery } from '../../hooks/useTenantQuery';
 import { parseSpreadsheetInWorker } from '../../utils/import-spreadsheet';
 import { flotaService, parseRateSheet, type FleetRoute, type RateImportResult, type RateImportRow } from '../../services/flota.service';
 import { toast } from '../../services/toast';
+import { priceListsService } from '../../services/price-lists.service';
+import { MultiSelect } from '../ui/MultiSelect';
+import { Badge } from '../ui/badge';
 import { ErrorState, Field, PageTitle } from '../organizacion/OrgBits';
 import { errorMessage } from '../organizacion/organizacion.utils';
 import { useFleetRefresh } from './flota.helpers';
 import { formatQuantityNumber } from '../../utils/currency';
 
-const EMPTY = { origin: '', destination: '', zone: '', distanceKm: '', rate: '' };
+const EMPTY = { origin: '', destination: '', zone: '', distanceKm: '', rate: '', priceListIds: [] as string[] };
 
 export function TarifasView() {
   const { canPerform } = useAuth();
@@ -25,6 +28,7 @@ export function TarifasView() {
   const canDelete = canPerform('FLEET_RATES', 'delete');
   const [search, setSearch] = useState('');
   const query = useTenantQuery(['fleet', 'routes', search], (signal) => flotaService.listRoutes({ search: search || undefined }, signal));
+  const listsQuery = useTenantQuery(['fleet', 'route-price-lists'], (signal) => priceListsService.getAll(signal));
   const [draft, setDraft] = useState(EMPTY);
   const [adding, setAdding] = useState(false);
   const [editingRoute, setEditingRoute] = useState<FleetRoute | null>(null);
@@ -41,7 +45,7 @@ export function TarifasView() {
   const add = async () => {
     setAdding(true); setError('');
     try {
-      await flotaService.createRoute({ origin: draft.origin, destination: draft.destination, zone: draft.zone, distanceKm: draft.distanceKm, rate: draft.rate });
+      await flotaService.createRoute({ origin: draft.origin, destination: draft.destination, zone: draft.zone, distanceKm: draft.distanceKm, rate: draft.rate, priceListIds: draft.priceListIds });
       setDraft(EMPTY);
       toast.success('Tarifa agregada');
       await refresh();
@@ -69,6 +73,7 @@ export function TarifasView() {
       zone: route.zone || '',
       distanceKm: route.distanceKm == null ? '' : String(route.distanceKm),
       rate: String(route.rate ?? ''),
+      priceListIds: (route.priceLists || []).map((list) => list.id),
     });
   };
   const saveRouteEdit = async () => {
@@ -113,6 +118,11 @@ export function TarifasView() {
   };
 
   const routes = query.data ?? [];
+  /** Una lista solo puede estar en una ruta: a cada ruta se le ofrecen las libres y las suyas. */
+  const listOptions = (ownerId: string | null) => {
+    const takenByOther = new Set(routes.filter((route) => route.id !== ownerId).flatMap((route) => (route.priceLists || []).map((list) => list.id)));
+    return (listsQuery.data || []).filter((list) => list.isActive && !takenByOther.has(list.id)).map((list) => ({ label: list.name, value: list.id, description: list.code }));
+  };
   return (
     <div className="min-w-0 max-w-full space-y-5 overflow-x-hidden">
       <PageTitle
@@ -133,6 +143,11 @@ export function TarifasView() {
           <Field label="Zona" htmlFor="rt-zone"><Input id="rt-zone" value={draft.zone} onChange={(event) => setDraft({ ...draft, zone: event.target.value })} placeholder="CA" /></Field>
           <Field label="Kilómetros" htmlFor="rt-km"><Input id="rt-km" inputMode="decimal" value={draft.distanceKm} onChange={(event) => setDraft({ ...draft, distanceKm: event.target.value })} /></Field>
           <Field label="Tarifa" htmlFor="rt-rate" required><Input id="rt-rate" inputMode="decimal" value={draft.rate} onChange={(event) => setDraft({ ...draft, rate: event.target.value })}  currencyPrecision/></Field>
+          <div className="sm:col-span-2 lg:col-span-5">
+            <Field label="Listas de precios" htmlFor="rt-lists" hint="Opcional. Una ruta puede tener varias listas; cada lista solo puede estar en una ruta.">
+              <MultiSelect options={listOptions(null)} selected={draft.priceListIds} onChange={(priceListIds) => setDraft({ ...draft, priceListIds })} placeholder="Vincular listas de precios" searchPlaceholder="Buscar lista…" emptyMessage="No hay listas libres." />
+            </Field>
+          </div>
           <div className="flex items-end"><Button type="button" className="w-full" onClick={() => void add()} disabled={adding || !draft.origin || !draft.destination || !draft.rate}>{adding ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" aria-hidden="true" />}Agregar</Button></div>
           {error && <div className="sm:col-span-2 lg:col-span-6"><ErrorState message={error} /></div>}
         </div>
@@ -142,17 +157,20 @@ export function TarifasView() {
       {query.isError && <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />}
       {!query.isLoading && !query.isError && (
         <div className="min-w-0 overflow-x-auto rounded-2xl border border-border bg-card">
-          <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[720px] text-left text-[13px]">
+          <Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[860px] text-left text-[13px]">
             <thead className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              <tr><th className="px-3 py-2">Origen</th><th className="px-3 py-2">Destino</th><th className="px-3 py-2">Zona</th><th className="px-3 py-2 text-right">Km</th><th className="px-3 py-2 text-right">Tarifa</th><th className="px-3 py-2 text-right">Acciones</th></tr>
+              <tr><th className="px-3 py-2">Origen</th><th className="px-3 py-2">Destino</th><th className="px-3 py-2">Zona</th><th className="px-3 py-2">Listas de precios</th><th className="px-3 py-2 text-right">Km</th><th className="px-3 py-2 text-right">Tarifa</th><th className="px-3 py-2 text-right">Acciones</th></tr>
             </thead>
             <tbody>
-              {routes.length === 0 && <tr><td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">Todavía no hay tarifas. Agrega una arriba o importa tu tabla de Excel.</td></tr>}
+              {routes.length === 0 && <tr><td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">Todavía no hay tarifas. Agrega una arriba o importa tu tabla de Excel.</td></tr>}
               {routes.map((route) => (
                 <tr key={`${route.id}:${route.origin}:${route.destination}:${route.zone}:${route.distanceKm}:${route.rate}`} className="border-b border-border/60 last:border-0">
                   <td className="px-3 py-1.5 font-medium">{route.origin}</td>
                   <td className="px-3 py-1.5 font-medium">{route.destination}</td>
                   <td className="px-3 py-1.5">{route.zone || '—'}</td>
+                  <td className="px-3 py-1.5">{(route.priceLists || []).length
+                    ? <div className="flex max-w-[260px] flex-wrap gap-1">{route.priceLists!.map((list) => <Badge key={list.id} variant="secondary" title={list.code}>{list.name}</Badge>)}</div>
+                    : <span className="text-muted-foreground">Sin vincular</span>}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{route.distanceKm ?? '—'}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{canEdit
                     ? <Input inputMode="decimal" defaultValue={String(route.rate)} aria-label={`Tarifa ${route.origin} a ${route.destination}`} className="ml-auto h-8 w-28 text-right" onBlur={(event) => void saveRate(route, event.currentTarget)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
@@ -179,6 +197,11 @@ export function TarifasView() {
             <Field label="Destino" htmlFor="edit-rate-destination" required><Input id="edit-rate-destination" value={routeEditDraft.destination} onChange={(event) => setRouteEditDraft({ ...routeEditDraft, destination: event.target.value })} disabled={savingEdit} /></Field>
             <Field label="Zona" htmlFor="edit-rate-zone"><Input id="edit-rate-zone" value={routeEditDraft.zone} onChange={(event) => setRouteEditDraft({ ...routeEditDraft, zone: event.target.value })} disabled={savingEdit} /></Field>
             <Field label="Kilómetros" htmlFor="edit-rate-distance"><Input id="edit-rate-distance" inputMode="decimal" value={routeEditDraft.distanceKm} onChange={(event) => setRouteEditDraft({ ...routeEditDraft, distanceKm: event.target.value })} disabled={savingEdit} /></Field>
+            <div className="sm:col-span-2">
+              <Field label="Listas de precios" htmlFor="edit-rate-lists" hint="Una ruta puede tener varias listas; cada lista solo puede estar en una ruta. El reporte toma de aquí el precio base y el flete.">
+                <MultiSelect options={listOptions(editingRoute?.id ?? null)} selected={routeEditDraft.priceListIds} onChange={(priceListIds) => setRouteEditDraft({ ...routeEditDraft, priceListIds })} placeholder="Vincular listas de precios" searchPlaceholder="Buscar lista…" emptyMessage="No hay listas libres." disabled={savingEdit} />
+              </Field>
+            </div>
             <Field label="Tarifa" htmlFor="edit-rate-amount" required><Input id="edit-rate-amount" inputMode="decimal" value={routeEditDraft.rate} onChange={(event) => setRouteEditDraft({ ...routeEditDraft, rate: event.target.value })} disabled={savingEdit}  currencyPrecision/></Field>
           </div>
           <DialogFooter>
