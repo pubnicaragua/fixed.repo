@@ -224,6 +224,13 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
   // Al elegir origen y destino, los kilómetros salen de la ruta (si el usuario no los escribió a mano).
   const shown = useMemo<Draft>(() => (!kmManual && routeMatch?.distanceKm ? { ...draft, km: String(routeMatch.distanceKm) } : draft), [draft, kmManual, routeMatch]);
 
+  // Origen y destino salen de las tarifas y rutas de Flota. Un valor viejo que ya no es ruta se conserva visible para poder corregirlo.
+  const routeList = (routes.data || []).filter((route) => route.isActive);
+  const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const destinationsOf = (origin: string) => [...new Set(routeList.filter((route) => !origin || sameText(route.origin, origin)).map((route) => route.destination))];
+  const withCurrent = (values: string[], current: string) => (current.trim() && !values.some((value) => sameText(value, current)) ? [current, ...values] : values);
+  const originOptions = withCurrent([...new Set(routeList.map((route) => route.origin))], draft.origin).map((value) => ({ label: value, value }));
+  const destinationOptions = withCurrent(destinationsOf(draft.origin), draft.destination).map((value) => ({ label: value, value }));
   const activeFields = (fields.data || []).filter((field) => field.isActive && field.kind !== 'FORMULA');
   const formulaFields = (fields.data || []).filter((field) => field.isActive && field.kind === 'FORMULA');
   const payload = useMemo(() => {
@@ -381,13 +388,15 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
                     </NativeSelect>
                   </Field>
                   <Field label="Placa" htmlFor={id('plate')}><Input id={id('plate')} disabled={disabled} value={draft.plate} onChange={(event) => set({ plate: event.target.value })} /></Field>
-                  <Field label="Origen" htmlFor={id('origin')}>
-                    <Input id={id('origin')} list={id('origins')} disabled={disabled} value={draft.origin} onChange={(event) => set({ origin: event.target.value })} />
-                    <datalist id={id('origins')}>{[...new Set((routes.data || []).map((route) => route.origin))].map((origin) => <option key={origin} value={origin} />)}</datalist>
+                  <Field label="Origen" htmlFor={id('origin')} hint="Se eligen de Flota → Tarifas y rutas.">
+                    <Combobox id={id('origin')} ariaLabel="Origen" disabled={disabled} options={originOptions} value={draft.origin}
+                      onChange={(origin) => set({ origin, destination: destinationsOf(origin).includes(draft.destination) ? draft.destination : '' })}
+                      placeholder="Buscar origen" searchPlaceholder="Buscar origen…" emptyMessage="No hay rutas con ese origen." />
                   </Field>
                   <Field label="Destino" htmlFor={id('destination')}>
-                    <Input id={id('destination')} list={id('destinations')} disabled={disabled} value={draft.destination} onChange={(event) => set({ destination: event.target.value })} />
-                    <datalist id={id('destinations')}>{[...new Set((routes.data || []).filter((route) => !draft.origin || route.origin.toLowerCase() === draft.origin.toLowerCase()).map((route) => route.destination))].map((destination) => <option key={destination} value={destination} />)}</datalist>
+                    <Combobox id={id('destination')} ariaLabel="Destino" disabled={disabled} options={destinationOptions} value={draft.destination}
+                      onChange={(destination) => set({ destination })}
+                      placeholder="Buscar destino" searchPlaceholder="Buscar destino…" emptyMessage="No hay rutas con ese destino." />
                   </Field>
                   {!(full && draft.driverType === 'PAYROLL' && !employees.isError) && (
                     <Field label={draft.driverType === 'SUBCONTRACTED' ? 'Transportista' : 'Conductor'} htmlFor={id('driver')}><Input id={id('driver')} disabled={disabled} value={draft.driverName} onChange={(event) => set({ driverName: event.target.value })} /></Field>

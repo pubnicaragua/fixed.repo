@@ -28,6 +28,7 @@ import { useCurrency } from '../../contexts/CurrencyContext';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Checkbox } from '../ui/checkbox';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { CustomerDetailDrawer } from './CustomerDetailDrawer';
 import { CustomerPendingReminderClientsButton } from './CustomerRemindersPanel';
 import { CustomerBalanceImportDialog } from './CustomerBalanceImportDialog';
@@ -93,6 +94,8 @@ type CustomerDraft = {
   creditLimit: string;
   creditLimitCurrency: SupportedCurrency;
   creditDays: string;
+  /** El cliente lleva flete (solo reportes). Visible con el interruptor de Configuraciones generales de ventas. */
+  carriesFreight?: boolean;
   notes: string;
   status: 'ACTIVE' | 'INACTIVE';
   /** Fecha de ingreso (AAAA-MM-DD) al crear; vacía = hoy. Permite registrar clientes anteriores. */
@@ -141,7 +144,7 @@ type CustomerHistorySource = { headers: string[]; rows: Array<{ rowNumber: numbe
 const emptyCustomerDraft = (creditLimitCurrency: SupportedCurrency = 'NIO', countryCode = 'NI', country = 'Nicaragua'): CustomerDraft => ({
   name: '', companyName: '', type: 'individual', fiscalRegime: '', priceListId: '',
   taxId: '', ruc: '', email: '', phone: '', contacts: [], contactsVersion: 0, address: '', city: '', department: '',
-  country, countryCode, creditLimit: '', creditLimitCurrency, creditDays: '', notes: '', status: 'ACTIVE', createdAt: '',
+  country, countryCode, creditLimit: '', creditLimitCurrency, creditDays: '', carriesFreight: false, notes: '', status: 'ACTIVE', createdAt: '',
 });
 
 const isCustomerRucInvalid = (draft: Pick<CustomerDraft, 'ruc' | 'type' | 'countryCode'>) => {
@@ -205,6 +208,7 @@ const customerToDraft = (customer: Customer, fallbackCurrency: SupportedCurrency
   creditLimit: customer.creditLimit === undefined || customer.creditLimit === null ? '' : String(customer.creditLimit),
   creditLimitCurrency: normalizeCurrency(customer.creditLimitCurrency, fallbackCurrency),
   creditDays: customer.creditDays === undefined || customer.creditDays === null ? '' : String(customer.creditDays),
+  carriesFreight: customer.carriesFreight === true,
   notes: customer.notes || '',
   status: String(customer.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
 });
@@ -325,6 +329,7 @@ const CUSTOMERS_TOUR_STEPS: GuidedTourStep[] = [
 export function ClientesView({ data, loading, error, onRefresh, pagination, onSearchChange, dateFrom, dateTo, onDateRangeChange, summaryData, summaryLoading, summaryError, isSidebarCollapsed = true }: ClientesViewProps) {
   const { baseCurrency, displayCurrency, displayMode, formatConvertedAmount, formatCurrentAmount, formatExplicitAmount } = useCurrency();
   const { canPerform, user, selectedBranchId } = useAuth();
+  const freightEnabled = useSalesGeneralSettings().data?.customerFreightEnabled === true;
   const canViewCustomerCreditReminders = canPerform('SALES_CREDIT_NOTES', 'view');
   const canViewCustomerLoans = canPerform('SALES_CUSTOMER_LOANS', 'view');
   const { countries, defaultCountryCode } = useCustomerFormOptions();
@@ -345,6 +350,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
   const customerLoansEnabled = Boolean(canViewCustomerLoans && customerLoansConfigQuery.data?.enabled);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [customerTypeFilter, setCustomerTypeFilter] = useState<'ALL' | 'INDIVIDUAL' | 'COMPANY'>('ALL');
+  const [balanceFilter, setBalanceFilter] = useState<'ALL' | 'PENDING'>('ALL');
   const [pendingStatusChange, setPendingStatusChange] = useState<Customer | null>(null);
   const [statusChanging, setStatusChanging] = useState(false);
   const [pendingForceSalesDelete, setPendingForceSalesDelete] = useState<{
@@ -962,6 +968,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     const customerStatus = String(c.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
     if (statusFilter !== 'ALL' && customerStatus !== statusFilter) return false;
     if (customerTypeFilter !== 'ALL' && String(c.type || '').toUpperCase() !== customerTypeFilter) return false;
+    if (balanceFilter === 'PENDING' && getCustomerDebtAmount(c) <= 0.009) return false;
     const contactMatches = [c.primaryContact, ...(c.contacts || [])].some((contact) =>
       [contact?.name, contact?.roleOrRelationship, contact?.phone, contact?.email]
         .some((value) => String(value || '').toLocaleLowerCase('es-NI').includes(search)),
@@ -1035,6 +1042,43 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     }
   };
 
+  /** Clientes que cumplen TODOS los filtros activos (búsqueda, estado, tipo, fecha, saldo y columnas), sin paginar. */
+  const loadFilteredCustomersForExport = async (): Promise<Customer[]> => {
+    const exportCustomersRows = await fetchAllReportPages<Customer>(
+      (filters) => customersService.getAll(filters),
+      {
+        pageSize: 5000,
+        report: true,
+        export: true,
+        search: searchTerm.trim() || undefined,
+        status: statusFilter === 'ALL' ? undefined : statusFilter,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+      },
+    );
+    const normalizedSearch = searchTerm.trim().toLocaleLowerCase('es');
+    const matchingRows = exportCustomersRows.filter((customer) => {
+      const customerStatus = String(customer.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+      const customerType = String(customer.type || '').toUpperCase();
+      return customerMatchesSearch(customer, normalizedSearch)
+        && (statusFilter === 'ALL' || customerStatus === statusFilter)
+        && (customerTypeFilter === 'ALL' || customerType === customerTypeFilter)
+        && (balanceFilter === 'ALL' || getCustomerDebtAmount(customer) > 0.009);
+    }).sort(compareCustomerRecency);
+    return colFilters.applyTo(matchingRows, filterGetters);
+  };
+  /** Predicado para los reportes «de todos»: solo facturas/recibos de los clientes que pasan los filtros. */
+  const buildCustomerReportFilter = async () => {
+    const customers = await loadFilteredCustomersForExport();
+    const norm = (value: unknown) => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const ids = new Set(customers.map((customer) => String(customer.id)));
+    const names = new Set(customers.map((customer) => norm(customer.name)));
+    return (row: any) => {
+      const id = row?.customerId || row?.customer?.id;
+      return (id && ids.has(String(id))) || names.has(norm(row?.customer?.name || row?.customerName));
+    };
+  };
+
   const exportCustomers = async (format: 'pdf' | 'xlsx', paperFormat: PdfPaperFormat = 'letter', selectedColumnKeys = visibleColumnKeys, previewSession: PdfBrowserPreviewSession | null = null) => {
     if (!canPerform('SALES_CLIENTS', 'export')) {
       closePdfBrowserPreview(previewSession);
@@ -1047,28 +1091,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     }
     setExportingCustomers(true);
     try {
-      const exportCustomersRows = await fetchAllReportPages<Customer>(
-        (filters) => customersService.getAll(filters),
-        {
-          pageSize: 5000,
-          report: true,
-          export: true,
-          search: searchTerm.trim() || undefined,
-          status: statusFilter === 'ALL' ? undefined : statusFilter,
-          dateFrom: dateFrom || undefined,
-          dateTo: dateTo || undefined,
-        },
-      );
-      const normalizedSearch = searchTerm.trim().toLocaleLowerCase('es');
-      const matchingRows = exportCustomersRows.filter((customer) => {
-        const customerStatus = String(customer.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
-        const customerType = String(customer.type || '').toUpperCase();
-        const matchesSearch = customerMatchesSearch(customer, normalizedSearch);
-        return matchesSearch
-          && (statusFilter === 'ALL' || customerStatus === statusFilter)
-          && (customerTypeFilter === 'ALL' || customerType === customerTypeFilter);
-      }).sort(compareCustomerRecency);
-      const customers = colFilters.applyTo(matchingRows, filterGetters);
+      const customers = await loadFilteredCustomersForExport();
       const activeCount = customers.filter((customer) => String(customer.status || '').toUpperCase() !== 'INACTIVE').length;
       const inactiveCount = customers.length - activeCount;
       const individualCount = customers.filter((customer) => String(customer.type || '').toUpperCase() === 'INDIVIDUAL').length;
@@ -1087,6 +1110,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
         Estado: statusFilter === 'ALL' ? 'Todos' : statusFilter === 'ACTIVE' ? 'Activos' : 'Inactivos',
         Tipo: customerTypeFilter === 'ALL' ? 'Todos' : customerTypeFilter === 'INDIVIDUAL' ? 'Particulares' : 'Empresas',
         'Fecha de ingreso': dateFrom || dateTo ? `${dateFrom || 'Sin inicio'} – ${dateTo || 'Sin fin'}` : 'Todas',
+        Saldo: balanceFilter === 'PENDING' ? 'Con saldo pendiente' : 'Todos',
       };
       const fileName = buildDatedDownloadFileName(['listado_de_clientes'], format);
       if (format === 'xlsx') {
@@ -1134,7 +1158,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     const toastId = toast.loading('Preparando las cuentas por cobrar de todos los clientes…');
     try {
       const { downloadAllReceivablesPdf } = await import('../../utils/receivablesLandscapePdf');
-      const done = await downloadAllReceivablesPdf({ tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', onProgress: (message) => toast.loading(message, { id: toastId }) });
+      const customerFilter = await buildCustomerReportFilter();
+      const done = await downloadAllReceivablesPdf({ customerFilter, tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', onProgress: (message) => toast.loading(message, { id: toastId }) });
       if (!done) toast.info('No hay facturas con saldo pendiente.');
     } catch {
       toast.error('No se pudo generar el PDF de cuentas por cobrar.');
@@ -1153,7 +1178,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     try {
       const tools = await import('../../utils/allStatementsReport');
       const run = format === 'pdf' ? tools.downloadAllStatementsPdf : tools.downloadAllStatementsExcel;
-      const done = await run({ tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', userName: user?.name, onProgress: (message) => toast.loading(message, { id: toastId }) });
+      const customerFilter = await buildCustomerReportFilter();
+      const done = await run({ customerFilter, tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', userName: user?.name, onProgress: (message) => toast.loading(message, { id: toastId }) });
       if (!done) toast.info('No hay facturas con saldo pendiente ni saldo a favor.');
     } catch (error: any) {
       console.error('Estados de cuenta de todos', error);
@@ -1171,7 +1197,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     const toastId = toast.loading('Preparando la antigüedad de saldos…');
     try {
       const { downloadAgingBalancesPdf } = await import('../../utils/receivablesLandscapePdf');
-      const done = await downloadAgingBalancesPdf({ tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', onProgress: (message) => toast.loading(message, { id: toastId }) });
+      const customerFilter = await buildCustomerReportFilter();
+      const done = await downloadAgingBalancesPdf({ customerFilter, tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', onProgress: (message) => toast.loading(message, { id: toastId }) });
       if (!done) toast.info('No hay facturas con saldo pendiente.');
     } catch {
       toast.error('No se pudo generar la antigüedad de saldos.');
@@ -1353,6 +1380,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     creditLimit: draft.creditLimit === '' ? undefined : Number(draft.creditLimit),
     creditLimitCurrency: draft.creditLimitCurrency,
     creditDays: draft.creditDays === '' ? (forUpdate ? null : undefined) : Number(draft.creditDays),
+    ...(freightEnabled ? { carriesFreight: draft.carriesFreight === true } : {}),
     notes: draft.notes.trim() || undefined,
     status: draft.status,
   });
@@ -1876,7 +1904,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
             <CollapsibleTrigger asChild>
               <Button
                 type="button"
-                variant={statusFilter !== 'ALL' || dateFrom || dateTo || layoutMode !== 'table' ? 'secondary' : 'outline'}
+                variant={statusFilter !== 'ALL' || balanceFilter !== 'ALL' || dateFrom || dateTo || layoutMode !== 'table' ? 'secondary' : 'outline'}
                 data-tour="customers-filters"
                 aria-label="Mostrar filtros de clientes"
                 className="group h-10 shrink-0 rounded-xl border-border/50 px-3 text-[10px] font-black uppercase tracking-widest"
@@ -1962,7 +1990,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
         <CollapsibleContent className="min-w-0 rounded-xl border border-border/50 bg-card/40 p-3 sm:p-4">
           <div className={cn(
             'grid w-full min-w-0 grid-cols-1 items-start gap-x-4 gap-y-3 md:grid-cols-2',
-            onDateRangeChange ? 'xl:max-w-[800px] xl:grid-cols-[160px_minmax(380px,440px)_140px]' : 'sm:max-w-[420px]',
+            onDateRangeChange ? 'xl:max-w-[1000px] xl:grid-cols-[160px_minmax(380px,440px)_180px_140px]' : 'sm:max-w-[420px]',
           )}>
             <label className="min-w-0 space-y-1.5">
               <span className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Estado</span>
@@ -1995,6 +2023,18 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
                 </div>
               </div>
             )}
+            <label className="min-w-0 space-y-1.5">
+              <span className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Saldo</span>
+              <Select value={balanceFilter} onValueChange={(nextValue) => setBalanceFilter(nextValue as 'ALL' | 'PENDING')}>
+                <SelectTrigger aria-label="Filtrar clientes por saldo pendiente" className="erp-filter-select h-10 w-full min-w-0 rounded-xl border border-border/50 bg-background/50 px-3 text-xs font-bold uppercase tracking-widest outline-none focus:border-primary">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  <SelectItem value="ALL">Todos</SelectItem>
+                  <SelectItem value="PENDING">Con saldo pendiente</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
             <div className="min-w-0 space-y-1.5">
               <span className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Vista</span>
               <ViewLayoutSelect preferenceKey="sales.customers" value={layoutMode} onChange={(value) => setLayoutMode(value === 'kanban' ? 'table' : value)} ariaLabel="Elegir distribución de clientes" dataTour="customers-layout" className="w-full" />
@@ -2009,7 +2049,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
               data={filteredData}
               columns={visibleColumns}
               preserveSelectionAcrossPages
-              selectionScopeKey={JSON.stringify({ search: searchTerm.trim(), statusFilter, customerTypeFilter, dateFrom, dateTo, columnFilters: colFilters.state })}
+              selectionScopeKey={JSON.stringify({ search: searchTerm.trim(), statusFilter, customerTypeFilter, balanceFilter, dateFrom, dateTo, columnFilters: colFilters.state })}
               onRowUpdate={handleUpdate}
               onRowClick={(row) => openCustomerDetail(row)}
               showRowEditAction={false}
@@ -2302,6 +2342,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
                   <div className="space-y-1.5 sm:col-span-1"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Régimen fiscal</label><Select value={newCustomer.fiscalRegime} onValueChange={(v) => setNewCustomer({ ...newCustomer, fiscalRegime: v })}><SelectTrigger className="h-11 rounded-xl text-sm"><SelectValue placeholder="Seleccionar régimen" /></SelectTrigger><SelectContent>{FISCAL_REGIMES.map((r) => <SelectItem key={r} value={r} className="text-xs">{r}</SelectItem>)}</SelectContent></Select></div>
                   <div className="min-w-0 space-y-1.5 sm:col-span-1"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Límite de crédito</label><div className="grid min-w-0 grid-cols-[minmax(0,1fr)_9rem] gap-2"><Input type="number" min="0" value={newCustomer.creditLimit} onChange={(e) => setNewCustomer({ ...newCustomer, creditLimit: e.target.value })} placeholder="0.00" className="h-11 min-w-0 rounded-xl" currencyPrecision /><Select value={newCustomer.creditLimitCurrency} onValueChange={(value) => setNewCustomer((current) => changeCreditLimitCurrency(current, value as SupportedCurrency))}><SelectTrigger aria-label="Moneda del límite de crédito" className="h-11 w-full min-w-0 rounded-xl whitespace-nowrap"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="NIO">NIO · C$</SelectItem><SelectItem value="USD">USD · $</SelectItem></SelectContent></Select></div><p className="text-[10px] text-muted-foreground">Cambiar moneda convierte el límite con la tasa vigente.</p></div>
                   <div className="space-y-1.5 sm:col-span-1"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Plazo de crédito (días)</label><Input type="number" min="0" value={newCustomer.creditDays} onChange={(e) => setNewCustomer({ ...newCustomer, creditDays: e.target.value })} placeholder="0 = vence el mismo día" className="h-11 rounded-xl" /></div>
+                  {freightEnabled && <div className="flex items-end"><label className="flex h-11 items-center gap-2 text-sm font-semibold"><Checkbox checked={newCustomer.carriesFreight === true} onCheckedChange={(checked) => setNewCustomer({ ...newCustomer, carriesFreight: checked === true })} /> Lleva flete</label></div>}
                   <div className="space-y-1.5 sm:col-span-1"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Lista de precios</label><Select value={newCustomer.priceListId || '__no_price_list__'} onValueChange={(value) => setNewCustomer({ ...newCustomer, priceListId: value === '__no_price_list__' ? '' : value })}><SelectTrigger className="h-11 w-full rounded-xl border-border bg-background px-3 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__no_price_list__">Sin lista asignada</SelectItem><SelectItem value={NEW_PRICE_LIST}>+ Crear lista nueva con el nombre del cliente</SelectItem>{priceLists.map((list) => <SelectItem key={list.id} value={list.id}>{list.name}</SelectItem>)}</SelectContent></Select></div>
                 </div>
               </section>
@@ -2379,6 +2420,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
                 <div className="space-y-1.5"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Régimen fiscal</label><Select value={editCustomer.fiscalRegime} onValueChange={(v) => setEditCustomer({ ...editCustomer, fiscalRegime: v })}><SelectTrigger className="h-11 rounded-xl text-sm"><SelectValue placeholder="Seleccionar régimen" /></SelectTrigger><SelectContent>{FISCAL_REGIMES.map((r) => <SelectItem key={r} value={r} className="text-xs">{r}</SelectItem>)}</SelectContent></Select></div>
                 <div className="min-w-0 space-y-1.5"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Límite de crédito</label><div className="grid min-w-0 grid-cols-[minmax(0,1fr)_9rem] gap-2"><Input type="number" min="0" value={editCustomer.creditLimit} onChange={(e) => setEditCustomer({ ...editCustomer, creditLimit: e.target.value })} placeholder="0.00" className="h-11 min-w-0 rounded-xl" currencyPrecision /><Select value={editCustomer.creditLimitCurrency} onValueChange={(value) => setEditCustomer((current) => changeCreditLimitCurrency(current, value as SupportedCurrency))}><SelectTrigger aria-label="Moneda del límite de crédito" className="h-11 w-full min-w-0 rounded-xl whitespace-nowrap"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="NIO">NIO · C$</SelectItem><SelectItem value="USD">USD · $</SelectItem></SelectContent></Select></div><p className="text-[10px] text-muted-foreground">Cambiar moneda convierte el límite con la tasa vigente.</p></div>
                 <div className="space-y-1.5"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Plazo de crédito (días)</label><Input type="number" min="0" value={editCustomer.creditDays} onChange={(e) => setEditCustomer({ ...editCustomer, creditDays: e.target.value })} placeholder="0 = vence el mismo día" className="h-11 rounded-xl" /></div>
+                {freightEnabled && <div className="flex items-end"><label className="flex h-11 items-center gap-2 text-sm font-semibold"><Checkbox checked={editCustomer.carriesFreight === true} onCheckedChange={(checked) => setEditCustomer({ ...editCustomer, carriesFreight: checked === true })} /> Lleva flete</label></div>}
                 <div className="space-y-1.5"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Lista de precios</label><Select value={editCustomer.priceListId || '__no_price_list__'} onValueChange={(value) => setEditCustomer({ ...editCustomer, priceListId: value === '__no_price_list__' ? '' : value })}><SelectTrigger className="h-11 w-full rounded-xl border-border bg-background px-3 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__no_price_list__">Sin lista asignada</SelectItem>{priceLists.map((list) => <SelectItem key={list.id} value={list.id}>{list.name}</SelectItem>)}</SelectContent></Select>{editingCustomer && <div className="text-xs"><CustomerPriceListsSummary customerId={String(editingCustomer.id)} fallback={editingCustomer.priceList?.name} /></div>}</div>
               </div>
             </section>

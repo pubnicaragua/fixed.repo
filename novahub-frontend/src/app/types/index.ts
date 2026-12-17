@@ -191,6 +191,8 @@ export interface Customer {
   /** Moneda original en la que se configuró el límite de crédito. */
   creditLimitCurrency?: 'NIO' | 'USD';
   creditDays?: number | null;
+  /** El cliente lleva flete (solo reportes de ventas y compras). */
+  carriesFreight?: boolean;
   /** Saldo calculado en moneda base; puede coexistir con saldo a favor. */
   balanceDue?: number;
   balanceFavor?: number;

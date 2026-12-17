@@ -46,7 +46,7 @@ type StatusFilter = 'ALL' | 'LINKED' | 'UNLINKED' | 'FREIGHT_PENDING' | Exclude<
 const matchesStatus = (row: FuelTraceRow, status: StatusFilter) => {
   if (status === 'ALL') return true;
   if (status === 'UNLINKED') return row.linkStatus !== 'LINKED';
-  if (status === 'FREIGHT_PENDING') return row.tripCost == null;
+  if (status === 'FREIGHT_PENDING') return row.freightApplies !== false && row.tripCost == null;
   return row.linkStatus === status;
 };
 
@@ -59,9 +59,9 @@ const EXCEL_AMOUNTS: Record<string, (row: FuelTraceRow) => number | null> = {
   'Margen por galón': (row) => row.unitMargin,
   'Compra de lo vendido': (row) => row.purchaseAmount,
   'Venta sin IVA': (row) => row.saleNet,
-  'Ganancia bruta': (row) => row.grossProfit,
+  'Ganancia sin flete': (row) => row.grossProfit,
   'Flete': (row) => row.tripCost,
-  'Ganancia después del flete': (row) => row.netProfit,
+  'Ganancia con flete': (row) => row.netProfit,
 };
 
 /** Totales por moneda de venta. La ganancia final solo suma las ventas que ya tienen compra y flete. */
@@ -88,7 +88,7 @@ function FuelTraceTable() {
   const report = useTenantQuery(['fleet', 'fuel-trace', from, to], (signal) => flotaService.fuelTrace({ dateFrom: from, dateTo: to }, signal));
   const term = search.trim().toLowerCase();
   const rows = (report.data?.rows || []).filter((row) => matchesStatus(row, status)).filter((row) => !term || [row.invoiceNumber, row.orderNumber, row.remisionNumber, row.customer, row.product,
-    row.supplierOrderCode, row.supplierName, row.purchaseOrderNumber, row.supplierInvoiceNumber, row.origin]
+    row.supplierOrderCode, row.supplierName, row.purchaseOrderNumber, row.supplierInvoiceNumber, row.origin, row.destination]
     .some((value) => String(value ?? '').toLowerCase().includes(term)));
   const pending = rows.filter((row) => row.linkStatus !== 'LINKED').length;
 
@@ -110,6 +110,7 @@ function FuelTraceTable() {
     ] as Array<[string, (row: FuelTraceRow) => string]>) : []),
     ['Total venta', (row) => money(row.saleTotal, row.saleCurrency)],
     ['Origen', (row) => row.origin || '—'],
+    ['Destino', (row) => row.destination || '—'],
     ['Pedido proveedor', (row) => row.supplierOrderCode || '—'],
     ['Proveedor', (row) => row.supplierName || '—'],
     ['Orden de compra', (row) => row.purchaseOrderNumber || '—'],
@@ -119,10 +120,10 @@ function FuelTraceTable() {
     ['Margen por galón', (row) => money(row.unitMargin, row.saleCurrency, 4)],
     ['Compra de lo vendido', (row) => money(row.purchaseAmount, row.purchaseCurrency)],
     ['Venta sin IVA', (row) => money(row.saleNet, row.saleCurrency)],
-    ['Ganancia bruta', (row) => money(row.grossProfit, row.saleCurrency)],
+    ['Ganancia sin flete', (row) => money(row.grossProfit, row.saleCurrency)],
     ...(showTripCost ? ([
-      ['Flete', (row: FuelTraceRow) => (row.tripCost == null ? 'Pendiente' : money(row.tripCost, row.saleCurrency))],
-      ['Ganancia después del flete', (row: FuelTraceRow) => money(row.netProfit, row.saleCurrency)],
+      ['Flete', (row: FuelTraceRow) => (row.tripCost == null ? (row.freightApplies === false ? 'No lleva' : 'Pendiente') : money(row.tripCost, row.saleCurrency))],
+      ['Ganancia con flete', (row: FuelTraceRow) => money(row.netProfit, row.saleCurrency)],
     ] as Array<[string, (row: FuelTraceRow) => string]>) : []),
     ['Estado', (row) => LINK_LABEL[row.linkStatus]],
   ];
@@ -188,8 +189,8 @@ function FuelTraceTable() {
             <dl key={total.currency} className="grid gap-2 sm:grid-cols-3" data-testid="fuel-trace-totals">
               {([
                 ['Venta sin IVA', total.sales, `${total.count} renglones`],
-                ['Ganancia bruta', total.grossCount ? total.gross : null, `${total.grossCount} de ${total.count} con su compra`],
-                ...(showTripCost ? [['Ganancia después del flete', total.netCount ? total.net : null, `${total.netCount} de ${total.count} con compra y flete`]] : []),
+                ['Ganancia sin flete', total.grossCount ? total.gross : null, `${total.grossCount} de ${total.count} con su compra`],
+                ...(showTripCost ? [['Ganancia con flete', total.netCount ? total.net : null, `${total.netCount} de ${total.count} con compra y flete`]] : []),
               ] as Array<[string, number | null, string]>).map(([label, amount, hint]) => (
                 <div key={label} className="rounded-xl border border-border/60 p-3">
                   <dt className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{label}</dt>

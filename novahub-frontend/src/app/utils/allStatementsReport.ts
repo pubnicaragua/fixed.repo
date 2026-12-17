@@ -3,7 +3,7 @@ import { invoicesService, paymentsService } from '../services/ventas.service';
 import { buildPendingRows, currencyName, groupStatementByCurrency, shortDate, statementMoney, type StatementRow } from './customerStatementReport';
 import { resolvePdfLogo } from './export-utils';
 
-export type AllStatementsInput = { tenantName: string; tenantLogo?: string | null; userName?: string; onProgress?: (message: string) => void };
+export type AllStatementsInput = { tenantName: string; tenantLogo?: string | null; userName?: string; onProgress?: (message: string) => void; customerFilter?: (row: any) => boolean };
 type Customer = { name: string; rows: StatementRow[] };
 
 const normalizeName = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -38,8 +38,9 @@ async function loadCustomers(input: AllStatementsInput): Promise<Customer[]> {
     byName.set(key, found);
     return found;
   };
-  invoices.forEach((invoice) => bucket(invoice).invoices.push(invoice));
-  payments.forEach((payment) => bucket(payment).payments.push(payment));
+  const allowed = input.customerFilter || (() => true);
+  invoices.filter(allowed).forEach((invoice) => bucket(invoice).invoices.push(invoice));
+  payments.filter(allowed).forEach((payment) => bucket(payment).payments.push(payment));
   return [...byName.values()]
     .map((item) => ({ name: item.name, rows: buildPendingRows(item.invoices, item.payments) }))
     .filter((item) => item.rows.length)

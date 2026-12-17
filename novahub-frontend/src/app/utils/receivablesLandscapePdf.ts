@@ -39,14 +39,14 @@ type Group = { name: string; doc: string; lines: Line[] };
  * Cuentas por cobrar de TODOS los clientes en un solo PDF 16:9: por cliente, cada factura con su remisión,
  * lo abonado, el saldo y los recibos que se le aplicaron.
  */
-export async function downloadAllReceivablesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void }) {
+export async function downloadAllReceivablesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void; customerFilter?: (row: any) => boolean }) {
   const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
     import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'),
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
   const invoices = (await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any)))
-    .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01);
+    .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01 && (!input.customerFilter || input.customerFilter(invoice)));
   if (!invoices.length) return false;
   input.onProgress?.('Leyendo recibos…');
   const payments = await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200 } as any));
@@ -152,20 +152,21 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; ten
  * Antigüedad de saldos de TODOS los clientes en un solo PDF: una fila por cliente con su saldo repartido por días de atraso
  * (corriente, 1-5, 6-10, 11-15 y más de 15), el porcentaje de participación y el total vencido. Una sección por moneda.
  */
-export async function downloadAgingBalancesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void }) {
+export async function downloadAgingBalancesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void; customerFilter?: (row: any) => boolean }) {
   const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
     import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'),
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
   const invoices = (await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any)))
-    .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01);
+    .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01 && (!input.customerFilter || input.customerFilter(invoice)));
   if (!invoices.length) return false;
   const today = Date.now();
   // Anticipos sin aplicar por cliente: se muestran aparte y se restan en «Saldo neto».
   input.onProgress?.('Leyendo anticipos…');
   const advances = new Map<string, number>();
   for (const payment of await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200 } as any))) {
+    if (input.customerFilter && !input.customerFilter(payment)) continue;
     if (!payment.isCustomerAdvance || payment.invoiceId || payment.invoice?.id || payment.isActive === false || /^ANULADA/i.test(String(payment.number || ''))) continue;
     const key = normalizeName(String(payment.customer?.name || payment.customerName || ''));
     const free = freeAdvanceBase(payment);

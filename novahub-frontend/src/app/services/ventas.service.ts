@@ -373,6 +373,8 @@ export interface SalesGeneralSettings {
   allowCreditWithoutCustomerLimit: boolean;
   /** Habilita las retenciones del cliente (DGI / IMI) en los formularios de cobro. Apagado por defecto. */
   paymentWithholdingsEnabled: boolean;
+  /** Permite marcar qué clientes llevan flete; el reporte de trazabilidad calcula el flete solo para ellos. Apagado por defecto. */
+  customerFreightEnabled: boolean;
 }
 
 export const salesGeneralSettingsService = {
