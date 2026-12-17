@@ -38,6 +38,8 @@ import { SalesListToolbar } from './SalesListToolbar';
 import { DropdownMenuItem } from '../ui/dropdown-menu';
 import { SalesViewTutorial } from './SalesViewTutorial';
 import { PaymentNumberReservationsDialog } from './PaymentNumberReservationsDialog';
+import { VoidPaymentNumbersButton } from './VoidPaymentNumbersButton';
+import { UnifyPaymentsDialog } from './UnifyPaymentsDialog';
 import type { PdfDownloadFormat } from '../../utils/pdfDownloadFormats';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
 import { SalesActionTooltip, SalesActionTooltips } from './SalesActionTooltip';
@@ -287,6 +289,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const typeReceiptNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
   const [typedReceiptNumber, setTypedReceiptNumber] = useState('');
   const [reservationsOpen, setReservationsOpen] = useState(false);
+  const [unifyOpen, setUnifyOpen] = useState(false);
   // Número elegido en «Números reservados» para el pago que se está registrando.
   const [reservedNumber, setReservedNumber] = useState<{ id: string; number: string } | null>(null);
   const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
@@ -1457,7 +1460,11 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           searchValue={searchTerm}
           onSearchChange={(value) => { setSearchTerm(value); onSearchChange?.(value); }}
           moreLabel="Pagos recibidos"
-          moreOptions={<DropdownMenuItem onSelect={() => setReservationsOpen(true)}><BookmarkCheck className="size-4" /> Números reservados</DropdownMenuItem>}
+          moreOptions={<>
+            <DropdownMenuItem onSelect={() => setReservationsOpen(true)}><BookmarkCheck className="size-4" /> Números reservados</DropdownMenuItem>
+            <VoidPaymentNumbersButton onSaved={() => onRefresh()} asMenuItem />
+            {(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber')) && <DropdownMenuItem onSelect={() => setUnifyOpen(true)}><Layers className="size-4" /> Unificar recibos</DropdownMenuItem>}
+          </>}
           notificationAction={salesAlert && <PurchaseAlertsButton alert={salesAlert} sectionLabel="ventas" storageNamespace="erp-sales-alerts" onItemSelect={setHighlightedAlertId} showLabel buttonLabel="Novedades" />}
           preferenceKey="sales.received-payments"
           columnOptions={columns.map((column) => ({ key: String(column.key), label: column.header }))}
@@ -1514,6 +1521,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         />
       </div>
 
+      <UnifyPaymentsDialog open={unifyOpen} onOpenChange={setUnifyOpen} customers={customers} onDone={() => onRefresh()} />
       <PaymentNumberReservationsDialog
         open={reservationsOpen}
         onOpenChange={setReservationsOpen}
