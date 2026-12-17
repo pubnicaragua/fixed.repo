@@ -12,8 +12,7 @@ import { Combobox } from '../ui/Combobox';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 
-const FAMILY = /^(?:Anticipo del pago|Pago) a varias facturas \(/;
-const isActive = (payment: any) => Number(payment.amount || 0) > 0 && !String(payment.notes || '').includes('Anulado:') && !FAMILY.test(String(payment.notes || ''));
+const isActive = (payment: any) => Number(payment.amount || 0) > 0 && !String(payment.notes || '').includes('Anulado:');
 
 interface Props {
   open: boolean;
@@ -66,7 +65,7 @@ export function UnifyPaymentsDialog({ open, onOpenChange, customers, onDone }: P
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Layers className="size-5 text-primary" /> Unificar recibos</DialogTitle>
-          <DialogDescription>Para un recibo del papel que se registró en varias filas (por ejemplo, una por factura). Quedan con el mismo número, se suman los montos y cada parte dice si cancela, abona o anticipa. No cambia las facturas, los asientos ni el banco.</DialogDescription>
+          <DialogDescription>Elige todos los cobros del cliente que son un mismo recibo del papel (por ejemplo, uno por factura) y escribe el número impreso. Quedan con ese número, se suman los montos y cada parte dice si cancela, abona o anticipa. No cambia las facturas, los asientos ni el banco.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-xs font-semibold">
           <div>
@@ -81,14 +80,14 @@ export function UnifyPaymentsDialog({ open, onOpenChange, customers, onDone }: P
           {customerId && (
             <div className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-border/50 p-2">
               {query.isLoading && <p className="p-3 text-muted-foreground">Cargando cobros…</p>}
-              {!query.isLoading && payments.length === 0 && <p className="p-3 text-muted-foreground">Este cliente no tiene cobros que se puedan unificar.</p>}
+              {!query.isLoading && payments.length === 0 && <p className="p-3 text-muted-foreground">Este cliente no tiene cobros registrados.</p>}
               {payments.map((payment: any) => (
                 <label key={payment.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/40 px-3 py-2 hover:border-primary/40">
                   <span className="flex min-w-0 items-center gap-3">
                     <input type="checkbox" className="size-4 accent-primary" checked={selected.includes(payment.id)} onChange={() => toggle(payment.id)} />
                     <span className="min-w-0">
                       <span className="block font-mono">{payment.number}</span>
-                      <span className="block text-[10px] font-normal text-muted-foreground">{String(payment.date || '').slice(0, 10)} · {payment.invoice?.number || 'Anticipo (sin factura)'}</span>
+                      <span className="block text-[10px] font-normal text-muted-foreground">{String(payment.date || '').slice(0, 10)} · {payment.invoice?.number || 'Anticipo (sin factura)'}{payment.reference ? ` · ref. ${payment.reference}` : ''}</span>
                     </span>
                   </span>
                   <span className="shrink-0 font-black tabular-nums">{formatExplicitAmount(Number(payment.amount || 0), payment.currency)}</span>

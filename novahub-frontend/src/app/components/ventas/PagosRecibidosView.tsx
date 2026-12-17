@@ -1463,7 +1463,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           moreOptions={<>
             <DropdownMenuItem onSelect={() => setReservationsOpen(true)}><BookmarkCheck className="size-4" /> Números reservados</DropdownMenuItem>
             <VoidPaymentNumbersButton onSaved={() => onRefresh()} asMenuItem />
-            {(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber')) && <DropdownMenuItem onSelect={() => setUnifyOpen(true)}><Layers className="size-4" /> Unificar recibos</DropdownMenuItem>}
           </>}
           notificationAction={salesAlert && <PurchaseAlertsButton alert={salesAlert} sectionLabel="ventas" storageNamespace="erp-sales-alerts" onItemSelect={setHighlightedAlertId} showLabel buttonLabel="Novedades" />}
           preferenceKey="sales.received-payments"
@@ -1488,6 +1487,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           </>}
           createAction={canPerform('SALES_PAYMENTS', 'pay') && (<div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" onClick={() => setMultiInvoiceOpen(true)} className="h-10 gap-2 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest"><Layers className="size-4" /> Pago a varias facturas</Button>
+              {(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber')) && <Button type="button" variant="outline" onClick={() => setUnifyOpen(true)} className="h-10 gap-2 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest"><Layers className="size-4" /> Unificar recibos</Button>}
               <Button onClick={startNew} data-toolbar-role="primary" className="bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-4 h-10 rounded-xl gap-2 shadow-xl shadow-primary/20 border border-primary/20">
                 <Plus className="size-4" /> Registrar Pago</Button></div>
           )}
