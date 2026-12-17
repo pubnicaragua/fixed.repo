@@ -66,8 +66,10 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
 import { CreditTermDateField } from './CreditTermDateField';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
-import { getCreditTermDeadline, getCreditTermExtensionDays } from '../../utils/creditTerms';
+import { getCreditTermDeadline } from '../../utils/creditTerms';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { PaymentWithholdingFields } from './PaymentWithholdingFields';
+import { WITHHOLDING_METHOD, computeWithholding, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
 
 interface PagosRecibidosViewProps {
   data: PaymentReceived[];
@@ -189,7 +191,11 @@ function groupReceivedPayments(
     const ordered = [...children].sort((a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime());
     const active = ordered.filter((row) => row.isActive !== false);
     const effective = active.length ? active : ordered;
-    const first = effective.find((row) => row.invoice?.number && receiptKeyOf(row)) || effective[0] || ordered[0];
+    const isWithholdingRow = (row: PaymentReceived) => String(row.method || '').toUpperCase() === 'WITHHOLDING';
+    const moneyRows = effective.filter((row) => !isWithholdingRow(row));
+    const moneyChildren = children.filter((row) => !isWithholdingRow(row));
+    const withholdingPercent = Number(effective.find(isWithholdingRow)?.withholdingPercent || 0);
+    const first = effective.find((row) => row.invoice?.number && receiptKeyOf(row) && !isWithholdingRow(row)) || effective.find((row) => row.invoice?.number && receiptKeyOf(row)) || moneyRows[0] || effective[0] || ordered[0];
     const currencies = new Set(effective.map((row) => row.currency));
     const baseAmount = Number(effective.reduce((sum, row) => sum + (row.baseAmount !== undefined && row.baseAmount !== null
       ? Number(row.baseAmount)
@@ -198,16 +204,18 @@ function groupReceivedPayments(
     const amount = sameCurrency
       ? Number(effective.reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces()))
       : baseAmount;
-    const methods = new Set(effective.map((row) => String(row.method || '').toUpperCase()));
-    const isMixed = methods.size > 1 || effective.some((row) => /pago mixto/i.test(String(row.notes || '')));
+    const methods = new Set((moneyRows.length ? moneyRows : effective).map((row) => String(row.method || '').toUpperCase()));
+    const hasWithholdingRow = effective.some(isWithholdingRow);
+    const isMixed = methods.size > 1 || (!(hasWithholdingRow && moneyRows.length <= 1) && effective.some((row) => /pago mixto/i.test(String(row.notes || ''))));
     const invoiceStatus = String(first.invoice?.status || first.creditNote?.status || '').toUpperCase();
-    const hasPartialSettlement = children.length > 1 || ['PARTIAL', 'OVERDUE'].includes(invoiceStatus);
+    const hasPartialSettlement = (moneyChildren.length || children.length) > 1 || ['PARTIAL', 'OVERDUE'].includes(invoiceStatus);
     const isCreditSettled = Boolean(first.creditNoteId || first.creditNote) && invoiceStatus === 'PAID';
-    const paymentLabel = isCreditSettled
+    const baseLabel = isCreditSettled
       ? 'Crédito cancelado'
       : isMixed
       ? hasPartialSettlement && invoiceStatus === 'PAID' ? 'Pago mixto · liquidado' : hasPartialSettlement ? 'Pago mixto · parcial' : 'Pago mixto'
       : hasPartialSettlement && invoiceStatus === 'PAID' ? 'Pago parcial · liquidado' : hasPartialSettlement ? 'Pago parcial' : 'Pago único';
+    const paymentLabel = hasWithholdingRow ? `${baseLabel} · con retención${withholdingPercent > 0 ? ` ${withholdingPercent}%` : ''}` : baseLabel;
 
     const isMultiInvoiceReceipt = effective.length > 1 && effective.every((row) => receiptKeyOf(row)) && receiptKeyOf(effective[0]) === receiptKeyOf(effective[effective.length - 1]);
     const receiptInvoices = isMultiInvoiceReceipt
@@ -227,8 +235,8 @@ function groupReceivedPayments(
       method: isMixed ? 'MIXED' : first.method,
       payments: ordered,
       paymentLabel,
-      paymentCount: children.length,
-      isGroupedPayment: isMixed || children.length > 1,
+      paymentCount: moneyChildren.length || children.length,
+      isGroupedPayment: isMixed || (moneyChildren.length || children.length) > 1,
       ...(isMultiInvoiceReceipt ? { paymentLabel: 'Recibo único · varias facturas' } : {}),
     } as PaymentReceived;
   });
@@ -281,6 +289,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [localDoc, setLocalDoc] = useState<any>(null);
   const [paymentLines, setPaymentLines] = useState<ReceivedPaymentLine[]>([]);
   const [mixedPaymentEnabled, setMixedPaymentEnabled] = useState(false);
+  const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding);
   const [partialPaymentEnabled, setPartialPaymentEnabled] = useState(false);
   const [creditTermOverrideConfirmed, setCreditTermOverrideConfirmed] = useState(false);
   const [cashRegisters, setCashRegisters] = useState<CashRegister[]>([]);
@@ -462,7 +471,21 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     line.currency,
     line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
   );
-  const rawPaymentTotalBase = getPaymentTotalBase(paymentLines, getPaymentLineBase);
+  // Retención del cliente: solo al pagar una factura. Lo que salda la factura es lo «aplicado», no lo ingresado.
+  const withholdingAvailable = localDoc?.paymentTarget === 'INVOICE';
+  const withholdingMoneyLines = paymentLines.filter((line) => line.method !== 'CUSTOMER_BALANCE');
+  const withholdingEntered = Number(withholdingMoneyLines.reduce((sum, line) => sum + Number(line.amount || 0), 0).toFixed(getCurrencyDecimalPlaces()));
+  const withholdingCurrency = withholdingMoneyLines[0]?.currency || displayCurrency;
+  const withholdingMixedCurrency = withholdingMoneyLines.some((line) => line.currency !== withholdingCurrency);
+  const withholdingEnabled = withholdingAvailable && withholding.enabled;
+  const withholdingActive = withholdingAvailable && isWithholdingActive(withholding);
+  const withholdingInvalid = withholdingEnabled && !isWithholdingActive(withholding);
+  const withholdingBreakdown = computeWithholding(withholdingEntered, withholdingActive ? withholding : null, getCurrencyDecimalPlaces());
+  // Líneas tal como saldan la factura: en «Deducido» se suma lo retenido a lo cobrado (en «No deducido» lo aplicado ya es lo ingresado).
+  const settlementLines: ReceivedPaymentLine[] = withholdingActive && !withholdingMixedCurrency && withholding.mode === 'DEDUCTED' && withholdingBreakdown.withheld > 0
+    ? [...paymentLines, { method: WITHHOLDING_METHOD as any, amount: withholdingBreakdown.withheld, currency: withholdingCurrency, exchangeRate: withholdingMoneyLines[0]?.exchangeRate || 1 }]
+    : paymentLines;
+  const rawPaymentTotalBase = getPaymentTotalBase(settlementLines, getPaymentLineBase);
   const paymentCustomer = customers.find((customer) => customer.id === localDoc?.customerId);
   const paymentOpeningBalanceDue = Math.max(0, Number(paymentCustomer?.generalBalanceDue ?? paymentCustomer?.openingBalanceDue ?? 0));
   const isGeneralBalancePayment = String(localDoc?.balanceApplicationType || '').toUpperCase() === 'GENERAL_BALANCE';
@@ -498,10 +521,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const linkedInvoiceCustomer = linkedInvoiceForTerm
     ? customers.find((customer) => customer.id === linkedInvoiceForTerm.customerId) || linkedInvoiceForTerm.customer
     : undefined;
-  const linkedInvoiceTermDeadline = linkedInvoiceForTerm
-    && String((linkedInvoiceForTerm as any).paymentMethod || '').toUpperCase() !== 'CUSTOMER_LOAN'
-    ? getCreditTermDeadline(linkedInvoiceForTerm.date, linkedInvoiceCustomer?.creditDays, (linkedInvoiceForTerm as any).creditTermDeadline)
-    : null;
   const linkedDocumentBalanceBase = linkedPaymentDocument
     ? toBaseAmount(
       Number((linkedPaymentDocument as any).balance ?? (linkedPaymentDocument as any).total ?? 0),
@@ -513,7 +532,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const linkedDocumentRate = Number((linkedPaymentDocument as any)?.exchangeRate || globalRate || 1);
   const paymentTotalBase = linkedPaymentDocument
     ? getPaymentTotalBaseForSettlement(
-      paymentLines,
+      settlementLines,
       linkedDocumentBalanceBase,
       linkedDocumentCurrency,
       baseCurrency,
@@ -529,16 +548,19 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     : 0;
   const paymentCashBase = getPaymentCashBase(paymentLines, getPaymentLineBase);
   const paymentGeneralBalanceExceededBase = Math.max(0, rawPaymentTotalBase - paymentOpeningBalanceDue);
-  const paymentSurplusBase = customerAdvances && (linkedPaymentDocument || isGeneralBalancePayment) && localDoc?.customerId && !linkedLoanId
+  const paymentSurplusBase = customerAdvances && (linkedPaymentDocument || isGeneralBalancePayment) && localDoc?.customerId && !linkedLoanId && !withholdingActive
     ? splitFavorSurplus(paymentLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : linkedDocumentBalanceBase, getPaymentLineBase).surplusBase : 0;
   const paymentCashChangeBase = Math.max(0, paymentChangeBase - paymentSurplusBase);
-  const paymentChangeUnsupported = paymentSurplusBase <= 0 && paymentChangeBase > 0.01 && !cashCoversPaymentChange(paymentLines, linkedDocumentBalanceBase, getPaymentLineBase);
+  const paymentChangeUnsupported = paymentSurplusBase <= 0 && paymentChangeBase > 0.01 && !cashCoversPaymentChange(settlementLines, linkedDocumentBalanceBase, getPaymentLineBase);
+  // Con retención lo aplicado no puede superar el saldo: no hay vuelto ni sobrante a favor que repartir entre cobro y retención.
+  const withholdingExceedsBalance = withholdingActive && Boolean(linkedPaymentDocument) && paymentChangeBase > 0.01;
+  const withholdingBlocked = withholdingInvalid || (withholdingEnabled && withholdingMixedCurrency) || withholdingExceedsBalance;
   const paymentRemainingBase = Math.max(0, linkedDocumentBalanceBase - paymentTotalBase);
   const paymentRemainingInDocumentCurrency = linkedPaymentDocument
     ? convertBetweenCurrencies(paymentRemainingBase, baseCurrency, linkedDocumentCurrency, 1, linkedDocumentRate)
     : 0;
-  const paymentTermOverrideRequired = Boolean(linkedInvoiceForTerm && paymentRemainingBase > 0.01
-    && getCreditTermExtensionDays(localDoc?.dueDate, linkedInvoiceTermDeadline) > 0);
+  // Pasar el plazo pactado ya no pide confirmación: el cobro siempre continúa.
+  const paymentTermOverrideRequired = false;
   const paymentChangeInDocumentCurrency = linkedPaymentDocument
     ? convertBetweenCurrencies(paymentChangeBase, baseCurrency, linkedDocumentCurrency, 1, linkedDocumentRate)
     : 0;
@@ -663,7 +685,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     setReservedNumber(null);
     setIsCreating(true);
     setPaymentLines([initialLine]);
-    setMixedPaymentEnabled(false);
+    setMixedPaymentEnabled(false); setWithholding(emptyWithholding());
     setPartialPaymentEnabled(false);
     setCreditTermOverrideConfirmed(false);
     commitLocalDoc({
@@ -705,13 +727,16 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     const linkedDocument = linkedPaymentDocument;
     const documentBalanceBase = linkedDocumentBalanceBase;
     // Lo que sobra en tarjeta, transferencia o cheque se abona al saldo a favor del cliente.
-    const surplusAllowed = customerAdvances && Boolean((linkedDocument || isGeneralBalancePayment) && localDoc.customerId) && !linkedLoanId;
+    if (withholdingInvalid) { toast.error('Indica un porcentaje de retención válido: de 1 a 100 (en «Deducido», menor que 100).'); return; }
+    if (withholdingActive && withholdingMixedCurrency) { toast.error('Con retención, todas las formas de pago deben estar en la misma moneda.'); return; }
+    if (withholdingExceedsBalance) { toast.error('Con retención, lo aplicado (monto ingresado más la retención, según «Deducido» o «No deducido») no puede superar el saldo pendiente de la factura.'); return; }
+    const surplusAllowed = customerAdvances && Boolean((linkedDocument || isGeneralBalancePayment) && localDoc.customerId) && !linkedLoanId && !withholdingActive;
     const split = surplusAllowed ? splitFavorSurplus(effectiveLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : documentBalanceBase, getPaymentLineBase) : { lines: effectiveLines, favorSurplus: [], surplusBase: 0 };
     if (linkedDocument && !surplusAllowed && paymentChangeBase > 0.01 && !cashCoversPaymentChange(effectiveLines, documentBalanceBase, getPaymentLineBase)) {
       toast.error('No se puede dar vuelto de una tarjeta, transferencia o banco. Reduce ese excedente o agrega efectivo.');
       return;
     }
-    const submittedLines = linkedDocument
+    const allocatedLines = linkedDocument
       ? allocatePaymentLinesToBalance(
         split.lines,
         documentBalanceBase,
@@ -722,6 +747,20 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         },
       )
       : split.lines;
+    // La retención es una línea más del cobro: salda la factura sin mover caja ni banco.
+    const withheldMoneyLines = allocatedLines.filter((line) => line.method !== 'CUSTOMER_BALANCE');
+    const withholdingTemplate = {
+      customerId: localDoc.customerId,
+      invoiceId: localDoc.invoiceId || undefined,
+      date: new Date(localDoc.date).toISOString(),
+      currency: withheldMoneyLines[0]?.currency,
+      exchangeRate: withheldMoneyLines[0]?.exchangeRate,
+      notes: localDoc.notes || undefined,
+    };
+    const submittedLines = (withholdingActive
+      ? [...withWithholdingLine(withheldMoneyLines, withholding, withholdingTemplate, getCurrencyDecimalPlaces()), ...allocatedLines.filter((line) => line.method === 'CUSTOMER_BALANCE')]
+      : allocatedLines) as ReceivedPaymentLine[];
+    const submittedMoneyLineCount = submittedLines.filter((line) => String(line.method) !== WITHHOLDING_METHOD).length;
     const appliedBase = linkedDocument
       ? getPaymentTotalBaseForSettlement(
         submittedLines,
@@ -749,10 +788,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       toast.error('Indica la fecha límite para el saldo restante.');
       return;
     }
-    if (paymentTermOverrideRequired && !creditTermOverrideConfirmed) {
-      toast.error('Confirma el aplazamiento del plazo de crédito para continuar.');
-      return;
-    }
     const customerFavorAppliedBase = submittedLines
       .filter((line) => line.method === 'CUSTOMER_BALANCE')
       .reduce((sum, line) => sum + toBaseAmount(
@@ -772,7 +807,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     if (reservedNumber && (linkedLoanId || submittedLines.length > 1)) { toast.error('Un número reservado solo se puede usar en un pago con una sola forma de pago y que no sea de préstamo.'); return; }
     const saveToastId = toast.loading('Registrando pago...');
     try {
-      const firstLine = submittedLines[0];
+      const firstLine = submittedLines.find((line) => String(line.method) !== WITHHOLDING_METHOD) || submittedLines[0];
       const payload = {
         customerId: localDoc.customerId,
         balanceApplicationType: isGeneralBalancePayment ? 'GENERAL_BALANCE' : undefined,
@@ -788,8 +823,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         reference: hasPaymentReferenceField(firstLine.method) ? firstLine.reference : undefined,
         notes: localDoc.notes || undefined,
         dueDate: !linkedLoanId && remainingToApplyBase > 0.01 ? new Date(`${localDoc.dueDate}T12:00:00`).toISOString() : undefined,
-        creditTermOverrideConfirmed: remainingToApplyBase > 0.01 ? creditTermOverrideConfirmed : undefined,
-        number: reservedNumber?.number ?? (canTypeReceiptNumber && !linkedLoanId && submittedLines.length === 1 && typedReceiptNumber.trim() ? typedReceiptNumber.trim().toUpperCase() : undefined),
+        creditTermOverrideConfirmed: remainingToApplyBase > 0.01 ? true : undefined,
+        number: reservedNumber?.number ?? (canTypeReceiptNumber && !linkedLoanId && submittedMoneyLineCount === 1 && typedReceiptNumber.trim() ? typedReceiptNumber.trim().toUpperCase() : undefined),
         numberReservationId: reservedNumber?.id,
         cashRegisterId: cashRegisterId || undefined,
         cashSessionId: cashSession?.id || undefined,
@@ -812,6 +847,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             bankAccountId: (salesAccountingRequired || salesFinanceEnabled) && isBankPaymentMethod(line.method, true) ? line.bankAccountId : undefined,
             reference: hasPaymentReferenceField(line.method) ? line.reference : undefined,
             notes: localDoc.notes || undefined,
+            withholdingPercent: String(line.method) === WITHHOLDING_METHOD ? (line as any).withholdingPercent : undefined,
             cardCommissionPercent: !salesAccountingRequired && isCardPaymentMethod(line.method) ? line.cardCommissionPercent || undefined : undefined,
             cardCommissionAmount: isCardPaymentMethod(line.method) ? line.cardCommissionAmount || undefined : undefined,
             cardCommissionAccountId: isCardPaymentMethod(line.method) ? line.cardCommissionAccountId || undefined : undefined,
@@ -819,7 +855,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       };
       const savedPayment: PaymentReceived = linkedLoanId
         ? await customerLoansService.applyPayment(linkedLoanId, submittedPayment)
-        : submittedLines.length > 1
+        : (submittedLines.length > 1 || withholdingActive)
           ? await paymentsService.createMixed(submittedPayment)
           : await paymentsService.create(payload);
       setTypedReceiptNumber('');
@@ -871,7 +907,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       void queryClient.invalidateQueries({ queryKey: ['sales', 'payment-eligible-credits', user?.tenantId] });
       clearSalesEditorDraft(salesDraftStorageKey);
       localDocRef.current = null;
-      setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setPartialPaymentEnabled(false); onRefresh();
+      setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setWithholding(emptyWithholding()); setPartialPaymentEnabled(false); onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'No se pudo registrar el pago', { id: saveToastId }); }
   });
 
@@ -1012,7 +1048,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       cardCommissionAccountId: nextMethod === 'CARD' ? currentLine.cardCommissionAccountId : undefined,
     };
     setPaymentLines([nextLine]);
-    setMixedPaymentEnabled(false);
+    setMixedPaymentEnabled(false); setWithholding(emptyWithholding());
     setPartialPaymentEnabled(false);
     setCreditTermOverrideConfirmed(false);
     setLocalDoc({
@@ -1194,7 +1230,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       <div className="space-y-6 animate-in slide-in-from-right duration-300" data-tour="sales-form-title">
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon" onClick={() => { clearSalesEditorDraft(salesDraftStorageKey); localDocRef.current = null; setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setPartialPaymentEnabled(false); }} className="rounded-full"><ChevronLeft className="size-5" /></Button>
+            <Button variant="ghost" size="icon" onClick={() => { clearSalesEditorDraft(salesDraftStorageKey); localDocRef.current = null; setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setWithholding(emptyWithholding()); setPartialPaymentEnabled(false); }} className="rounded-full"><ChevronLeft className="size-5" /></Button>
             <div>
               <h2 className="nh-module-title">Registrar Pago</h2>
               <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">Completar datos del pago recibido</p>
@@ -1203,7 +1239,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           <SalesActionTooltips documentLabel="pago recibido"><div className="flex items-center gap-3" data-tour="sales-form-actions">
             <SalesViewTutorial view="payments" context="form" />
             {canPerform('SALES_PAYMENTS', 'pay') && (
-            <Button className="rounded-xl bg-primary shadow-xl shadow-primary/20 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-6" onClick={handleSave} disabled={paymentCustomerFavorExceeded || (paymentGeneralBalanceExceeded && !(paymentSurplusBase > 0 && paymentGeneralBalanceExceededBase <= paymentSurplusBase + 0.01)) || paymentChangeUnsupported || Boolean(cashRegisterId && (cashLoading || !cashSession)) || (paymentTermOverrideRequired && !creditTermOverrideConfirmed) || (Boolean(linkedPaymentDocument) && paymentRemainingBase > 0.01 && (!partialPaymentEnabled || !paymentPartialCreditFits || (!linkedLoanId && !localDoc.dueDate))) || !paymentLines.some((line) => Number(line.amount || 0) > 0) || paymentLines.some((line) => requiresPaymentReference(line.method) && !String(line.reference || '').trim()) || (salesAccountingRequired && paymentLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))}>
+            <Button className="rounded-xl bg-primary shadow-xl shadow-primary/20 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-6" onClick={handleSave} disabled={withholdingBlocked || paymentCustomerFavorExceeded || (paymentGeneralBalanceExceeded && !(paymentSurplusBase > 0 && paymentGeneralBalanceExceededBase <= paymentSurplusBase + 0.01)) || paymentChangeUnsupported || Boolean(cashRegisterId && (cashLoading || !cashSession)) || (paymentTermOverrideRequired && !creditTermOverrideConfirmed) || (Boolean(linkedPaymentDocument) && paymentRemainingBase > 0.01 && (!partialPaymentEnabled || !paymentPartialCreditFits || (!linkedLoanId && !localDoc.dueDate))) || !paymentLines.some((line) => Number(line.amount || 0) > 0) || paymentLines.some((line) => requiresPaymentReference(line.method) && !String(line.reference || '').trim()) || (salesAccountingRequired && paymentLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))}>
               Confirmar Pago
             </Button>
             )}
@@ -1379,6 +1415,15 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method), amount, currency, exchangeRate })}
                     surplusAllowed={customerAdvances && Boolean(localDoc.customerId)}
                   />}
+                  {withholdingAvailable && <PaymentWithholdingFields
+                    value={withholding}
+                    onChange={setWithholding}
+                    entered={withholdingEntered}
+                    currency={withholdingCurrency}
+                    idPrefix="received-payment-withholding"
+                  />}
+                  {withholdingEnabled && withholdingMixedCurrency && <p role="alert" className="text-[10px] font-bold text-rose-600 dark:text-rose-400">Con retención, todas las formas de pago deben estar en la misma moneda.</p>}
+                  {withholdingExceedsBalance && <p role="alert" className="text-[10px] font-bold text-rose-600 dark:text-rose-400">Con retención, lo aplicado no puede superar el saldo pendiente de la factura. Reduce el monto.</p>}
                   {mixedPaymentEnabled && <Button type="button" variant="outline" className="w-full rounded-xl border-dashed text-[10px] font-black uppercase tracking-widest" onClick={() => setPaymentLines((current) => [...current, paymentLine('CASH')])}><Plus className="mr-2 size-4" /> Agregar pago mixto</Button>}
                   <div className="flex items-center justify-between border-t border-border/50 pt-3 text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Total aplicado (base)</span><span className="font-black text-primary">{formatConvertedAmount(paymentTotalBase, baseCurrency)}</span></div>
                   {customerAdvances && !linkedPaymentDocument && !isGeneralBalancePayment && localDoc.customerId && <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] p-3 text-xs" data-testid="payment-advance-note">Este cobro no tiene factura: quedará como <strong>anticipo</strong> del cliente. En sus próximas ventas se aplica eligiendo «Saldo a favor».</p>}

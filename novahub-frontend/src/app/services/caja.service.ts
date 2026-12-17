@@ -253,10 +253,12 @@ export interface PotentialDuplicateSale {
   similarityScore: number;
 }
 
-export type PosPaymentMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'CHECK' | 'CUSTOMER_BALANCE';
+export type PosPaymentMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'CHECK' | 'CUSTOMER_BALANCE' | 'WITHHOLDING';
 export interface PosPaymentLine {
   method: PosPaymentMethod;
   amount: number;
+  /** Solo en líneas `WITHHOLDING`: porcentaje que retuvo el cliente. */
+  withholdingPercent?: number;
   currency?: 'NIO' | 'USD';
   exchangeRate?: number;
   reference?: string;

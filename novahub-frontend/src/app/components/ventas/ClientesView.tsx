@@ -1144,6 +1144,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     }
   };
   const [allStatementsBusy, setAllStatementsBusy] = useState(false);
+  const [statementsFormatOpen, setStatementsFormatOpen] = useState(false);
   /** Estados de cuenta de todos los clientes en un solo archivo. */
   const downloadAllStatements = async (format: 'pdf' | 'xlsx') => {
     if (allStatementsBusy) return;
@@ -1898,11 +1899,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-1rem)]">
                 <DropdownMenuLabel className="px-3 text-[10px] uppercase tracking-widest text-muted-foreground">Opciones de clientes</DropdownMenuLabel>
-                <DropdownMenuItem disabled={allStatementsBusy} onSelect={() => void downloadAllStatements('pdf')}>
-                  <Download className="size-4" /> Estados de cuenta de todos (PDF)
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={allStatementsBusy} onSelect={() => void downloadAllStatements('xlsx')}>
-                  <Download className="size-4" /> Estados de cuenta de todos (Excel)
+                <DropdownMenuItem disabled={allStatementsBusy} onSelect={() => setStatementsFormatOpen(true)}>
+                  <Download className="size-4" /> Estados de cuenta de todos
                 </DropdownMenuItem>
                 <DropdownMenuItem disabled={allReceivablesBusy} onSelect={() => void downloadAllReceivables()}>
                   <Download className="size-4" /> Cuentas por cobrar de todos (PDF 16:9)
@@ -2201,6 +2199,26 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
           </div>
           <DialogFooter className="flex-wrap gap-2">
             <Button variant="outline" onClick={() => setVisibleColumnKeys(columnOptions.map((option) => option.key))}>Mostrar todas</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={statementsFormatOpen} onOpenChange={setStatementsFormatOpen}>
+        <DialogContent className="w-[calc(100%-2rem)] !max-w-md rounded-3xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Download className="size-5 text-primary" /> Estados de cuenta de todos</DialogTitle>
+            <DialogDescription>Elige el formato del archivo con los estados de cuenta de todos los clientes.</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Button type="button" variant="outline" disabled={allStatementsBusy} className="h-auto min-h-20 flex-col gap-2 rounded-2xl py-4" onClick={() => { setStatementsFormatOpen(false); void downloadAllStatements('pdf'); }}>
+              <FileText className="size-6 text-primary" /> <span className="text-sm font-bold">PDF</span>
+            </Button>
+            <Button type="button" variant="outline" disabled={allStatementsBusy} className="h-auto min-h-20 flex-col gap-2 rounded-2xl py-4" onClick={() => { setStatementsFormatOpen(false); void downloadAllStatements('xlsx'); }}>
+              <FileSpreadsheet className="size-6 text-primary" /> <span className="text-sm font-bold">Excel (.xlsx)</span>
+            </Button>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setStatementsFormatOpen(false)}>Cancelar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

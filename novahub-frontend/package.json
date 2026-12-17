@@ -10,6 +10,7 @@
     "test:display-text": "node scripts/test-display-text.mjs",
     "test:accounting-labels": "node scripts/test-accounting-labels.mjs",
     "test:money-rounding": "node scripts/test-money-rounding.mjs",
+    "test:payment-withholding": "node scripts/test-payment-withholding.mjs",
     "test:commission-scale": "node scripts/test-commission-scale.mjs",
     "test:date-format": "node scripts/test-date-format.mjs",
     "test:document-date-at-save": "node scripts/test-document-date-at-save.mjs",

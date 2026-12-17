@@ -63,11 +63,13 @@ import { PurchaseAlertsButton, type PurchaseAlertDetail } from '../compras/Purch
 import { cajaService, type CashRegister, type CashRegisterSession } from '../../services/caja.service';
 import { ColumnFilterMenu, useColumnFilters } from '../ui/ColumnFilterMenu';
 import { formatCivilDateTime, formatDateEs } from '../../utils/dateFormat';
-import { getCreditTermDeadline, getCreditTermExtensionDays } from '../../utils/creditTerms';
+import { getCreditTermDeadline } from '../../utils/creditTerms';
 import { SALES_STATUS_COLORS, SALES_WORKFLOW_STATUS_COLORS } from '../../utils/salesStatus';
 import { getInvoicePaymentPresentation, hasPaymentReferenceField, isBankPaymentMethod, requiresPaymentReference, isCardPaymentMethod, calculateCardCommission, formatCommissionPercent, paymentMethodLabel } from '../../utils/paymentMethods';
 import { getSalesAdditionalCharges } from '../../utils/salesCharges';
 import { getPaymentLineDocumentAmount } from '../../utils/paymentSettlement';
+import { appliedAmount, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
+import { PaymentWithholdingFields } from './PaymentWithholdingFields';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
 import { SalesActionTooltip, SalesActionTooltips } from './SalesActionTooltip';
 import { clearSalesEditorDraft, getSalesEditorDraftKey, readSalesEditorDraft, writeSalesEditorDraft } from '../../services/sales-draft-storage';
@@ -348,6 +350,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [paymentCreditManualInstallments, setPaymentCreditManualInstallments] = useState<CustomerCreditManualInstallmentDraft[]>([{ dueDate: '', totalAmount: '', interestAmount: '0' }]);
   const [mixedPaymentEnabled, setMixedPaymentEnabled] = useState(false);
   const [paymentLines, setPaymentLines] = useState<InvoicePaymentLine[]>([]);
+  const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding());
   const favorSurplusEnabled = useCustomerFavorSurplus();
   const [paymentDate, setPaymentDate] = useState('');
   const [paymentDueDate, setPaymentDueDate] = useState('');
@@ -936,6 +939,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       paymentLineRate(initialCurrency),
     ).toFixed(getCurrencyDecimalPlaces()));
     setPaymentLines([paymentLine('CASH', initialAmount, initialCurrency)]);
+    setWithholding(emptyWithholding());
     setPartialPaymentEnabled(false);
     setPaymentCreditPlanEnabled(false);
     setPaymentCreditPlanCalculationMode('AMOUNT');
@@ -1253,12 +1257,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       toast.error(currentCreditPlanEstimate?.validationErrors[0] || 'Completa los datos del plan para calcular sus abonos y vencimiento.');
       return;
     }
-    const term = getInvoiceCreditTerm(creditInvoice);
-    const termOverrideConfirmed = creditTermOverrideConfirmed || canRaiseCredit;
-    if (getCreditTermExtensionDays(currentCreditDueDate, term.deadline) > 0 && !termOverrideConfirmed) {
-      toast.error('Confirma el aplazamiento del plazo de crédito para continuar.');
-      return;
-    }
+    const termOverrideConfirmed = true;
     const invoice = creditInvoice;
     if (!await saveCreditTerms(invoice)) return;
     if (!invoice.id) {
@@ -1354,14 +1353,24 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     };
     const balanceBase = getInvoiceBalanceInBase(paymentInvoice);
     // Lo que sobra en tarjeta, transferencia o cheque se abona al saldo a favor del cliente.
-    const surplusAllowed = favorSurplusEnabled && Boolean(paymentInvoice.id && paymentInvoice.customerId);
+    // Con retención no hay vuelto ni excedente a favor: lo aplicado no puede superar el saldo.
+    const withholdingOn = isWithholdingActive(withholding);
+    if (withholding.enabled && !withholdingOn) {
+      toast.error('Indica un porcentaje de retención válido (de 1 a 100; en "Deducido", menor que 100).');
+      return;
+    }
+    if (withholdingOn && paymentLines.some((line) => line.currency !== paymentLines[0]?.currency)) {
+      toast.error('Con retención, todas las formas de pago deben estar en la misma moneda.');
+      return;
+    }
+    const surplusAllowed = !withholdingOn && favorSurplusEnabled && Boolean(paymentInvoice.id && paymentInvoice.customerId);
     const split = surplusAllowed ? splitFavorSurplus(paymentLines, balanceBase, getLineBaseAmount) : { lines: paymentLines, favorSurplus: [], surplusBase: 0 };
-    const changeBase = getPaymentChangeBase(split.lines, balanceBase, getLineBaseAmount);
+    const changeBase = withholdingOn ? 0 : getPaymentChangeBase(split.lines, balanceBase, getLineBaseAmount);
     if (changeBase > 0.01 && !cashCoversPaymentChange(split.lines, balanceBase, getLineBaseAmount)) {
       toast.error('No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe cubrirse con efectivo.');
       return;
     }
-    const submittedPaymentLines = allocatePaymentLinesToBalance(
+    const allocatedPaymentLines = withholdingOn ? split.lines : allocatePaymentLinesToBalance(
       split.lines,
       balanceBase,
       getLineBaseAmount,
@@ -1370,6 +1379,14 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         return Number(convertBetweenCurrencies(appliedBase, baseCurrency, line.currency, 1, lineRate).toFixed(getCurrencyDecimalPlaces()));
       },
     );
+    // La retención viaja como una línea más (método WITHHOLDING, sin banco ni referencia);
+    // si es "No deducido" las líneas de dinero se reducen en lo retenido.
+    const submittedPaymentLines = (withholdingOn
+      ? withWithholdingLine(allocatedPaymentLines, withholding, {
+        currency: paymentLines[0]?.currency || paymentCurrency,
+        exchangeRate: paymentLines[0]?.exchangeRate,
+      }, getCurrencyDecimalPlaces())
+      : allocatedPaymentLines) as InvoicePaymentLine[];
     const amount = Number(submittedPaymentLines.reduce((sum, line) => sum + Number(line.amount || 0), 0).toFixed(getCurrencyDecimalPlaces()));
     if (!paymentDate || Number.isNaN(new Date(`${paymentDate}T12:00:00`).getTime())) {
       toast.error('Selecciona una fecha válida para registrar el pago');
@@ -1477,7 +1494,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           exchangeRate: paymentLineRate(paymentCurrency),
           paymentDate: new Date(`${paymentDate}T12:00:00`).toISOString(),
           dueDate: remaining > 0.01 ? new Date(`${remainingDueDate}T12:00:00`).toISOString() : undefined,
-          creditTermOverrideConfirmed: remaining > 0.01 ? paymentCreditTermOverrideConfirmed : undefined,
+          creditTermOverrideConfirmed: remaining > 0.01 ? true : undefined,
           planEnabled: usePaymentCreditPlan,
           planCalculationMode: usePaymentCreditPlan ? paymentCreditPlanCalculationMode : undefined,
           firstInstallmentDate: usePaymentCreditPlan && paymentCreditPlanCalculationMode !== 'MANUAL' ? paymentCreditFirstInstallmentDate : undefined,
@@ -1561,7 +1578,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           bankAccountId: (salesAccountingRequired || salesFinanceEnabled) ? line.bankAccountId : undefined,
         })) : undefined,
         dueDate: remaining > 0.01 ? new Date(`${remainingDueDate}T12:00:00`).toISOString() : undefined,
-        creditTermOverrideConfirmed: remaining > 0.01 ? paymentCreditTermOverrideConfirmed : undefined,
+        creditTermOverrideConfirmed: remaining > 0.01 ? true : undefined,
         planEnabled: usePaymentCreditPlan,
         planCalculationMode: usePaymentCreditPlan ? paymentCreditPlanCalculationMode : undefined,
         firstInstallmentDate: usePaymentCreditPlan && paymentCreditPlanCalculationMode !== 'MANUAL' ? paymentCreditFirstInstallmentDate : undefined,
@@ -1937,9 +1954,24 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
   ), 0);
   const paymentInvoiceCurrency = paymentInvoice && String(paymentInvoice.currency || baseCurrency).toUpperCase() === 'USD' ? 'USD' : 'NIO';
-  const paymentTotalInInvoiceCurrency = paymentInvoice
-    ? convertBetweenCurrencies(paymentTotalBase, baseCurrency, paymentInvoiceCurrency, 1, paymentInvoice.exchangeRate)
+  // Retención del cliente: lo ingresado se traduce a lo que realmente salda la factura.
+  const paymentWithholdingOn = isWithholdingActive(withholding);
+  const paymentLinesMixedCurrency = paymentLines.some((line) => line.currency !== paymentLines[0]?.currency);
+  const paymentEnteredAmount = paymentLinesMixedCurrency
+    ? paymentTotalBase
+    : paymentLines.reduce((sum, line) => sum + Number(line.amount || 0), 0);
+  const paymentEnteredCurrency = paymentLinesMixedCurrency ? baseCurrency : (paymentLines[0]?.currency || displayCurrency);
+  const paymentAppliedEntered = paymentWithholdingOn ? appliedAmount(paymentEnteredAmount, withholding, getCurrencyDecimalPlaces()) : paymentEnteredAmount;
+  const paymentAppliedBase = paymentWithholdingOn && paymentEnteredAmount > 0
+    ? paymentTotalBase * (paymentAppliedEntered / paymentEnteredAmount)
     : paymentTotalBase;
+  const paymentTotalInInvoiceCurrency = paymentInvoice
+    ? convertBetweenCurrencies(paymentAppliedBase, baseCurrency, paymentInvoiceCurrency, 1, paymentInvoice.exchangeRate)
+    : paymentAppliedBase;
+  const paymentWithholdingExceeds = Boolean(paymentInvoice && paymentWithholdingOn
+    && paymentTotalInInvoiceCurrency > getInvoiceBalance(paymentInvoice) + 0.01);
+  const paymentWithholdingInvalid = withholding.enabled && !paymentWithholdingOn;
+  const paymentWithholdingBlocked = paymentWithholdingInvalid || paymentWithholdingExceeds || (paymentWithholdingOn && paymentLinesMixedCurrency);
   const paymentRemainingInInvoiceCurrency = paymentInvoice
     ? Math.max(0, getInvoiceBalance(paymentInvoice) - paymentTotalInInvoiceCurrency)
     : 0;
@@ -1956,12 +1988,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       manualInstallments: paymentCreditManualInstallments,
     })
     : null, [paymentCreditPlanEnabled, paymentRemainingInInvoiceCurrency, paymentCreditFrequency, paymentCreditFirstInstallmentDate, paymentCreditPlanCalculationMode, deferredPaymentCreditInstallmentAmount, paymentDueDate, paymentCreditManualInstallments]);
-  const effectivePaymentDueDate = paymentCreditPlanEnabled
-    && (paymentCreditPlanCalculationMode === 'AMOUNT' || paymentCreditPlanCalculationMode === 'MANUAL')
-    ? paymentCreditPlanEstimate?.finalDueDate || ''
-    : paymentDueDate;
-  const paymentTermOverrideRequired = Boolean(paymentInvoice && paymentRemainingInInvoiceCurrency > 0.01
-    && getCreditTermExtensionDays(effectivePaymentDueDate, paymentInvoiceTerm?.deadline) > 0);
+  // Pasar el plazo pactado ya no pide confirmación: el cobro siempre continúa.
+  const paymentTermOverrideRequired = false;
   const creditInvoiceTerm = creditInvoice ? getInvoiceCreditTerm(creditInvoice) : null;
   const creditPrincipal = creditInvoice ? getInvoiceBalance(creditInvoice) : 0;
   const creditInterestAmount = creditInterestMode === 'NONE' ? 0 : creditInterestMode === 'PERCENTAGE'
@@ -1984,8 +2012,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const effectiveCreditDueDate = creditPlanEnabled && (creditPlanCalculationMode === 'AMOUNT' || creditPlanCalculationMode === 'MANUAL')
     ? creditPlanEstimate?.finalDueDate || ''
     : creditDueDate;
-  const creditTermOverrideRequired = Boolean(creditInvoice
-    && getCreditTermExtensionDays(effectiveCreditDueDate, creditInvoiceTerm?.deadline) > 0);
+  const creditTermOverrideRequired = false;
   const printCreditInstallmentPlan = async () => {
     if (!creditInvoice || !creditPlanEstimate) return;
     const toastId = toast.loading('Preparando el reporte de abonos...');
@@ -2069,7 +2096,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
   );
   const paymentSurplusAllowed = favorSurplusEnabled && Boolean(paymentInvoice?.id && paymentInvoice?.customerId);
-  const paymentChangeBase = Math.max(0, getPaymentChangeBase(paymentLines, paymentBalanceBase, getModalLineBase)
+  // Con retención activa no hay vuelto ni excedente: el monto aplicado no puede superar el saldo.
+  const paymentChangeBase = paymentWithholdingOn ? 0 : Math.max(0, getPaymentChangeBase(paymentLines, paymentBalanceBase, getModalLineBase)
     - (paymentSurplusAllowed ? splitFavorSurplus(paymentLines, paymentBalanceBase, getModalLineBase).surplusBase : 0));
   const paymentChangeUnsupported = paymentChangeBase > 0.01 && paymentCashTotalBase + 0.01 < paymentChangeBase;
   const paymentChangeInInvoiceCurrency = paymentInvoice
@@ -3028,6 +3056,23 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   </Button>
                 )}
               </div>
+              <PaymentWithholdingFields
+                value={withholding}
+                onChange={setWithholding}
+                entered={paymentEnteredAmount}
+                currency={paymentEnteredCurrency}
+                disabled={paymentLoading}
+                idPrefix="invoice-payment"
+              />
+              {paymentWithholdingInvalid && (
+                <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400">Indica un porcentaje de retención válido para continuar.</p>
+              )}
+              {paymentWithholdingOn && paymentLinesMixedCurrency && (
+                <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400">Con retención, todas las formas de pago deben estar en la misma moneda.</p>
+              )}
+              {paymentWithholdingExceeds && (
+                <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400">El monto que salda la retención supera el saldo pendiente de la factura. Reduce el monto ingresado.</p>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Fecha del pago *</p>
@@ -3156,7 +3201,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           )}
           <DialogFooter className="shrink-0">
             <Button type="button" variant="outline" onClick={closeInvoicePayment} disabled={paymentLoading}>Cancelar</Button>
-            <Button onClick={() => void handleInvoicePayment()} disabled={paymentLoading || cashLoading || paymentChangeUnsupported || paymentCustomerFavorExceeded || paymentCreditPlanInvalid || (paymentCreditPlanEnabled && paymentCreditPlanCalculationMode === 'AMOUNT' && paymentCreditInstallmentAmount !== deferredPaymentCreditInstallmentAmount) || (paymentTermOverrideRequired && !paymentCreditTermOverrideConfirmed) || (!paymentPartialCreditFits && !paymentHasActiveCredit) || paymentLines.some((line) => requiresPaymentReference(line.method) && !line.reference?.trim()) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))} className="bg-primary font-black">
+            <Button onClick={() => void handleInvoicePayment()} disabled={paymentLoading || cashLoading || paymentChangeUnsupported || paymentWithholdingBlocked || paymentCustomerFavorExceeded || paymentCreditPlanInvalid || (paymentCreditPlanEnabled && paymentCreditPlanCalculationMode === 'AMOUNT' && paymentCreditInstallmentAmount !== deferredPaymentCreditInstallmentAmount) || (paymentTermOverrideRequired && !paymentCreditTermOverrideConfirmed) || (!paymentPartialCreditFits && !paymentHasActiveCredit) || paymentLines.some((line) => requiresPaymentReference(line.method) && !line.reference?.trim()) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))} className="bg-primary font-black">
               {paymentLoading ? 'Registrando...' : 'Confirmar pago'}
             </Button>
           </DialogFooter>

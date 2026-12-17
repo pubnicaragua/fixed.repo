@@ -68,7 +68,7 @@ export function paymentMethodLabel(method?: string | null): string {
 export function translatePaymentMethodText(value: unknown): string {
   if (value === null || value === undefined) return '';
 
-  return String(value).replace(/\b(CASH|CARD|TRANSFER|CHECK|CREDIT|CUSTOMER_LOAN|CUSTOMER_BALANCE|OTHER)\b/gi, (match) =>
+  return String(value).replace(/\b(CASH|CARD|TRANSFER|CHECK|CREDIT|CUSTOMER_LOAN|CUSTOMER_BALANCE|WITHHOLDING|OTHER)\b/gi, (match) =>
     PAYMENT_METHOD_LABELS[match.toUpperCase()] || match,
   );
 }
@@ -96,7 +96,7 @@ export function hasPaymentReferenceField(method?: string | null): boolean {
  */
 export function requiresManualPaymentAccount(method?: string | null): boolean {
   const normalized = String(method || '').toUpperCase();
-  return normalized !== 'CUSTOMER_BALANCE'
+  return normalized !== 'CUSTOMER_BALANCE' && normalized !== 'WITHHOLDING'
     && !['CASH', 'CHECK'].includes(normalized)
     && !isBankPaymentMethod(normalized);
 }

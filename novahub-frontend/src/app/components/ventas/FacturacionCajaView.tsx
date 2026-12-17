@@ -61,6 +61,8 @@ import { PriceMissingBadge, SalesLinePriceListSelect } from './SalesLinePriceLis
 import { formatSalesAmount, getConfiguredPriceForVariant, getMissingSalesPriceMessage, hasSalesProductPriceListConflict, hasSalesProductPriceListConflicts, sameSalesId, unwrapSalesPriceListMatrix } from '../../utils/salesPriceList';
 import { getLegacySalesExtraCostFields, getSalesExtraChargesAmount, getSalesExtraChargesPayload, normalizeSalesExtraCharges, type SalesExtraChargeLine } from '../../utils/salesCharges';
 import { getSalesInvoiceStatusColor } from '../../utils/salesStatus';
+import { PaymentWithholdingFields } from './PaymentWithholdingFields';
+import { computeWithholding, emptyWithholding, isWithholdingActive, parseWithholdingPercent, withWithholdingLine, WITHHOLDING_METHOD, type WithholdingConfig } from '../../utils/paymentWithholding';
 import { isBankPaymentMethod, requiresPaymentReference, isCardPaymentMethod, calculateCardCommission, formatCommissionPercent } from '../../utils/paymentMethods';
 import { getPdfDesign, generateEstimatePDF, renderCuratedTemplateToPdf } from '../../utils/pdfGenerator';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
@@ -219,7 +221,7 @@ async function printPosTicket(invoice: PosInvoice, cart: CartItem[], payments: P
     const settings = { ...(design?.settings || {}), companyName: design?.settings?.companyName || companyName, paperSize: design?.settings?.paperSize || 'ROLL-80', orientation: 'portrait' as const };
     const safeRate = currency === 'USD' ? Math.max(1, Number(exchangeRate) || 1) : 1;
     const money = (value: number) => `${currency === 'USD' ? '$' : 'C$'} ${formatSalesAmount(value)}`;
-    const paymentLabel = (method: PosPaymentLine['method']) => method === 'CASH' ? 'Efectivo' : method === 'CARD' ? 'Tarjeta' : method === 'CHECK' ? 'Cheque' : method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : 'Transferencia';
+    const paymentLabel = (method: PosPaymentLine['method']) => method === 'CASH' ? 'Efectivo' : method === 'CARD' ? 'Tarjeta' : method === 'CHECK' ? 'Cheque' : method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : method === 'WITHHOLDING' ? 'Retención' : 'Transferencia';
     const paidDisplay = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const paidLocal = paidDisplay * safeRate;
     const changeLocal = Math.max(0, paidLocal - Number(invoice.total));
@@ -532,7 +534,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       const sourceCurrency = payment.currency || createdPaymentCurrency;
       const amount = Number(payment.amount || 0);
       const normalizedAmount = sourceCurrency === createdPaymentCurrency ? amount : sourceCurrency === 'USD' ? amount * rate : amount / rate;
-      const method = payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : 'Transferencia';
+      const method = payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : payment.method === 'WITHHOLDING' ? 'Retención' : 'Transferencia';
       return { method, amount: normalizedAmount };
     });
     const receivedBase = createdPaymentLines.reduce((sum, payment) => sum + Number(payment.amount || 0) * ((payment.currency || createdPaymentCurrency) === 'USD' ? rate : 1), 0);
@@ -616,6 +618,8 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   const cashQueueEnabledRef = useRef(false);
   const [queueInvoice, setQueueInvoice] = useState<InvoiceCashQueue | null>(null);
   const [queuePayments, setQueuePayments] = useState<PosPaymentLine[]>([]);
+  const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding);
+  const [queueWithholding, setQueueWithholding] = useState<WithholdingConfig>(emptyWithholding);
   const [queueMixedPaymentEnabled, setQueueMixedPaymentEnabled] = useState(false);
   const [queuePartialPaymentEnabled, setQueuePartialPaymentEnabled] = useState(false);
   const [queueSubmitting, setQueueSubmitting] = useState(false);
@@ -681,6 +685,58 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       ? 1
       : Number(payment.exchangeRate || globalRate || activeSession?.exchangeRateUSD || 1),
   );
+
+  // --- Retención del cliente ---
+  // La retención es una línea más (`WITHHOLDING`) que salda la factura sin mover caja ni banco.
+  // Solo las líneas de dinero (no saldo a favor) cuentan como «monto ingresado».
+  const isWithholdingMoneyLine = (payment: PosPaymentLine) => payment.method !== 'CUSTOMER_BALANCE' && payment.method !== WITHHOLDING_METHOD;
+  const getWithholdingEntered = (lines: PosPaymentLine[], fallbackCurrency: PaymentCurrency): { amount: number; currency: PaymentCurrency } => {
+    const money = lines.filter(isWithholdingMoneyLine);
+    const currencies = [...new Set(money.map((payment) => payment.currency || fallbackCurrency))];
+    if (currencies.length <= 1) {
+      return { amount: roundPaymentAmount(money.reduce((sum, payment) => sum + Number(payment.amount || 0), 0)), currency: currencies[0] || fallbackCurrency };
+    }
+    return { amount: roundPaymentAmount(money.reduce((sum, payment) => sum + getPaymentLineBase(payment, fallbackCurrency), 0)), currency: baseCurrency as PaymentCurrency };
+  };
+  /** Líneas que realmente salda el cobro: dinero (ajustado si es «No deducido») + línea de retención. */
+  const applyWithholdingToLines = (lines: PosPaymentLine[], config: WithholdingConfig, fallbackCurrency: PaymentCurrency): PosPaymentLine[] => {
+    if (!isWithholdingActive(config)) return lines;
+    const others = lines.filter((payment) => !isWithholdingMoneyLine(payment));
+    const money = lines.filter((payment) => isWithholdingMoneyLine(payment) && Number(payment.amount || 0) > 0);
+    const currencies = [...new Set(money.map((payment) => payment.currency || fallbackCurrency))] as PaymentCurrency[];
+    if (currencies.length <= 1) {
+      const currency = currencies[0] || fallbackCurrency;
+      const rate = currency === baseCurrency ? 1 : Number(money[0]?.exchangeRate || paymentLineRate(currency));
+      return [...others, ...(withWithholdingLine(money, config, { currency, exchangeRate: rate }) as PosPaymentLine[])];
+    }
+    // Monedas mezcladas: la retención se calcula y registra en moneda base.
+    const percent = parseWithholdingPercent(config)!;
+    const enteredBase = roundPaymentAmount(money.reduce((sum, payment) => sum + getPaymentLineBase(payment, fallbackCurrency), 0));
+    const { withheld } = computeWithholding(enteredBase, config);
+    if (withheld <= 0) return lines;
+    let remaining = config.mode === 'ON_ENTERED' ? withheld : 0;
+    const adjusted = [...money].reverse().map((payment) => {
+      if (remaining <= 0) return payment;
+      const lineBase = getPaymentLineBase(payment, fallbackCurrency);
+      const take = Math.min(remaining, lineBase);
+      remaining = roundPaymentAmount(remaining - take);
+      return { ...payment, amount: roundPaymentAmount(Number(payment.amount || 0) * (lineBase > 0 ? 1 - take / lineBase : 0)) };
+    }).reverse().filter((payment) => Number(payment.amount || 0) > 0);
+    return [...others, ...adjusted, { method: WITHHOLDING_METHOD, amount: withheld, currency: baseCurrency as PaymentCurrency, exchangeRate: 1, withholdingPercent: percent } as PosPaymentLine];
+  };
+
+  // La retención se reinicia al abrir/cerrar cada diálogo de cobro (ajuste de estado durante el render).
+  const [withholdingResetKey, setWithholdingResetKey] = useState(showPayment);
+  if (withholdingResetKey !== showPayment) {
+    setWithholdingResetKey(showPayment);
+    setWithholding(emptyWithholding());
+  }
+  const queueInvoiceId = queueInvoice?.id ?? null;
+  const [queueWithholdingResetKey, setQueueWithholdingResetKey] = useState(queueInvoiceId);
+  if (queueWithholdingResetKey !== queueInvoiceId) {
+    setQueueWithholdingResetKey(queueInvoiceId);
+    setQueueWithholding(emptyWithholding());
+  }
 
   const hasOpenCashSession = Boolean(
     selectedRegisterId && activeSession?.id && activeSession.status === 'OPEN',
@@ -881,12 +937,21 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
 
   /** Lo que sobra en tarjeta, transferencia o cheque se abona al saldo a favor; aquí quedan las líneas que sí cobran el documento. */
   const getQueueSplit = () => {
-    const none = { lines: queuePayments, favorSurplus: [] as ReturnType<typeof splitFavorSurplus>['favorSurplus'], surplusBase: 0 };
     const document = queueInvoice ? getQueueDocument(queueInvoice) : null;
+    // Con retención, las líneas que saldan la factura son el dinero (ajustado) más la línea de retención.
+    const effectivePayments = document ? applyWithholdingToLines(queuePayments, queueWithholding, document.currency) : queuePayments;
+    const none = { lines: effectivePayments, favorSurplus: [] as ReturnType<typeof splitFavorSurplus>['favorSurplus'], surplusBase: 0 };
     if (!favorSurplusEnabled || !document?.customerId || !activeSession) return none;
     const rate = document.currency === baseCurrency ? 1 : Number(document.exchangeRate || activeSession.exchangeRateUSD || globalRate || 1);
-    return splitFavorSurplus(queuePayments, toBaseAmount(Number(document.balance || 0), document.currency, rate), (payment) => getPaymentLineBase(payment, document.currency));
+    return splitFavorSurplus(effectivePayments, toBaseAmount(Number(document.balance || 0), document.currency, rate), (payment) => getPaymentLineBase(payment, document.currency));
   };
+
+  const withholdingBlockMessage = (config: WithholdingConfig, changeBase: number) => {
+    if (config.enabled && !isWithholdingActive(config)) return 'Indica un porcentaje de retención válido o desactiva la retención.';
+    if (isWithholdingActive(config) && changeBase > 0.005) return 'Con retención, el monto aplicado no puede superar el saldo pendiente. La retención no genera vuelto.';
+    return '';
+  };
+  const queueWithholdingBlockMessage = (changeBase: number) => withholdingBlockMessage(queueWithholding, changeBase);
 
   const getQueuePaymentSummary = () => {
     if (!queueInvoice || !activeSession) return { totalBase: 0, paidBase: 0, changeBase: 0, missingBase: 0, changeUnsupported: false };
@@ -952,6 +1017,14 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     }
     if (queueCustomerFavorAppliedBase > 0.01 && !document.customerId) {
       toast.error('Esta factura no tiene un cliente al cual aplicar saldo a favor.');
+      return;
+    }
+    if (queueWithholding.enabled && !isWithholdingActive(queueWithholding)) {
+      toast.error('Indica un porcentaje de retención válido o desactiva la retención.');
+      return;
+    }
+    if (isWithholdingActive(queueWithholding) && paidBase - totalBase > 0.005) {
+      toast.error('Con retención, el monto aplicado no puede superar el saldo pendiente. La retención no genera vuelto.');
       return;
     }
     if (changeUnsupported) {
@@ -2051,7 +2124,17 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     const totalBase = roundPaymentAmount(toBaseAmount(totalDocument, paymentCurrency, documentRate));
     const getCurrentPaymentBase = (payment: PosPaymentLine) => getPaymentLineBase(payment, paymentCurrency);
     const surplusAllowed = favorSurplusEnabled && Boolean(selectedCustomerId) && !holdCreateDto;
-    const split = surplusAllowed ? splitFavorSurplus(payments, totalBase, getCurrentPaymentBase) : { lines: payments, favorSurplus: [], surplusBase: 0 };
+    if (withholding.enabled && !isWithholdingActive(withholding)) {
+      toast.error('Indica un porcentaje de retención válido o desactiva la retención.');
+      return;
+    }
+    // Con retención, las líneas que saldan la factura son el dinero (ajustado) más la línea de retención.
+    const effectivePayments = applyWithholdingToLines(payments, withholding, paymentCurrency);
+    if (isWithholdingActive(withholding) && getPaymentChangeBase(effectivePayments, totalBase, getCurrentPaymentBase) > 0.005) {
+      toast.error('Con retención, el monto aplicado no puede superar el total. La retención no genera vuelto.');
+      return;
+    }
+    const split = surplusAllowed ? splitFavorSurplus(effectivePayments, totalBase, getCurrentPaymentBase) : { lines: effectivePayments, favorSurplus: [], surplusBase: 0 };
     const receivedBase = getPaymentTotalBaseForSettlement(
       split.lines,
       totalBase,
@@ -3339,7 +3422,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                 <div className="mt-2 space-y-1 text-sm">
                   {createdPaymentLines.map((payment, index) => (
                     <div key={`${payment.method}-${index}`} className="flex justify-between gap-3">
-                      <span>{payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : 'Transferencia'}</span>
+                      <span>{payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : payment.method === 'WITHHOLDING' ? `Retención${payment.withholdingPercent ? ` (${payment.withholdingPercent}%)` : ''}` : 'Transferencia'}</span>
                       <span className="font-mono font-bold">{(payment.currency || paymentCurrency) === 'USD' ? '$' : 'C$'} {formatSalesAmount(payment.amount)}</span>
                     </div>
                   ))}
@@ -3428,7 +3511,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
               ));
               const getCurrentPaymentBase = (payment: PosPaymentLine) => getPaymentLineBase(payment, paymentCurrency);
               const surplusAllowed = favorSurplusEnabled && Boolean(selectedCustomerId) && !holdCreateDto;
-              const chargeLines = surplusAllowed ? splitFavorSurplus(payments, totalToPayBase, getCurrentPaymentBase).lines : payments;
+              const withholdingEntered = getWithholdingEntered(payments, paymentCurrency);
+              const effectivePayments = holdCreateDto ? payments : applyWithholdingToLines(payments, withholding, paymentCurrency);
+              const chargeLines = surplusAllowed ? splitFavorSurplus(effectivePayments, totalToPayBase, getCurrentPaymentBase).lines : effectivePayments;
               const totalPaidBase = getPaymentTotalBaseForSettlement(
                 chargeLines,
                 totalToPayBase,
@@ -3440,6 +3525,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
               const pendingBase = roundPaymentAmount(Math.max(0, totalToPayBase - totalPaidBase));
               const changeLocal = roundPaymentAmount(Math.max(0, totalPaidBase - totalToPayBase));
               const changeUnsupported = changeLocal > 0.005 && !cashCoversPaymentChange(chargeLines, totalToPayBase, getCurrentPaymentBase, 0.005);
+              const withholdingMessage = holdCreateDto ? '' : (withholding.enabled && !isWithholdingActive(withholding)
+                ? 'Indica un porcentaje de retención válido o desactiva la retención.'
+                : isWithholdingActive(withholding) && changeLocal > 0.005 ? 'Con retención, el monto aplicado no puede superar el total. La retención no genera vuelto.' : '');
               const totalPaidDocument = getPaymentLinesDocumentAmount(
                 chargeLines,
                 paymentCurrency,
@@ -3484,6 +3572,8 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                     </div>
                   </div>
                   {changeUnsupported && <p className="mb-4 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-[10px] font-bold text-rose-600 dark:text-rose-400">No se puede dar vuelto de una tarjeta, transferencia o banco. Reduce esos montos o agrega suficiente efectivo para cubrir el excedente.</p>}
+                  {withholdingMessage && <p role="alert" className="mb-4 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-[10px] font-bold text-rose-600 dark:text-rose-400">{withholdingMessage}</p>}
+
 
                   {!holdCreateDto && canPayPos && (() => {
                     const creditCustomer = selectedCustomerId ? customers.find((customer) => customer.id === selectedCustomerId) : null;
@@ -3600,6 +3690,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                     surplusAllowed={favorSurplusEnabled && Boolean(selectedCustomerId) && !holdCreateDto}
                   />
                   {mixedPaymentEnabled && <Button variant="outline" className="mt-3 w-full" onClick={() => setPayments(current => [...current, paymentLine('CARD')])}>+ Agregar pago mixto</Button>}
+                  {!holdCreateDto && <div className="mt-3"><PaymentWithholdingFields idPrefix="pos-withholding" value={withholding} onChange={setWithholding} entered={withholdingEntered.amount} currency={withholdingEntered.currency} disabled={submitting} /></div>}
                 </>
               );
             })()}
@@ -3703,6 +3794,10 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                  disabled={queueSubmitting}
                />
                {queueMixedPaymentEnabled && <Button type="button" variant="outline" className="w-full rounded-xl" onClick={() => setQueuePayments((current) => [...current, paymentLine('CARD', 0, document.currency)])}>+ Agregar pago mixto</Button>}
+               {(() => {
+                 const queueEntered = getWithholdingEntered(queuePayments, document.currency as PaymentCurrency);
+                 return <PaymentWithholdingFields idPrefix="cash-queue-withholding" value={queueWithholding} onChange={setQueueWithholding} entered={queueEntered.amount} currency={queueEntered.currency} disabled={queueSubmitting} />;
+               })()}
              </div>
             {(() => {
               const paymentSummary = getQueuePaymentSummary();
@@ -3726,10 +3821,11 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                   <div className={cn('rounded-xl border p-3', paymentSummary.changeUnsupported ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' : paymentSummary.changeBase > 0 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-border/50 bg-muted/20 text-muted-foreground')}><p className="text-[10px] font-black uppercase tracking-widest">Cambio / vuelto</p><p className="mt-1 font-mono text-lg font-black">{formatExplicitAmount(queueAmountInDocument(paymentSummary.changeBase), document.currency)}</p>{queueIndicatorPaymentCurrencies.length > 0 && <p className="text-[10px] font-bold text-muted-foreground">Equivalente en pago: {formatQueueIndicatorEquivalent(paymentSummary.changeBase)}</p>}</div>
                 </div>
                 {paymentSummary.changeUnsupported && <p className="mt-3 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-[10px] font-bold text-rose-600 dark:text-rose-400">No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe cubrirse con efectivo.</p>}
+                {queueWithholdingBlockMessage(paymentSummary.changeBase) && <p role="alert" className="mt-3 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-[10px] font-bold text-rose-600 dark:text-rose-400">{queueWithholdingBlockMessage(paymentSummary.changeBase)}</p>}
                 </>
               );
             })()}
-              <div className="nh-modal-footer mt-6 flex flex-col-reverse justify-end gap-2 border-t border-border/50 pt-4 sm:flex-row"><Button type="button" variant="outline" onClick={() => { setQueueInvoice(null); setQueuePayments([]); setQueueMixedPaymentEnabled(false); setQueuePartialPaymentEnabled(false); }} disabled={queueSubmitting}>Cancelar</Button><Button type="button" onClick={() => void submitCashQueuePayment()} disabled={queueSubmitting || getQueuePaymentSummary().changeUnsupported}>{queueSubmitting ? <Loader2 className="size-4 animate-spin" /> : 'Confirmar cobro'}</Button></div>
+              <div className="nh-modal-footer mt-6 flex flex-col-reverse justify-end gap-2 border-t border-border/50 pt-4 sm:flex-row"><Button type="button" variant="outline" onClick={() => { setQueueInvoice(null); setQueuePayments([]); setQueueMixedPaymentEnabled(false); setQueuePartialPaymentEnabled(false); }} disabled={queueSubmitting}>Cancelar</Button><Button type="button" onClick={() => void submitCashQueuePayment()} disabled={queueSubmitting || getQueuePaymentSummary().changeUnsupported || Boolean(queueWithholdingBlockMessage(getQueuePaymentSummary().changeBase))}>{queueSubmitting ? <Loader2 className="size-4 animate-spin" /> : 'Confirmar cobro'}</Button></div>
           </div>
         </div>
         );

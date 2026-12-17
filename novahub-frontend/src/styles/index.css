@@ -84,6 +84,14 @@ main[class*='module-'] :is(button, a[role='button'], [role='tab']):not([data-qua
   border-radius: 0 !important;
 }
 
+/* Una opción resaltada (hover/teclado) usa el fondo primario del tema; su texto, iconos y
+   detalles secundarios toman --primary-foreground, que el ThemeContext calcula como el
+   blanco o el negro más legible sobre ese color. Así ningún hijo conserva un gris o verde fijo. */
+:is([data-slot='dropdown-menu-item'], [data-slot='dropdown-menu-checkbox-item'], [data-slot='dropdown-menu-radio-item'], [data-slot='dropdown-menu-sub-trigger'], [data-slot='select-item'])[data-highlighted]:not([data-variant='destructive']),
+:is([data-slot='dropdown-menu-item'], [data-slot='dropdown-menu-checkbox-item'], [data-slot='dropdown-menu-radio-item'], [data-slot='dropdown-menu-sub-trigger'], [data-slot='select-item'])[data-highlighted]:not([data-variant='destructive']) :is(span, svg, p, kbd) {
+  color: var(--primary-foreground) !important;
+}
+
 /*
    One-shot protection for server actions. The component guard adds the
    attribute on the first click and the API client keeps it active until the
