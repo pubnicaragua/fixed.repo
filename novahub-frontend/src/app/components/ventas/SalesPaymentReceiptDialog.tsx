@@ -51,10 +51,12 @@ export function SalesPaymentReceiptDialog({
   const copyCount = Math.max(1, Math.min(99, Math.floor(Number(copies) || 1)));
 
   const rows = payment.payments?.length ? payment.payments : [payment];
-  const documentNumber = payment.invoice?.number || payment.invoiceNumber || payment.creditNote?.number;
+  // Un cobro aplicado al crédito de una factura pertenece a esa factura: se muestra la factura y no el número del crédito.
+  const invoiceNumber = payment.invoice?.number || payment.invoiceNumber || payment.creditNote?.invoice?.number;
+  const documentNumber = invoiceNumber || payment.creditNote?.number;
   const documentLabel = payment.sourceType === 'CUSTOMER_LOAN'
     ? 'Factura del préstamo'
-    : payment.invoice?.number || payment.invoiceNumber
+    : invoiceNumber
       ? 'Factura'
       : payment.creditNote?.number
         ? 'Crédito'
