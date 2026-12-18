@@ -57,6 +57,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     queryKey: ['sales', 'reconciliations', 'next-number', user?.tenantId],
     queryFn: ({ signal }) => reconciliationsService.getNextNumber(signal),
     staleTime: 0,
+    retry: 2,
   });
 
   const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setOtherUse(null); setTargets({}); idempotencyKey.current = crypto.randomUUID(); };
@@ -152,7 +153,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[0.05] p-3 text-xs sm:col-span-2" data-testid="reconciliation-next-number">
                 <span className="font-black uppercase tracking-widest text-muted-foreground">N° de conciliación</span>
                 <span className="font-mono text-sm font-black text-primary">{nextNumber.data?.number || (nextNumber.isError ? 'Automático' : '…')}</span>
-                <span className="w-full text-[10px] text-muted-foreground">Se asigna al confirmar. Si otro usuario concilia antes, tomará el siguiente de la serie.</span>
+                <span className="w-full text-[10px] text-muted-foreground">Se asigna al confirmar la conciliación.</span>
               </div>
               <div className="sm:col-span-2">
                 <label className={LABEL}>Cliente</label>

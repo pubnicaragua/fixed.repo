@@ -474,6 +474,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const awaitingPrint = (invoice: Partial<Invoice>) => raisesCreditEnabled && !invoice.printedAt && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(invoice.status || '').toUpperCase());
   const [creditLoading, setCreditLoading] = useState(false);
   const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null);
+  // Factura recién creada cuyo formulario de impresión debe abrirse solo (si la empresa lo activó).
+  const [autoPrintInvoiceId, setAutoPrintInvoiceId] = useState<string | null>(null);
   // Antes de cambiar de estado una factura sin número (pasar a pendiente, a crédito o registrar el pago) se confirma el consecutivo.
   const [numberGate, setNumberGate] = useState<{ invoice: Invoice; run: () => void; suggested: string; editable: boolean } | null>(null);
   const [numberGateValue, setNumberGateValue] = useState('');
@@ -1950,6 +1952,13 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       localDocRef.current = null;
       commitLocalDoc(null);
       onRefresh();
+      const createdInvoiceId = String(createdInvoiceResult?.invoice?.id || createdInvoiceResult?.id || '');
+      if (isCreating && action !== 'DRAFT' && createdInvoiceId && salesGeneralSettingsQuery.data?.autoOpenInvoiceForm === true && canPerform('SALES_INVOICES', 'export')) {
+        try {
+          setDetailInvoice(await invoicesService.getById(createdInvoiceId));
+          setAutoPrintInvoiceId(createdInvoiceId);
+        } catch { /* si no carga, la factura queda en la lista y se imprime desde su detalle */ }
+      }
       return action === 'PAYMENT' && isCreating ? createdInvoiceResult : undefined;
     } catch (e: any) {
       toast.apiFailure(e, 'No se pudo guardar la factura.', { id: saveToastId });
@@ -4195,7 +4204,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         formatDate={formatDateSafe}
         formatDateTime={formatDateTimeSafe}
         extraActions={detailInvoice ? <>
-          {canPerform('SALES_INVOICES', 'export') && String(detailInvoice.status).toUpperCase() !== 'DRAFT' && <DinicoFormButton kind="invoice" resolveNumber={(!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-')) ? async () => {
+          {canPerform('SALES_INVOICES', 'export') && String(detailInvoice.status).toUpperCase() !== 'DRAFT' && <DinicoFormButton kind="invoice" autoOpen={autoPrintInvoiceId === detailInvoice.id} resolveNumber={(!detailInvoice.number || String(detailInvoice.number).startsWith('PEND-')) ? async () => {
             const result = await invoicesService.assignNumber(detailInvoice.id);
             setDetailInvoice({ ...detailInvoice, number: result.number });
             toast.success(`Factura ${result.number}`);

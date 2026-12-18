@@ -15,7 +15,6 @@ import { SalesDateRangeFilter } from './SalesDateRangeFilter';
 import { SaldosFavorDialog } from './SaldosFavorDialog';
 import { NuevaConciliacionView } from './NuevaConciliacionView';
 import { useAuth } from '../../contexts/AuthContext';
-import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { useBranchScope } from '../../hooks/useBranchScope';
 import { getApiErrorMessage } from '../../services/api';
@@ -76,7 +75,6 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
     queryFn: ({ signal }) => reconciliationsService.getSummary(filters as any, signal),
     placeholderData: keepPreviousData,
   });
-  const settingsQuery = useSalesGeneralSettings();
   const customersQuery = useQuery({
     queryKey: ['sales', 'reconciliations-customers', tenantKey],
     queryFn: ({ signal }) => paymentsService.getAllCustomerLookup({}, signal),
@@ -293,7 +291,7 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
             </div>
           )}
           <DialogFooter>
-            {detail && canExport && <Button type="button" variant="outline" className="gap-2" onClick={() => { if (!printReconciliation(detail, (amount, code) => formatExplicitAmount(amount, code as any), settingsQuery.data?.reconciliationPrintConfig, user?.sessionBranding?.name || user?.tenantName || '')) toast.error('El navegador bloqueó la ventana de impresión.'); }}><Printer className="size-4" /> Imprimir</Button>}
+            {detail && canExport && <Button type="button" variant="outline" className="gap-2" onClick={() => { if (!printReconciliation(detail, (amount, code) => formatExplicitAmount(amount, code as any))) toast.error('El navegador bloqueó la ventana de impresión.'); }}><Printer className="size-4" /> Imprimir</Button>}
             {detail && canVoid && detail.status === 'ACTIVE' && <Button type="button" variant="destructive" className="gap-2" onClick={() => { setVoidReason(''); setVoidTarget(detail); }}><Ban className="size-4" /> Anular</Button>}
           </DialogFooter>
         </DialogContent>

@@ -11,6 +11,7 @@ import { Label } from '../ui/label';
 import { printThermalPaymentTicket } from '../../utils/thermalPaymentTicket';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { receiptFormData } from './dinico/formData';
 import { formatCurrencyAmount } from '../../utils/currency';
 
@@ -32,6 +33,7 @@ export function SalesPaymentReceiptDialog({
   title = 'Pago registrado',
 }: SalesPaymentReceiptDialogProps) {
   const { baseCurrency } = useCurrency();
+  const autoOpenReceiptForm = useSalesGeneralSettings().data?.autoOpenReceiptForm !== false;
   const copiesInputId = useId();
   const [copies, setCopies] = useState('1');
   const [printing, setPrinting] = useState(false);
@@ -179,7 +181,7 @@ export function SalesPaymentReceiptDialog({
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cerrar</Button>
             {/* Recibo oficial de caja de DINICO (solo si la empresa tiene los formatos): sale del pago recién registrado, sin ir a Pagos recibidos. */}
-            <DinicoFormButton kind="receipt" data={officialReceiptWithAdvance} autoOpen />
+            <DinicoFormButton kind="receipt" data={officialReceiptWithAdvance} autoOpen={autoOpenReceiptForm} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" disabled={printing} className="gap-2 font-black">

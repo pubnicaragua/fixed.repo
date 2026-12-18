@@ -5,11 +5,12 @@ import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
-import { ConfiguracionComprobanteConciliacion } from './ConfiguracionComprobanteConciliacion';
 import { getApiErrorMessage } from '../../services/api';
 import { salesGeneralSettingsService, type SalesGeneralSettings } from '../../services/ventas.service';
 import { salesGeneralSettingsQueryKey, useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { useAuth } from '../../contexts/AuthContext';
+import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
+import { DINICO_FORMS_FEATURE } from './dinico/DinicoFormButton';
 import { useNotificationVoicePreference } from '../../hooks/useNotificationVoicePreference';
 import type { NotificationVoiceMode } from '../../utils/notificationVoice';
 
@@ -23,6 +24,9 @@ export function ConfiguracionesGeneralesVentasView() {
   const withholdingsEnabled = settingsQuery.data?.paymentWithholdingsEnabled === true;
   const freightEnabled = settingsQuery.data?.customerFreightEnabled === true;
   const reconciliationsEnabled = settingsQuery.data?.reconciliationsEnabled === true;
+  const autoOpenReceipt = settingsQuery.data?.autoOpenReceiptForm !== false;
+  const autoOpenInvoice = settingsQuery.data?.autoOpenInvoiceForm === true;
+  const hasPrintForms = useEnabledTenantFeatures().has(DINICO_FORMS_FEATURE);
   const crossCurrencyEnabled = settingsQuery.data?.reconciliationAllowCrossCurrency !== false;
 
   const save = async (changes: Partial<SalesGeneralSettings>) => {
@@ -164,9 +168,26 @@ export function ConfiguracionesGeneralesVentasView() {
             />
           </div>
         )}
+        {settingsQuery.data && hasPrintForms && (
+          <>
+            <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <label htmlFor="sales-auto-open-receipt-form" className="cursor-pointer text-sm font-semibold">Abrir el formulario de impresión al terminar un cobro</label>
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Al registrar un pago se abre solo el recibo oficial para imprimirlo. Si lo apagas, el recibo se imprime desde su botón. Aplica a toda la empresa.</p>
+              </div>
+              <Switch id="sales-auto-open-receipt-form" className="shrink-0" checked={autoOpenReceipt} disabled={saving || settingsQuery.isLoading} onCheckedChange={(value) => void save({ autoOpenReceiptForm: value })} aria-label="Abrir el formulario de impresión al terminar un cobro" />
+            </div>
+            <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <label htmlFor="sales-auto-open-invoice-form" className="cursor-pointer text-sm font-semibold">Abrir el formulario de impresión al terminar una factura</label>
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Al crear una factura se abre solo la factura oficial para imprimirla. Aplica a toda la empresa.</p>
+              </div>
+              <Switch id="sales-auto-open-invoice-form" className="shrink-0" checked={autoOpenInvoice} disabled={saving || settingsQuery.isLoading} onCheckedChange={(value) => void save({ autoOpenInvoiceForm: value })} aria-label="Abrir el formulario de impresión al terminar una factura" />
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
-    {settingsQuery.data && reconciliationsEnabled && <ConfiguracionComprobanteConciliacion config={settingsQuery.data.reconciliationPrintConfig} disabled={settingsQuery.isLoading} />}
     <NotificationVoiceCard />
     </>
   );

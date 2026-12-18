@@ -20,6 +20,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import type { Customer, Invoice, PaymentReceived } from '../../types';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { groupedReceiptData } from './dinico/formData';
 import { formatCurrencyAmount } from '../../utils/currency';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
@@ -90,6 +91,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding());
   // Número del recibo: se propone el siguiente de la serie y quien puede cambiar números lo edita aquí (igual que en un pago simple).
   const { user, canPerform } = useAuth();
+  const autoOpenReceiptForm = useSalesGeneralSettings().data?.autoOpenReceiptForm !== false;
   const typeReceiptNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
   const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
   const [receiptNumber, setReceiptNumber] = useState('');
@@ -410,7 +412,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
         <DinicoFormButton
           key={printedReceipt.rows[0]?.id}
           kind="receipt"
-          autoOpen
+          autoOpen={autoOpenReceiptForm}
           hideTrigger
           onDialogClosed={() => setPrintedReceipt(null)}
           data={groupedReceiptData(printedReceipt.rows[0], printedReceipt.rows, printedReceipt.customerName, String(baseCurrency))}

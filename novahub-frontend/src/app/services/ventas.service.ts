@@ -379,29 +379,11 @@ export interface SalesGeneralSettings {
   reconciliationsEnabled: boolean;
   /** Permite conciliar entre monedas distintas. Encendido por defecto. */
   reconciliationAllowCrossCurrency: boolean;
-  /** Qué muestra el comprobante imprimible de las conciliaciones (toda la empresa). */
-  reconciliationPrintConfig: ReconciliationPrintConfig;
+  /** Al terminar un cobro se abre solo el formulario de impresión (formatos DINICO). Encendido por defecto. */
+  autoOpenReceiptForm: boolean;
+  /** Al terminar una factura se abre solo el formulario de impresión (formatos DINICO). Apagado por defecto. */
+  autoOpenInvoiceForm: boolean;
 }
-
-export interface ReconciliationPrintConfig {
-  showCompanyName: boolean;
-  showCustomer: boolean;
-  showStatus: boolean;
-  showNotes: boolean;
-  showOrigin: boolean;
-  showExchangeRate: boolean;
-  showPaymentNumber: boolean;
-  showOriginalAmounts: boolean;
-  showSignatures: boolean;
-  paperSize: 'A4' | 'LETTER' | 'HALF_LETTER';
-  headerText: string;
-  footerText: string;
-}
-
-export const DEFAULT_RECONCILIATION_PRINT_CONFIG: ReconciliationPrintConfig = {
-  showCompanyName: true, showCustomer: true, showStatus: true, showNotes: true, showOrigin: true, showExchangeRate: true,
-  showPaymentNumber: true, showOriginalAmounts: true, showSignatures: false, paperSize: 'A4', headerText: '', footerText: '',
-};
 
 export const salesGeneralSettingsService = {
   get: () => api.get<SalesGeneralSettings>('/sales/general-settings'),
