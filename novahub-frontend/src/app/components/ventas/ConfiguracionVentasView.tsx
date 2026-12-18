@@ -20,6 +20,7 @@ const AUTOMATIC_SERIES = [
   { id: 'ESTIMATE', label: 'Cotizaciones' },
   { id: 'SALES_ORDER', label: 'Órdenes de venta' },
   { id: 'PAYMENT_RECEIVED', label: 'Pagos recibidos' },
+  { id: 'RECONCILIATION', label: 'Conciliaciones' },
   { id: 'CREDIT_NOTE', label: 'Créditos' },
   { id: 'SALES_RETURN', label: 'Notas de crédito' },
 ] as const;

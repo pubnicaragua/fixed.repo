@@ -28,6 +28,7 @@ import {
 
   ShieldCheck,
   CreditCard,
+  ArrowLeftRight,
   RotateCcw,
   PackageCheck,
   BadgeDollarSign,
@@ -97,6 +98,7 @@ import { useTenantQuery } from '../hooks/useTenantQuery';
 import { useHrPaymentRequestIntegrationPolicy } from '../hooks/useHrPaymentRequestIntegrationPolicy';
 import { businessLeadsService } from '../services/business-leads.service';
 import { customerLoansService } from '../services/ventas.service';
+import { useSalesGeneralSettings } from '../hooks/useSalesGeneralSettings';
 import { HIDDEN_DEFERRED_SALES_VIEW_IDS, hasSalesSettingsAccess, SIDEBAR_SUBMENU_MODULE_REQUIREMENTS, SIDEBAR_SUBMENU_PERMISSION_MODULES } from '../utils/sidebarPermissions';
 import { canAccessModuleView } from '../utils/moduleViewAccess';
 
@@ -185,6 +187,7 @@ const menuItems: MenuItem[] = [
       { id: 'facturas', label: 'Facturas', icon: <FileText className="size-4" /> },
       { id: 'facturas-recurrentes', label: 'Facturas recurrentes', icon: <RotateCcw className="size-4" /> },
       { id: 'pagos-recibidos', label: 'Pagos recibidos', icon: <CreditCard className="size-4" /> },
+      { id: 'conciliacion-ventas', label: 'Conciliación', icon: <ArrowLeftRight className="size-4" /> },
       { id: 'devoluciones-venta', label: 'Notas de crédito', icon: <FileOutput className="size-4" /> },
       { id: 'notas-credito', label: 'Créditos', icon: <FileMinus className="size-4" /> },
       { id: 'prestamos', label: 'Préstamos', icon: <Banknote className="size-4" /> },
@@ -686,6 +689,8 @@ export function Sidebar({ activeModule, activeSubModule, onModuleChange, isOpen,
   const leadsEnabled = Boolean(leadCapabilities.data?.enabled);
   const customerLoansCapability = useTenantQuery<{ enabled: boolean }>(['sales', 'customer-loans-sidebar-capability'], (signal) => customerLoansService.getConfig(signal), { staleTime: 60_000, retry: 0, enabled: canPerform('SALES_CUSTOMER_LOANS', 'view') });
   const customerLoansEnabled = customerLoansCapability.data?.enabled === true;
+  const salesGeneralSettingsForSidebar = useSalesGeneralSettings();
+  const reconciliationsEnabled = salesGeneralSettingsForSidebar.data?.reconciliationsEnabled === true;
   const workspaceName = user?.isPlatformAdmin
     ? 'NovaHub Platform'
     : (user?.sessionBranding?.name || user?.clientTenant?.name || themeConfig.tenantName || 'ERP Platform');
@@ -926,6 +931,7 @@ export function Sidebar({ activeModule, activeSubModule, onModuleChange, isOpen,
       subItem.id === 'ventas-configuracion' ? hasSalesSettingsAccess(user, canPerform)
         : subItem.id === 'leads' ? leadsEnabled
         : subItem.id === 'prestamos' ? customerLoansEnabled
+        : subItem.id === 'conciliacion-ventas' ? reconciliationsEnabled
           : true
     );
     const hrPaymentWorkflowEnabled = parentId !== 'rh'

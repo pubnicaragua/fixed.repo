@@ -845,6 +845,10 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           ? remainingToApplyBase > 0.01 ? 'Pago parcial' : 'Pago completo'
           : isGeneralBalancePayment ? 'Abono al saldo general' : 'Anticipo',
         payments: savedRows,
+        // Sobrante que quedó a favor del cliente (si se aplicó a otra factura ya no es anticipo).
+        receiptAdvance: surplusTarget ? 0 : Number((sameCurrency
+          ? split.favorSurplus.reduce((sum, line) => sum + Number(line.amount || 0), 0)
+          : split.surplusBase).toFixed(2)),
       } as PaymentReceived);
       toast.success('Pago registrado', { id: saveToastId });
       void queryClient.invalidateQueries({ queryKey: ['sales', 'payment-eligible-invoices', user?.tenantId] });

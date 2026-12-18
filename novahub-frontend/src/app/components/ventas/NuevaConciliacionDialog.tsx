@@ -1,0 +1,251 @@
+import { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
+import { toast } from '@/app/services/toast';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Checkbox } from '../ui/checkbox';
+import { Combobox } from '../ui/Combobox';
+import { DateField } from '../ui/DateField';
+import { Badge } from '../ui/badge';
+import { Skeleton } from '../ui/skeleton';
+import { useAuth } from '../../contexts/AuthContext';
+import { useCurrency } from '../../contexts/CurrencyContext';
+import { useBranchScope } from '../../hooks/useBranchScope';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
+import { getApiErrorMessage } from '../../services/api';
+import { reconciliationsService, type CreateReconciliationPayload, type Reconciliation, type ReconciliationMode } from '../../services/ventas.service';
+
+const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+const today = () => new Date().toISOString().slice(0, 10);
+const LABEL = 'mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground';
+
+interface TargetState { mode: ReconciliationMode; amount: string }
+
+export function NuevaConciliacionDialog({ open, onOpenChange, customers, initialCustomerId, onCreated }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  customers: Array<{ id: string; name?: string; companyName?: string | null; code?: string | null }>;
+  initialCustomerId?: string;
+  onCreated: (reconciliation: Reconciliation) => void;
+}) {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const { selectedBranchId } = useBranchScope();
+  const { formatExplicitAmount, toBaseAmount, baseCurrency } = useCurrency();
+  const settings = useSalesGeneralSettings();
+  const allowCross = settings.data?.reconciliationAllowCrossCurrency !== false;
+
+  const [customerId, setCustomerId] = useState(initialCustomerId || '');
+  const [date, setDate] = useState(today());
+  const [notes, setNotes] = useState('');
+  const [advances, setAdvances] = useState<Record<string, string>>({});
+  const [otherUse, setOtherUse] = useState<string | null>(null);
+  const [targets, setTargets] = useState<Record<string, TargetState>>({});
+  const [saving, setSaving] = useState(false);
+  // El diálogo se monta de nuevo en cada apertura (ver ConciliacionView), así que arranca limpio y con su propia clave de idempotencia.
+  const idempotencyKey = useRef<string>(crypto.randomUUID());
+
+  const candidates = useQuery({
+    queryKey: ['sales', 'reconciliations', 'candidates', user?.tenantId, customerId, selectedBranchId || ''],
+    queryFn: ({ signal }) => reconciliationsService.getCandidates(customerId, selectedBranchId || undefined, signal),
+    enabled: open && Boolean(customerId),
+    staleTime: 0,
+  });
+  const data = candidates.data;
+
+  const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setOtherUse(null); setTargets({}); idempotencyKey.current = crypto.randomUUID(); };
+
+  const toBase = (amount: number, currency: string, rate: number) => round2(toBaseAmount(amount, currency as any, rate));
+
+  const summary = useMemo(() => {
+    if (!data) return { originsBase: 0, targetsBase: 0, valid: false, problems: [] as string[], originCurrencies: new Set<string>(), targetCurrencies: new Set<string>() };
+    const problems: string[] = [];
+    let originsBase = 0;
+    const originCurrencies = new Set<string>();
+    for (const advance of data.advances) {
+      if (advances[advance.id] === undefined) continue;
+      const use = Number(advances[advance.id]);
+      if (!(use > 0) || use > advance.available + 0.005) problems.push(`Monto inválido en el anticipo ${advance.number}.`);
+      else { originsBase += toBase(use, advance.currency, advance.exchangeRate); originCurrencies.add(advance.currency); }
+    }
+    if (otherUse !== null) {
+      const use = Number(otherUse);
+      if (!(use > 0) || use > data.otherFavor.availableBase + 0.005) problems.push('Monto inválido en devoluciones / saldo de apertura.');
+      else { originsBase += use; originCurrencies.add(data.baseCurrency); }
+    }
+    let targetsBase = 0;
+    const targetCurrencies = new Set<string>();
+    for (const invoice of data.invoices) {
+      const state = targets[invoice.id];
+      if (!state) continue;
+      const amount = state.mode === 'CANCEL' ? invoice.balance : Number(state.amount);
+      if (!(amount > 0) || amount > invoice.balance + 0.005) problems.push(`Monto inválido en la factura ${invoice.number}.`);
+      else { targetsBase += toBase(amount, invoice.currency, invoice.exchangeRate); targetCurrencies.add(invoice.currency); }
+    }
+    const maxRate = Math.max(1, ...data.advances.map((advance) => advance.exchangeRate), ...data.invoices.map((invoice) => invoice.exchangeRate));
+    const tolerance = 0.01 + 0.005 * maxRate;
+    if (!originCurrencies.size) problems.push('Selecciona al menos un saldo a favor.');
+    if (!targetCurrencies.size) problems.push('Selecciona al menos una factura.');
+    if (originsBase + tolerance < targetsBase) problems.push('Los saldos seleccionados no cubren el monto a aplicar.');
+    if (!allowCross && new Set([...originCurrencies, ...targetCurrencies]).size > 1) problems.push('La empresa no permite conciliar entre monedas distintas.');
+    return { originsBase: round2(originsBase), targetsBase: round2(targetsBase), valid: problems.length === 0, problems, originCurrencies, targetCurrencies };
+  }, [data, advances, otherUse, targets, allowCross, toBaseAmount]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submit = async () => {
+    if (!data || !summary.valid || saving) return;
+    const payload: CreateReconciliationPayload = {
+      customerId: data.customer.id,
+      date: new Date(`${date}T12:00:00`).toISOString(),
+      notes: notes.trim() || undefined,
+      branchId: selectedBranchId || undefined,
+      origins: [
+        ...data.advances.filter((advance) => advances[advance.id] !== undefined).map((advance) => ({ type: 'ADVANCE' as const, paymentId: advance.id, amount: round2(Number(advances[advance.id])) })),
+        ...(otherUse !== null ? [{ type: 'OTHER_FAVOR' as const, amount: round2(Number(otherUse)) }] : []),
+      ],
+      targets: data.invoices.filter((invoice) => targets[invoice.id]).map((invoice) => ({
+        invoiceId: invoice.id, mode: targets[invoice.id].mode,
+        ...(targets[invoice.id].mode === 'PARTIAL' ? { amount: round2(Number(targets[invoice.id].amount)) } : {}),
+      })),
+    };
+    setSaving(true);
+    try {
+      const created = await reconciliationsService.create(payload, idempotencyKey.current);
+      toast.success(`Conciliación ${created.number} registrada.`);
+      await queryClient.invalidateQueries({ queryKey: ['sales'] });
+      onCreated(created);
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'No se pudo registrar la conciliación.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const customerOptions = useMemo(() => customers.map((customer) => ({ value: customer.id, label: customer.name || customer.companyName || customer.id, description: customer.code || undefined })), [customers]);
+  const diff = round2(summary.originsBase - summary.targetsBase);
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
+      <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-3 overflow-hidden p-4 sm:p-6">
+        <DialogHeader>
+          <DialogTitle>Nueva conciliación</DialogTitle>
+          <DialogDescription>Aplica anticipos y saldos a favor del cliente a sus facturas pendientes. Cada documento conserva la tasa con la que se ingresó.</DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className={LABEL}>Cliente</label>
+              <Combobox value={customerId} onChange={changeCustomer} options={customerOptions} placeholder="Elija el cliente…" searchPlaceholder="Buscar cliente por nombre o código…" ariaLabel="Cliente" className="h-10" />
+            </div>
+            <div>
+              <label className={LABEL}>Fecha</label>
+              <DateField value={date} onChange={setDate} className="h-10 w-full" title="Fecha de la conciliación" />
+            </div>
+          </div>
+
+          {!customerId && <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Elige un cliente para ver sus saldos a favor y facturas pendientes.</p>}
+          {customerId && candidates.isPending && <div className="space-y-2"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>}
+          {customerId && candidates.isError && <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(candidates.error, 'No se pudo cargar la información del cliente.')} <button type="button" className="underline" onClick={() => void candidates.refetch()}>Reintentar</button></p>}
+
+          {data && (
+            <>
+              <section aria-label="Saldos a favor" className="space-y-2">
+                <h3 className="text-xs font-black uppercase tracking-widest">1 · Saldos a favor</h3>
+                {!data.advances.length && data.otherFavor.availableBase <= 0.01 && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene saldos a favor disponibles.</p>}
+                {data.advances.map((advance) => {
+                  const checked = advances[advance.id] !== undefined;
+                  return (
+                    <div key={advance.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${checked ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
+                      <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; return next; })} aria-label={`Usar anticipo ${advance.number}`} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">Anticipo</Badge></p>
+                        <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data.baseCurrency && ` · tasa ${advance.exchangeRate}`}</p>
+                      </div>
+                      {checked && (
+                        <label className="flex items-center gap-2 text-xs font-bold">Usar
+                          <Input type="number" min="0" step="0.01" value={advances[advance.id]} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} className="h-9 w-32 text-right tabular-nums" aria-label={`Monto a usar del anticipo ${advance.number}`} />
+                          <span className="text-muted-foreground">{advance.currency}</span>
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+                {data.otherFavor.availableBase > 0.01 && (
+                  <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${otherUse !== null ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
+                    <Checkbox checked={otherUse !== null} onCheckedChange={(value) => setOtherUse(value ? String(data.otherFavor.availableBase) : null)} aria-label="Usar devoluciones y saldo de apertura" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-black">Notas de crédito y saldo de apertura <Badge variant="secondary" className="ml-1">Otros</Badge></p>
+                      <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(data.otherFavor.availableBase, data.baseCurrency as any)}</p>
+                    </div>
+                    {otherUse !== null && (
+                      <label className="flex items-center gap-2 text-xs font-bold">Usar
+                        <Input type="number" min="0" step="0.01" value={otherUse} onChange={(event) => setOtherUse(event.target.value)} className="h-9 w-32 text-right tabular-nums" aria-label="Monto a usar de notas de crédito y saldo de apertura" />
+                        <span className="text-muted-foreground">{data.baseCurrency}</span>
+                      </label>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <section aria-label="Facturas pendientes" className="space-y-2">
+                <h3 className="text-xs font-black uppercase tracking-widest">2 · Facturas pendientes</h3>
+                {!data.invoices.length && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene facturas con saldo pendiente.</p>}
+                {data.invoices.map((invoice) => {
+                  const state = targets[invoice.id];
+                  return (
+                    <div key={invoice.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${state ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
+                      <Checkbox checked={Boolean(state)} onCheckedChange={(value) => setTargets((current) => { const next = { ...current }; if (value) next[invoice.id] = { mode: 'CANCEL', amount: String(invoice.balance) }; else delete next[invoice.id]; return next; })} aria-label={`Aplicar a la factura ${invoice.number}`} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-black font-mono">{invoice.number}</p>
+                        <p className="text-xs text-muted-foreground">Saldo {formatExplicitAmount(invoice.balance, invoice.currency as any)} de {formatExplicitAmount(invoice.total, invoice.currency as any)} · {String(invoice.date).slice(0, 10)}</p>
+                      </div>
+                      {state && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select value={state.mode} onChange={(event) => setTargets((current) => ({ ...current, [invoice.id]: { mode: event.target.value as ReconciliationMode, amount: event.target.value === 'CANCEL' ? String(invoice.balance) : '' } }))} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Modo de aplicación de la factura ${invoice.number}`}>
+                            <option value="CANCEL">Cancelar</option>
+                            <option value="PARTIAL">Abonar</option>
+                          </select>
+                          {state.mode === 'PARTIAL' && (
+                            <Input type="number" min="0" step="0.01" value={state.amount} onChange={(event) => setTargets((current) => ({ ...current, [invoice.id]: { ...current[invoice.id], amount: event.target.value } }))} className="h-9 w-32 text-right tabular-nums" placeholder="Monto" aria-label={`Monto a abonar a la factura ${invoice.number}`} />
+                          )}
+                          <span className="text-xs text-muted-foreground">{invoice.currency}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+
+              <div>
+                <label className={LABEL}>Notas (opcional)</label>
+                <Input value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Motivo o referencia de la conciliación" className="h-10" />
+              </div>
+            </>
+          )}
+        </div>
+
+        {data && (
+          <div className="rounded-xl border border-border/60 bg-muted/30 p-3 text-xs" aria-live="polite" data-testid="reconciliation-summary">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div><p className={LABEL}>Saldos a usar ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.originsBase, baseCurrency as any)}</p></div>
+              <div><p className={LABEL}>A aplicar a facturas ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.targetsBase, baseCurrency as any)}</p></div>
+              <div><p className={LABEL}>{diff >= 0 ? 'Sobrante sin usar' : 'Faltante'}</p><p className={`text-base font-black tabular-nums ${diff < -0.01 ? 'text-destructive' : 'text-emerald-600'}`}>{formatExplicitAmount(Math.abs(diff), baseCurrency as any)}</p></div>
+            </div>
+            {summary.problems.length > 0 && (summary.originsBase > 0 || summary.targetsBase > 0) && <p role="alert" className="mt-2 text-destructive">{summary.problems[0]}</p>}
+            <p className="mt-2 text-muted-foreground">Cada saldo se descuenta en su moneda y con la tasa con la que se ingresó; la factura se rebaja en la suya. El sobrante queda disponible.</p>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
+          <Button type="button" onClick={() => void submit()} disabled={!data || !summary.valid || saving} data-toolbar-role="primary">
+            {saving && <Loader2 className="mr-2 size-4 animate-spin" />}Conciliar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

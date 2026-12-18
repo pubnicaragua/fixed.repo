@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import {
   Users, FileSpreadsheet, ClipboardList, FileText,
   RotateCcw, CreditCard, FileOutput, FileMinus, Banknote,
-  Calculator, Coins, Tags, Target, Settings2
+  Calculator, Coins, Tags, Target, Settings2, ArrowLeftRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
@@ -50,6 +50,8 @@ import { OrdenesVentaView, type OrderStatusFilter } from './ventas/OrdenesVentaV
 import { FacturasView } from './ventas/FacturasView';
 import { FacturasRecurrentesView } from './ventas/FacturasRecurrentesView';
 import { PagosRecibidosView } from './ventas/PagosRecibidosView';
+import { ConciliacionView } from './ventas/ConciliacionView';
+import { useSalesGeneralSettings } from '../hooks/useSalesGeneralSettings';
 import { DevolucionesView } from './ventas/DevolucionesView';
 import { NotasCreditoView } from './ventas/NotasCreditoView';
 import { CustomerLoansView } from './ventas/CustomerLoansView';
@@ -67,6 +69,7 @@ const SALES_SECTIONS = [
   { id: 'facturas', label: 'Facturas', icon: FileText, description: 'Control de cobros', requiredModules: ['SALES_INVOICES'] },
   { id: 'facturas-recurrentes', label: 'Facturas Recurrentes', icon: RotateCcw, description: 'Suscripciones y contratos', requiredModules: ['SALES_RECURRING'] },
   { id: 'pagos-recibidos', label: 'Pagos Recibidos', icon: CreditCard, description: 'Historial de ingresos', requiredModules: ['SALES_PAYMENTS'] },
+  { id: 'conciliacion-ventas', label: 'Conciliación', icon: ArrowLeftRight, description: 'Anticipos y saldos a favor aplicados a facturas', requiredModules: ['SALES_PAYMENTS'] },
   { id: 'devoluciones-venta', label: 'Notas de Crédito', icon: FileOutput, description: 'Retornos y saldos a favor', requiredModules: ['SALES_RETURNS'] },
   { id: 'notas-credito', label: 'Créditos', icon: FileMinus, description: 'Productos y servicios a crédito', requiredModules: ['SALES_CREDIT_NOTES'] },
   { id: 'prestamos', label: 'Préstamos', icon: Banknote, description: 'Cartera de préstamos a clientes', requiredModules: ['SALES_CUSTOMER_LOANS'] },
@@ -96,6 +99,8 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
   const leadsEnabled = Boolean(leadCapabilities.data?.enabled);
   const customerLoansCapability = useTenantQuery<{ enabled: boolean }>(['sales', 'customer-loans-config', selectedBranchId || 'active-branch'], (signal) => customerLoansService.getConfig(signal), { staleTime: 60_000, retry: 0, enabled: canPerform('SALES_CUSTOMER_LOANS', 'view') || canPerform('SALES_PAYMENTS', 'read') });
   const customerLoansEnabled = Boolean(customerLoansCapability.data?.enabled);
+  const salesGeneralSettings = useSalesGeneralSettings();
+  const reconciliationsEnabled = salesGeneralSettings.data?.reconciliationsEnabled === true;
   const [paymentSource, setPaymentSource] = useState<PaymentSourceFilter>('ALL');
   const activePaymentSource = paymentSource === 'LOAN' && !customerLoansEnabled ? 'ALL' : paymentSource;
   const canViewSalesSection = useCallback((sectionId: string) => {
@@ -103,9 +108,10 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
     if (sectionId === 'vendedores' && hrSellerDirectoryEnabled) return false;
     if (sectionId === 'leads' && !leadsEnabled) return false;
     if (sectionId === 'prestamos' && !customerLoansEnabled) return false;
+    if (sectionId === 'conciliacion-ventas' && !reconciliationsEnabled) return false;
     if (sectionId === 'ventas-configuracion') return hasSalesSettingsAccess(user, canPerform);
     return Boolean(section?.requiredModules.some((module) => canPerform(module, 'view')));
-  }, [canPerform, customerLoansEnabled, hrSellerDirectoryEnabled, leadsEnabled, user]);
+  }, [canPerform, customerLoansEnabled, hrSellerDirectoryEnabled, leadsEnabled, reconciliationsEnabled, user]);
   const queryClient = useQueryClient();
   const [activeSection, setActiveSection] = useState(normalizeSalesSection(activeSubModule) || 'clientes');
   const [invoiceDraft, setInvoiceDraft] = useState<Partial<Invoice> | null>(null);
@@ -741,6 +747,9 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
               )}
               {activeSection === 'pagos-recibidos' && (
                 <PagosRecibidosView data={filteredData.pagos} summaryData={paymentsSummaryQuery.data} summaryLoading={paymentsSummaryQuery.isPending || paymentsSummaryQuery.isFetching} summaryError={paymentsSummaryQuery.isError} loading={loading} onRefresh={fetchData} customers={filteredData.clientes} loansEnabled={customerLoansEnabled} paymentSource={activePaymentSource} onPaymentSourceChange={(source) => { setPaymentSource(source); updatePage("pagos-recibidos", 1); }} pagination={pagination.pagos} onSearchChange={(value) => updateSearch('pagos-recibidos', value)} dateFrom={paymentsDates.dateFrom} dateTo={paymentsDates.dateTo} selectedBranchId={selectedBranchId || ''} onDateRangeChange={(from, to) => updateDateRange('pagos-recibidos', from, to)} salesAlert={salesAlert || undefined} />
+              )}
+              {activeSection === 'conciliacion-ventas' && reconciliationsEnabled && (
+                <ConciliacionView onChanged={fetchData} />
               )}
               {activeSection === 'devoluciones-venta' && (
                 <DevolucionesView data={filteredData.devoluciones} summaryData={returnsSummaryQuery.data} summaryLoading={returnsSummaryQuery.isPending || returnsSummaryQuery.isFetching} summaryError={returnsSummaryQuery.isError} loading={loading} onRefresh={fetchData} customers={filteredData.clientes} invoices={filteredData.facturas} products={data.productos} warehouses={data.warehouses} pagination={pagination.devoluciones} onSearchChange={(value) => updateSearch('devoluciones-venta', value)} dateFrom={returnsDates.dateFrom} dateTo={returnsDates.dateTo} selectedBranchId={selectedBranchId || ''} onDateRangeChange={(from, to) => updateDateRange('devoluciones-venta', from, to)} targetReturnId={targetReturnId} onClearTargetReturnId={() => setTargetReturnId(null)} onCreated={handleCreatedReturn} salesAlert={salesAlert || undefined} />

@@ -375,11 +375,119 @@ export interface SalesGeneralSettings {
   paymentWithholdingsEnabled: boolean;
   /** Permite marcar qué clientes llevan flete; el reporte de trazabilidad calcula el flete solo para ellos. Apagado por defecto. */
   customerFreightEnabled: boolean;
+  /** Aviso hablado de notificaciones: DETAIL (tipo y acción), BASIC (tipo de documento) o CHIME (solo sonido). */
+  notificationVoiceMode: 'DETAIL' | 'BASIC' | 'CHIME';
+  /** Habilita la vista Conciliación (anticipos y saldos a favor aplicados a facturas). Apagado por defecto. */
+  reconciliationsEnabled: boolean;
+  /** Permite conciliar entre monedas distintas. Encendido por defecto. */
+  reconciliationAllowCrossCurrency: boolean;
 }
 
 export const salesGeneralSettingsService = {
   get: () => api.get<SalesGeneralSettings>('/sales/general-settings'),
   save: (data: Partial<SalesGeneralSettings>) => api.put<SalesGeneralSettings>('/sales/general-settings', data),
+};
+
+export type ReconciliationStatus = 'ACTIVE' | 'VOIDED' | 'VOIDING';
+export type ReconciliationSourceType = 'ADVANCE' | 'OTHER_FAVOR';
+export type ReconciliationMode = 'CANCEL' | 'PARTIAL';
+
+export interface ReconciliationLine {
+  id: string;
+  sourceType: ReconciliationSourceType;
+  sourcePaymentId: string | null;
+  sourceNumber: string | null;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  invoiceCurrency: string | null;
+  paymentId: string | null;
+  paymentNumber: string | null;
+  amount: number;
+  currency: string;
+  exchangeRate: number;
+  baseAmount: number;
+  mode: ReconciliationMode;
+}
+
+export interface Reconciliation {
+  id: string;
+  number: string;
+  customerId: string;
+  customer?: { id: string; name: string; code?: string | null };
+  branchId: string | null;
+  date: string;
+  currency: string;
+  status: ReconciliationStatus;
+  totalBase: number;
+  notes: string | null;
+  voidReason: string | null;
+  voidedAt: string | null;
+  createdAt: string;
+  invoiceNumbers: string[];
+  lines: ReconciliationLine[];
+}
+
+export interface ReconciliationSummary {
+  baseCurrency: string;
+  count: number;
+  voided: number;
+  reconciledByCurrency: Array<{ currency: string; amount: number; baseAmount: number }>;
+  reconciledBase: number;
+  favor: { customers: number; totalBase: number; byCurrency: Array<{ currency: string; amount: number }> };
+  pendingInvoices: number;
+}
+
+export interface FavorBalanceRow {
+  customerId: string;
+  name: string;
+  code?: string | null;
+  documents: number;
+  totalBase: number;
+  byCurrency: Array<{ currency: string; amount: number }>;
+}
+
+export interface FavorBalanceItem {
+  kind: 'ADVANCE' | 'RETURN' | 'OPENING';
+  id: string;
+  number: string | null;
+  date: string | null;
+  currency: string;
+  exchangeRate: number;
+  original: number;
+  applied: number;
+  available: number;
+  availableBase: number;
+}
+
+export interface ReconciliationCandidates {
+  customer: { id: string; name: string; code?: string | null };
+  baseCurrency: string;
+  advances: Array<{ id: string; number: string; currency: string; exchangeRate: number; amount: number; applied: number; available: number }>;
+  otherFavor: { returnsBase: number; openingBase: number; availableBase: number };
+  invoices: Array<{ id: string; number: string; date: string; dueDate?: string | null; status: string; currency: string; exchangeRate: number; total: number; balance: number }>;
+}
+
+export interface CreateReconciliationPayload {
+  customerId: string;
+  date?: string;
+  notes?: string;
+  branchId?: string;
+  origins: Array<{ type: ReconciliationSourceType; paymentId?: string; amount: number }>;
+  targets: Array<{ invoiceId: string; mode: ReconciliationMode; amount?: number }>;
+}
+
+export const reconciliationsService = {
+  getAll: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<Reconciliation>>('/sales/reconciliations', { params: filters as any, signal }),
+  getSummary: (filters?: ApiFilters, signal?: AbortSignal) => api.get<ReconciliationSummary>('/sales/reconciliations/summary', { params: filters as any, signal }),
+  getById: (id: string, signal?: AbortSignal) => api.get<Reconciliation>(`/sales/reconciliations/${id}`, { signal }),
+  getCandidates: (customerId: string, branchId?: string, signal?: AbortSignal) =>
+    api.get<ReconciliationCandidates>('/sales/reconciliations/candidates', { params: { customerId, ...(branchId ? { branchId } : {}) }, signal }),
+  getFavorBalances: (filters?: ApiFilters, signal?: AbortSignal) =>
+    api.get<PaginatedResponse<FavorBalanceRow> & { totals: { customers: number; totalBase: number; baseCurrency: string } }>('/sales/reconciliations/favor-balances', { params: filters as any, signal }),
+  getFavorBalanceDetail: (customerId: string, signal?: AbortSignal) =>
+    api.get<{ customerId: string; baseCurrency: string; totalBase: number; byCurrency: Array<{ currency: string; amount: number }>; items: FavorBalanceItem[] }>(`/sales/reconciliations/favor-balances/${customerId}`, { signal }),
+  create: (data: CreateReconciliationPayload, idempotencyKey?: string) => api.idempotentPost<Reconciliation>('/sales/reconciliations', data, idempotencyKey),
+  void: (id: string, reason: string) => api.post<Reconciliation>(`/sales/reconciliations/${id}/void`, { reason }),
 };
 
 export const invoicesService = {

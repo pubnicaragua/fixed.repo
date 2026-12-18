@@ -18,7 +18,9 @@ import { useCurrency } from '../../contexts/CurrencyContext';
 import { getCustomerFavorAmount } from '../../utils/customerBalance';
 import { useAuth } from '../../contexts/AuthContext';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
-import type { Customer, Invoice } from '../../types';
+import type { Customer, Invoice, PaymentReceived } from '../../types';
+import { DinicoFormButton } from './dinico/DinicoFormButton';
+import { groupedReceiptData } from './dinico/formData';
 import { formatCurrencyAmount } from '../../utils/currency';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
 import { WITHHOLDING_METHOD, computeWithholding, emptyWithholding, isWithholdingActive, parseWithholdingPercent, splitWithheld, type WithholdingConfig } from '../../utils/paymentWithholding';
@@ -83,6 +85,8 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const [date, setDate] = useState(today());
   const [restDate, setRestDate] = useState('');
   const [saving, setSaving] = useState(false);
+  // Recibo recién registrado: al terminar se abre directo el formulario para imprimirlo (empresas con formatos DINICO).
+  const [printedReceipt, setPrintedReceipt] = useState<{ rows: PaymentReceived[]; customerName: string } | null>(null);
   const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding());
   // Número del recibo: se propone el siguiente de la serie y quien puede cambiar números lo edita aquí (igual que en un pago simple).
   const { user, canPerform } = useAuth();
@@ -291,7 +295,12 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
       const typed = (receiptNumber.trim() || suggestedReceiptNumber).toUpperCase();
       if (canTypeReceiptNumber && typed && (lines.length > 1 || typed !== suggestedReceiptNumber)) lines[0].number = typed;
       // Un solo envío: o se registran todos los cobros del recibo o no queda ninguno.
-      await paymentsService.createBatch(lines);
+      const created = await paymentsService.createBatch(lines);
+      const createdRows = (Array.isArray(created) ? created : []).filter(Boolean);
+      if (createdRows.length) {
+        const groupName = customerGroups.find((group) => group.key === customerId)?.name;
+        setPrintedReceipt({ rows: createdRows, customerName: groupName || createdRows[0]?.customer?.name || '' });
+      }
       toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? "" : "s"}${advanceAmount > 0 ? " y anticipo por el sobrante" : ""}.` : "Anticipo registrado como saldo a favor del cliente.");
       setReference(''); setRestDate(''); setAmounts({}); setTotal(''); setTotalTyped(false);
       onDone(); onOpenChange(false);
@@ -303,6 +312,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
       <DialogContent className="!h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !rounded-none overflow-y-auto px-6 sm:px-10">
         <DialogHeader>
@@ -396,5 +406,16 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
         </DialogFooter>
       </DialogContent>
     </Dialog>
+      {printedReceipt && (
+        <DinicoFormButton
+          key={printedReceipt.rows[0]?.id}
+          kind="receipt"
+          autoOpen
+          hideTrigger
+          onDialogClosed={() => setPrintedReceipt(null)}
+          data={groupedReceiptData(printedReceipt.rows[0], printedReceipt.rows, printedReceipt.customerName, String(baseCurrency))}
+        />
+      )}
+    </>
   );
 }

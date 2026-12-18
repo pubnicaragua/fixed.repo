@@ -12,6 +12,7 @@ import { printThermalPaymentTicket } from '../../utils/thermalPaymentTicket';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { receiptFormData } from './dinico/formData';
+import { formatCurrencyAmount } from '../../utils/currency';
 
 interface SalesPaymentReceiptDialogProps {
   payment: PaymentReceived | null;
@@ -58,6 +59,16 @@ export function SalesPaymentReceiptDialog({
         : payment.balanceApplicationType === 'GENERAL_BALANCE'
           ? 'Saldo general del cliente'
           : 'Anticipo';
+  // Lo que sobró del pago queda a favor del cliente: se imprime en el concepto y suma al monto recibido.
+  const advance = Number((payment as any).receiptAdvance) || 0;
+  const officialReceipt = receiptFormData(payment, payment.customer?.name || payment.invoice?.customer?.name || '', baseCurrency);
+  const officialReceiptWithAdvance = advance > 0 && !/ANTICIP/i.test(officialReceipt.concept)
+    ? {
+      ...officialReceipt,
+      amount: Math.round((officialReceipt.amount + advance) * 100) / 100,
+      concept: [officialReceipt.concept, `ANTICIPA ${formatCurrencyAmount(advance, officialReceipt.currency || 'NIO')} A FAVOR DEL CLIENTE`].filter(Boolean).join(' · '),
+    }
+    : officialReceipt;
   const printTicket = async () => {
     setPrinting(true);
     setPrintError('');
@@ -168,7 +179,7 @@ export function SalesPaymentReceiptDialog({
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cerrar</Button>
             {/* Recibo oficial de caja de DINICO (solo si la empresa tiene los formatos): sale del pago recién registrado, sin ir a Pagos recibidos. */}
-            <DinicoFormButton kind="receipt" data={receiptFormData(payment, payment.customer?.name || payment.invoice?.customer?.name || '', baseCurrency)} />
+            <DinicoFormButton kind="receipt" data={officialReceiptWithAdvance} autoOpen />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" disabled={printing} className="gap-2 font-black">

@@ -34,6 +34,7 @@ export const DOCUMENT_TYPES = [
   { id: 'SALES_ORDER', label: 'Órdenes de venta', editable: true },
   { id: 'REMISSION', label: 'Remisiones', editable: false },
   { id: 'PAYMENT_RECEIVED', label: 'Pagos recibidos', editable: true },
+  { id: 'RECONCILIATION', label: 'Conciliaciones', editable: false },
   { id: 'CREDIT_NOTE', label: 'Créditos', editable: true },
   { id: 'SALES_RETURN', label: 'Notas de crédito', editable: true },
 ];

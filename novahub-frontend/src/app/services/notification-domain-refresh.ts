@@ -146,6 +146,7 @@ export function getNotificationDomainQueryKeys(navigation: NotificationNavigatio
       ],
       'facturas-recurrentes': [scoped('sales', 'recurring-invoices', tenantKey)],
       'pagos-recibidos': [scoped('sales', 'payments', tenantKey), ...financeOperationalRefresh(tenantKey), ...financeSourceRefresh('SALES', tenantKey)],
+      'conciliacion-ventas': [scoped('sales', 'reconciliations', tenantKey), scoped('sales', 'payments', tenantKey), scoped('sales', 'invoices', tenantKey)],
       'facturacion-caja': [scoped('sales', 'payments', tenantKey), ...financeOperationalRefresh(tenantKey), ...financeSourceRefresh('SALES', tenantKey)],
       'devoluciones-venta': [scoped('sales', 'returns', tenantKey), ...financeSourceRefresh('SALES', tenantKey)],
       'notas-credito': [

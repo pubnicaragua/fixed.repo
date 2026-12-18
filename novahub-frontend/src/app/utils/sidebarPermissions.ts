@@ -292,6 +292,7 @@ export const SIDEBAR_SUBMENU_MODULE_REQUIREMENTS: Record<string, string[]> = {
   facturas: ['SALES_INVOICES'],
   'facturas-recurrentes': ['SALES_RECURRING'],
   'pagos-recibidos': ['SALES_PAYMENTS'],
+  'conciliacion-ventas': ['SALES_PAYMENTS'],
   vendedores: ['SALES_COMMISSIONS'],
   'devoluciones-venta': ['SALES_RETURNS'],
   'notas-credito': ['SALES_CREDIT_NOTES'],

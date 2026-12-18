@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Printer, Settings2 } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog';
@@ -46,7 +46,7 @@ function applyConceptTemplate(template: string, baseConcept: string) {
 
 export const DINICO_FORMS_FEATURE = 'SALES_DINICO_CASH_FORMS';
 
-type Props = { className?: string; onPrinted?: () => void; /** Número definitivo que se asigna justo al imprimir (factura sin número todavía). */ resolveNumber?: () => Promise<string> } & ({ kind: 'invoice'; data: InvoiceFormData } | { kind: 'receipt'; data: ReceiptFormData } | { kind: 'note'; data: NoteFormData });
+type Props = { className?: string; onPrinted?: () => void; /** Abre el formulario de impresión apenas aparece (recibo recién registrado). */ autoOpen?: boolean; /** Sin los botones en línea: solo el formulario, abierto por autoOpen. */ hideTrigger?: boolean; /** Se llama al cerrar el formulario, con o sin impresión. */ onDialogClosed?: () => void; /** Número definitivo que se asigna justo al imprimir (factura sin número todavía). */ resolveNumber?: () => Promise<string> } & ({ kind: 'invoice'; data: InvoiceFormData } | { kind: 'receipt'; data: ReceiptFormData } | { kind: 'note'; data: NoteFormData });
 
 const storageKey = (kind: string) => `nh-dinico-form4:${kind}`;
 /** Guarda en el navegador y en el servidor de la empresa. */
@@ -247,6 +247,14 @@ export function DinicoFormButton(props: Props) {
     if (preview) void showPreview();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, edits, currentReceipt.number]);
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!enabled || !props.autoOpen || autoOpened.current) return;
+    autoOpened.current = true;
+    // openDialog se declara más abajo; el efecto corre después del render, cuando ya existe.
+    openDialog();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, props.autoOpen]);
   if (!enabled) return null;
   const title = props.kind === 'invoice' ? 'Factura oficial de caja' : props.kind === 'receipt' ? 'Recibo oficial de caja' : props.data.kind === 'credit' ? 'Nota de crédito oficial' : 'Nota de débito oficial';
   // Al abrir un recibo se aplica la configuración favorita de su forma de pago, si la hay.
@@ -332,6 +340,7 @@ export function DinicoFormButton(props: Props) {
       }
       props.onPrinted?.();
       setOpen(false);
+      props.onDialogClosed?.();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo preparar la impresión.');
     }
@@ -339,15 +348,15 @@ export function DinicoFormButton(props: Props) {
 
   return (
     <>
-      <span className="inline-flex items-center gap-1">
+      {!props.hideTrigger && <span className="inline-flex items-center gap-1">
         <Button type="button" variant="outline" size="sm" className={props.className} onClick={() => void print(false)} data-no-action-lock>
           <Printer className="mr-1 size-3.5" aria-hidden="true" /> Imprimir {title.toLowerCase()}
         </Button>
         <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => { openDialog(); }} aria-label={`Ajustar impresión: ${title}`} title="Ajustar impresión" data-no-action-lock>
           <Settings2 className="size-4" aria-hidden="true" />
         </Button>
-      </span>
-      <Dialog open={open} onOpenChange={setOpen}>
+      </span>}
+      <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) props.onDialogClosed?.(); }}>
         <DialogContent className={`max-h-[90vh] w-[calc(100vw-2rem)] overflow-y-auto ${props.kind === 'note' ? 'max-w-lg' : '!max-w-3xl'}`} data-no-action-lock>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
@@ -475,7 +484,7 @@ export function DinicoFormButton(props: Props) {
           {preview && <PrintPreview html={preview} settings={settings} />}
           <p className="text-xs text-muted-foreground">Cada cambio se guarda solo en esta computadora.</p>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
+            <Button type="button" variant="outline" onClick={() => { setOpen(false); props.onDialogClosed?.(); }}>Cancelar</Button>
             <Button type="button" variant="outline" onClick={printTest}>Hoja de prueba</Button>
             <Button type="button" variant="outline" onClick={() => void showPreview()}>Vista previa</Button>
             <Button type="button" onClick={() => void print()}>Guardar e imprimir</Button>

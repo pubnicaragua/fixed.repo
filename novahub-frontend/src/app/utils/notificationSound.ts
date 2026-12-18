@@ -1,3 +1,10 @@
+import {
+  normalizeNotificationVoiceMode,
+  spokenNotificationText,
+  type NotificationVoiceMode,
+  type SpokenNotificationInput,
+} from './notificationVoice';
+
 let sharedAudioContext: AudioContext | null = null;
 let unlockListenersInstalled = false;
 
@@ -41,28 +48,17 @@ const CHIME: Array<{ frequency: number; offset: number; duration: number }> = [
   { frequency: 2093, offset: 0.38, duration: 0.42 },
 ];
 
-/** El orden importa: lo más específico primero. */
-const SPOKEN_DOCUMENTS: Array<[RegExp, string]> = [
-  [/orden(es)? de venta/i, 'Orden de venta'],
-  [/orden(es)? de compra/i, 'Orden de compra'],
-  [/orden(es)? de consumo/i, 'Orden de consumo'],
-  [/cotizaci[oó]n/i, 'Cotización'],
-  [/nota de cr[eé]dito|^cr[eé]dito /i, 'Nota de crédito'],
-  [/nota de d[eé]bito/i, 'Nota de débito'],
-  [/recibo/i, 'Recibo'],
-  [/factura/i, 'Factura'],
-];
-
 let spokenCompany = '';
+let voiceMode: NotificationVoiceMode = 'CHIME';
 
-/** Empresa que se nombra en voz alta junto al tipo de documento; vacío deja solo la campana. */
+/** Empresa que se nombra en voz alta junto al tipo de documento; vacío no la nombra. */
 export function setSpokenCompany(name: string) {
   spokenCompany = name;
 }
 
-export function spokenDocumentLabel(title: string, company: string): string {
-  const found = SPOKEN_DOCUMENTS.find(([pattern]) => pattern.test(String(title || '')));
-  return found && company ? `${found[1]} ${company}` : '';
+/** Cómo suena el aviso: solo campana, voz con el tipo de documento, o voz con tipo y acción. */
+export function setNotificationVoiceMode(mode: unknown) {
+  voiceMode = normalizeNotificationVoiceMode(mode);
 }
 
 function speak(text: string) {
@@ -80,8 +76,8 @@ function speak(text: string) {
 }
 
 /** Reproduce un aviso sonoro fuerte sin requerir un archivo de audio; si es de un documento, además lo dice. */
-export function playNotificationSound(title = '') {
-  const spoken = spokenDocumentLabel(title, spokenCompany);
+export function playNotificationSound(notification: SpokenNotificationInput | string = '') {
+  const spoken = spokenNotificationText(notification, spokenCompany, voiceMode);
   // La voz entra cuando la campana ya sonó.
   if (spoken) window.setTimeout(() => speak(spoken), 800);
   const ctx = getAudioContext();

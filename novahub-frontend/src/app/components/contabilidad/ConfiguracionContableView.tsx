@@ -15,6 +15,7 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Badge } from '../ui/badge'
 import { Switch } from '../ui/switch'
+import { ConfiguracionConciliacionCard } from '../ventas/ConfiguracionConciliacionCard'
 import { CostCentersDialog } from './CostCentersDialog'
 import { HorizontalTableScroller } from '../ui/HorizontalTableScroller'
 import { SalesLineIncomeSettings } from './SalesLineIncomeSettings'
@@ -1971,6 +1972,8 @@ const [mappingsSearch, setMappingsSearch] = useState('')
           </div>
         </CardContent>
       </Card>
+
+      <ConfiguracionConciliacionCard />
 
       {canReadAccountingJournals && <Card className="border-primary/25 bg-gradient-to-br from-card via-card to-primary/[0.04] shadow-sm">
         <CardHeader className="border-b border-border/30 px-5 pb-4 pt-5">

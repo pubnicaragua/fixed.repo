@@ -6,7 +6,7 @@ import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
 import { getApiErrorMessage } from '../../services/api';
-import { salesGeneralSettingsService } from '../../services/ventas.service';
+import { salesGeneralSettingsService, type SalesGeneralSettings } from '../../services/ventas.service';
 import { salesGeneralSettingsQueryKey, useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -19,8 +19,13 @@ export function ConfiguracionesGeneralesVentasView() {
   const enabled = settingsQuery.data?.allowCreditWithoutCustomerLimit === true;
   const withholdingsEnabled = settingsQuery.data?.paymentWithholdingsEnabled === true;
   const freightEnabled = settingsQuery.data?.customerFreightEnabled === true;
+  const reconciliationsEnabled = settingsQuery.data?.reconciliationsEnabled === true;
+  const crossCurrencyEnabled = settingsQuery.data?.reconciliationAllowCrossCurrency !== false;
 
-  const save = async (changes: { allowCreditWithoutCustomerLimit?: boolean; paymentWithholdingsEnabled?: boolean; customerFreightEnabled?: boolean }) => {
+  const voiceMode = settingsQuery.data?.notificationVoiceMode ?? 'CHIME';
+  const voiceEnabled = voiceMode !== 'CHIME';
+
+  const save = async (changes: Partial<SalesGeneralSettings>) => {
     setSaving(true);
     try {
       const settings = await salesGeneralSettingsService.save(changes);
@@ -113,6 +118,87 @@ export function ConfiguracionesGeneralesVentasView() {
               onCheckedChange={(value) => void save({ customerFreightEnabled: value })}
               aria-label="Habilitar clientes con flete"
             />
+          </div>
+        )}
+        {settingsQuery.data && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <label htmlFor="sales-reconciliations" className="cursor-pointer text-sm font-semibold">
+                Conciliación de anticipos y saldos a favor
+              </label>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                Muestra la vista Conciliación en Ventas, justo después de Pagos recibidos. Permite elegir un cliente y aplicar sus
+                anticipos y saldos a favor a facturas pendientes, cancelándolas o abonándolas, con su propio consecutivo. Si está
+                apagado, la vista no aparece; las conciliaciones ya registradas no cambian.
+              </p>
+            </div>
+            <Switch
+              id="sales-reconciliations"
+              className="shrink-0"
+              checked={reconciliationsEnabled}
+              disabled={saving || settingsQuery.isLoading}
+              onCheckedChange={(value) => void save({ reconciliationsEnabled: value })}
+              aria-label="Habilitar conciliación"
+            />
+          </div>
+        )}
+        {settingsQuery.data && reconciliationsEnabled && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <label htmlFor="sales-reconciliation-cross-currency" className="cursor-pointer text-sm font-semibold">
+                Conciliar entre monedas distintas
+              </label>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                Permite que un anticipo en una moneda se aplique a una factura en otra. Cada documento conserva la tasa con la que
+                se ingresó. Si lo apagas, solo se concilia en la misma moneda.
+              </p>
+            </div>
+            <Switch
+              id="sales-reconciliation-cross-currency"
+              className="shrink-0"
+              checked={crossCurrencyEnabled}
+              disabled={saving || settingsQuery.isLoading}
+              onCheckedChange={(value) => void save({ reconciliationAllowCrossCurrency: value })}
+              aria-label="Conciliar entre monedas distintas"
+            />
+          </div>
+        )}
+        {settingsQuery.data && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5">
+            <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <label htmlFor="sales-notification-voice" className="cursor-pointer text-sm font-semibold">
+                  Voz en las notificaciones
+                </label>
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                  Al llegar una notificación, además del sonido de aviso, dice en voz alta qué documento es
+                  (por ejemplo: Pago recibido, Orden de venta o Factura). Si está apagado, solo suena el aviso.
+                </p>
+              </div>
+              <Switch
+                id="sales-notification-voice"
+                className="shrink-0"
+                checked={voiceEnabled}
+                disabled={saving || settingsQuery.isLoading}
+                onCheckedChange={(value) => void save({ notificationVoiceMode: value ? 'BASIC' : 'CHIME' })}
+                aria-label="Habilitar voz en las notificaciones"
+              />
+            </div>
+            {voiceEnabled && (
+              <div className="flex min-w-0 flex-col gap-2 sm:max-w-md">
+                <label htmlFor="sales-notification-voice-detail" className="text-sm font-medium">Qué dice la voz</label>
+                <select
+                  id="sales-notification-voice-detail"
+                  className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+                  value={voiceMode}
+                  disabled={saving || settingsQuery.isLoading}
+                  onChange={(event) => void save({ notificationVoiceMode: event.target.value as SalesGeneralSettings['notificationVoiceMode'] })}
+                >
+                  <option value="BASIC">Solo el tipo de documento (Pago recibido)</option>
+                  <option value="DETAIL">Con detalle (Pago recibido nuevo, Factura anulada…)</option>
+                </select>
+              </div>
+            )}
           </div>
         )}
       </CardContent>

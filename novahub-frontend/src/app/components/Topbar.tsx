@@ -248,6 +248,7 @@ export function Topbar({ onMenuClick, onNavigate, isCollapsed, onToggleCollapse 
     { label: 'Órdenes de Venta', description: 'Órdenes de venta y pedidos', module: 'ventas', subModule: 'ordenes-venta', keywords: ['orden', 'pedido', 'venta'], group: 'Ventas' },
     { label: 'Clientes', description: 'Registro y gestión de clientes', module: 'ventas', subModule: 'clientes', keywords: ['cliente', 'contacto'], group: 'Ventas' },
     { label: 'Pagos Recibidos', description: 'Cobros y pagos de clientes', module: 'ventas', subModule: 'pagos-recibidos', keywords: ['pago', 'cobro', 'recibido'], group: 'Ventas' },
+    { label: 'Conciliación de ventas', description: 'Aplicar anticipos y saldos a favor a facturas', module: 'ventas', subModule: 'conciliacion-ventas', keywords: ['conciliacion', 'anticipo', 'saldo a favor', 'aplicar'], group: 'Ventas' },
     { label: 'Productos', description: 'Catálogo de productos y servicios', module: 'inventario', subModule: 'productos', keywords: ['producto', 'articulo', 'servicio', 'sku'], group: 'Inventario de Mercancías' },
     { label: 'Categorías', description: 'Categorías de productos', module: 'inventario', subModule: 'categorias', keywords: ['categoria', 'tipo'], group: 'Inventario de Mercancías' },
     { label: 'Movimientos', description: 'Entradas y salidas de inventario', module: 'inventario', subModule: 'movimientos', keywords: ['movimiento', 'entrada', 'salida'], group: 'Inventario de Mercancías' },
