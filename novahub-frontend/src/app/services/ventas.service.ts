@@ -383,6 +383,8 @@ export interface SalesGeneralSettings {
   autoOpenReceiptForm: boolean;
   /** Al terminar una factura se abre solo el formulario de impresión (formatos DINICO). Apagado por defecto. */
   autoOpenInvoiceForm: boolean;
+  /** Al anular una factura emitida se crea sola una copia en borrador que la reemplaza. Apagado por defecto. */
+  autoVoidReplacementDraft: boolean;
 }
 
 export const salesGeneralSettingsService = {

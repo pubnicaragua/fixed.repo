@@ -26,6 +26,7 @@ export function ConfiguracionesGeneralesVentasView() {
   const reconciliationsEnabled = settingsQuery.data?.reconciliationsEnabled === true;
   const autoOpenReceipt = settingsQuery.data?.autoOpenReceiptForm !== false;
   const autoOpenInvoice = settingsQuery.data?.autoOpenInvoiceForm === true;
+  const voidReplacementDraft = settingsQuery.data?.autoVoidReplacementDraft === true;
   const hasPrintForms = useEnabledTenantFeatures().has(DINICO_FORMS_FEATURE);
   const crossCurrencyEnabled = settingsQuery.data?.reconciliationAllowCrossCurrency !== false;
 
@@ -166,6 +167,15 @@ export function ConfiguracionesGeneralesVentasView() {
               onCheckedChange={(value) => void save({ reconciliationAllowCrossCurrency: value })}
               aria-label="Conciliar entre monedas distintas"
             />
+          </div>
+        )}
+        {settingsQuery.data && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <label htmlFor="sales-void-replacement-draft" className="cursor-pointer text-sm font-semibold">Crear un borrador al anular una factura</label>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">Al aprobarse la anulación de una factura emitida, queda anulada y se crea sola una copia en borrador, editable, con la misma orden de venta; toma el número liberado o el siguiente cuando se emite. Si después se anula la orden de venta, el borrador se anula con ella. Aplica a toda la empresa.</p>
+            </div>
+            <Switch id="sales-void-replacement-draft" className="shrink-0" checked={voidReplacementDraft} disabled={saving || settingsQuery.isLoading} onCheckedChange={(value) => void save({ autoVoidReplacementDraft: value })} aria-label="Crear un borrador al anular una factura" />
           </div>
         )}
         {settingsQuery.data && hasPrintForms && (
