@@ -67,6 +67,19 @@ export function buildInvoiceExportRows(
   }));
 }
 
+/** Totales por moneda: sumar córdobas con dólares daría una cifra sin sentido. */
+function totalsByCurrency(rows: InvoiceExportRow[]) {
+  const groups = new Map<string, { currency: string; count: number; products: number; units: number; subtotal: number; discount: number; tax: number; total: number; balance: number }>();
+  for (const row of rows) {
+    const key = row.currency || '—';
+    const group = groups.get(key) || { currency: key, count: 0, products: 0, units: 0, subtotal: 0, discount: 0, tax: 0, total: 0, balance: 0 };
+    group.count += 1; group.products += row.items.length; group.units += row.units;
+    group.subtotal += row.subtotal; group.discount += row.discount; group.tax += row.tax; group.total += row.total; group.balance += row.balance;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 const HEADERS = ['Factura', 'Fecha', 'Vencimiento', 'Cliente', 'Documento', 'Estado', 'Moneda', 'Productos', 'Unidades', 'Subtotal', 'Descuento', 'Impuesto', 'Total', 'Saldo', 'Notas'];
 
 export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: InvoiceExportOptions = {}) {
@@ -95,6 +108,17 @@ export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: Inv
     line.getCell(9).numFmt = '#,##0.###';
   });
 
+  totalsByCurrency(rows).forEach((group, index, all) => {
+    const line = sheet.addRow([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} factura${group.count === 1 ? '' : 's'}`, '', '', '', '', group.currency, group.products, group.units, group.subtotal, group.discount, group.tax, group.total, group.balance, '']);
+    line.font = { name: 'Arial', size: 10, bold: true };
+    for (let col = 1; col <= HEADERS.length; col += 1) {
+      line.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE5E7EB' } };
+      line.getCell(col).border = { top: index === 0 ? { style: 'thin' } : undefined };
+    }
+    for (let col = 10; col <= 14; col += 1) line.getCell(col).numFmt = '#,##0.00';
+    line.getCell(9).numFmt = '#,##0.###';
+  });
+
   const withItems = rows.filter((row) => row.items.length > 0);
   if (withItems.length > 0) {
     const detail = workbook.addWorksheet('Detalle', { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -110,6 +134,10 @@ export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: Inv
       line.font = { name: 'Arial', size: 10 };
       [6, 8, 9].forEach((col) => { line.getCell(col).numFmt = '#,##0.00'; });
     }));
+    const detailTotal = detail.addRow(['TOTAL', '', '', '', withItems.reduce((sum, row) => sum + row.units, 0)]);
+    detailTotal.font = { name: 'Arial', size: 10, bold: true };
+    detailTotal.getCell(5).numFmt = '#,##0.###';
+    for (let col = 1; col <= 9; col += 1) detailTotal.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE5E7EB' } };
   }
 
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
@@ -139,11 +167,15 @@ export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: Invoi
     startY: 22,
     margin: { left: margin, right: margin, top: 22, bottom: 12 },
     head: [['Factura', 'Fecha', 'Vence', 'Cliente', 'Estado', 'Mon.', 'Prod.', 'Unid.', 'Subtotal', 'Desc.', 'Impuesto', 'Total', 'Saldo']],
-    body: rows.map((r) => [r.number, r.date, r.dueDate, r.customer, r.status, r.currency, String(r.items.length), r.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)]),
+    body: [...rows.map((r) => [r.number, r.date, r.dueDate, r.customer, r.status, r.currency, String(r.items.length), r.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)]),
+      ...totalsByCurrency(rows).map((group, _index, all) => [all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} fact.`, '', '', '', group.currency, String(group.products), group.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(group.subtotal), money(group.discount), money(group.tax), money(group.total), money(group.balance)])],
     styles: { fontSize: 8, cellPadding: 1.5, textColor: [30, 30, 30] },
     headStyles: { fillColor: [31, 41, 55], textColor: 255, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [245, 245, 245] },
     columnStyles: { 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' }, 10: { halign: 'right' }, 11: { halign: 'right' }, 12: { halign: 'right' } },
+    didParseCell: (data: { section: string; row: { index: number }; cell: { styles: { fontStyle: string; fillColor: number[] } } }) => {
+      if (data.section === 'body' && data.row.index >= rows.length) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [229, 231, 235]; }
+    },
     didDrawPage: header,
   });
   const pages = doc.getNumberOfPages();
