@@ -856,6 +856,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   };
   const filteredData = colFilters.applyTo(filtered, filterGetters);
   const [exportingInvoices, setExportingInvoices] = useState(false);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const handleExportInvoices = async (format: 'excel' | 'pdf') => {
     if (exportingInvoices) return;
     setExportingInvoices(true);
@@ -880,6 +881,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       const options = { filtersSummary: summary };
       if (format === 'excel') await exportInvoicesExcel(exportRows, options); else await exportInvoicesPdf(exportRows, options);
       toast.success(`${exportRows.length} factura${exportRows.length === 1 ? '' : 's'} exportada${exportRows.length === 1 ? '' : 's'}.`);
+      setExportDialogOpen(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo exportar las facturas.');
     } finally {
@@ -2676,6 +2678,15 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       }
     },
     {
+      key: 'units',
+      header: 'Unidades',
+      width: '90px',
+      render: (_val, row) => {
+        const units = (row.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+        return <span className="text-xs font-bold tabular-nums text-muted-foreground">{(row.items || []).length ? units.toLocaleString('es-NI', { maximumFractionDigits: 3 }) : '—'}</span>;
+      },
+    },
+    {
       key: 'dueDate',
       header: 'Vencimiento',
       headerExtra: <ColumnFilterMenu label="Vencimiento" sort={colFilters.state.dueDate?.sort || null} onSort={(sort) => colFilters.setSort('dueDate', sort)} sortOptions={[{ value: 'asc', label: 'Próximos a vencer' }, { value: 'desc', label: 'Más lejanos' }]} />,
@@ -4056,8 +4067,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           moreLabel="Facturas"
           moreOptions={<>
             {canPerform('SALES_INVOICES', 'create') && <DropdownMenuItem onSelect={() => setSalesImportOpen(true)}><Upload className="size-4" /> Importar Excel</DropdownMenuItem>}
-            <DropdownMenuItem disabled={exportingInvoices} onSelect={() => void handleExportInvoices('excel')}><FileSpreadsheet className="size-4" /> Exportar a Excel</DropdownMenuItem>
-            <DropdownMenuItem disabled={exportingInvoices} onSelect={() => void handleExportInvoices('pdf')}><Download className="size-4" /> Exportar a PDF</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setExportDialogOpen(true)}><Download className="size-4" /> Exportar</DropdownMenuItem>
             <VoidInvoiceNumbersButton onSaved={() => onRefresh()} asMenuItem />
           </>}
           notificationAction={salesAlert && <PurchaseAlertsButton alert={salesAlert} sectionLabel="ventas" storageNamespace="erp-sales-alerts" onItemSelect={setHighlightedAlertId} showLabel buttonLabel="Novedades" />}
@@ -4177,6 +4187,19 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         />
       </div>
 
+      <Dialog open={exportDialogOpen} onOpenChange={(open) => { if (!exportingInvoices) setExportDialogOpen(open); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Exportar facturas</DialogTitle>
+            <DialogDescription>Se exportan las facturas según la búsqueda y los filtros aplicados. Elige el formato.</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <Button type="button" variant="outline" className="h-20 flex-col gap-2" disabled={exportingInvoices} onClick={() => void handleExportInvoices('pdf')}><FileText className="size-5" /> PDF</Button>
+            <Button type="button" variant="outline" className="h-20 flex-col gap-2" disabled={exportingInvoices} onClick={() => void handleExportInvoices('excel')}><FileSpreadsheet className="size-5" /> Excel</Button>
+          </div>
+          {exportingInvoices && <p className="text-center text-xs font-bold text-muted-foreground">Generando archivo…</p>}
+        </DialogContent>
+      </Dialog>
       <SalesImportWizard
         open={salesImportOpen}
         onOpenChange={setSalesImportOpen}

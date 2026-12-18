@@ -14,6 +14,7 @@ export interface InvoiceExportRow {
   total: number;
   balance: number;
   notes: string;
+  units: number;
   items: Array<{ code: string; description: string; quantity: number; unitPrice: number; taxRate: number; discount: number; total: number }>;
 }
 
@@ -53,9 +54,10 @@ export function buildInvoiceExportRows(
     total: Number(invoice.total || 0),
     balance: balanceOf(invoice),
     notes: String(invoice.notes || ''),
+    units: (invoice.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0),
     items: (invoice.items || []).map((item) => ({
-      code: String(item.productCode || item.variantSku || ''),
-      description: String(item.description || ''),
+      code: String(item.productCode || item.variantSku || (item as { product?: { code?: string } }).product?.code || ''),
+      description: String((item as { product?: { name?: string } }).product?.name || item.description || ''),
       quantity: Number(item.quantity || 0),
       unitPrice: Number(item.unitPrice || 0),
       taxRate: Number(item.taxRate || 0),
@@ -65,7 +67,7 @@ export function buildInvoiceExportRows(
   }));
 }
 
-const HEADERS = ['Factura', 'Fecha', 'Vencimiento', 'Cliente', 'Documento', 'Estado', 'Moneda', 'Subtotal', 'Descuento', 'Impuesto', 'Total', 'Saldo', 'Notas'];
+const HEADERS = ['Factura', 'Fecha', 'Vencimiento', 'Cliente', 'Documento', 'Estado', 'Moneda', 'Productos', 'Unidades', 'Subtotal', 'Descuento', 'Impuesto', 'Total', 'Saldo', 'Notas'];
 
 export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: InvoiceExportOptions = {}) {
   const ExcelJS = (await import('exceljs')).default;
@@ -83,13 +85,14 @@ export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: Inv
     cell.value = header;
     cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
-    cell.alignment = { vertical: 'middle', horizontal: index >= 7 && index <= 11 ? 'right' : 'left' };
+    cell.alignment = { vertical: 'middle', horizontal: index >= 7 && index <= 13 ? 'right' : 'left' };
   });
-  [14, 12, 12, 30, 16, 20, 9, 14, 14, 14, 14, 14, 36].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
+  [14, 12, 12, 30, 16, 20, 9, 10, 10, 14, 14, 14, 14, 14, 36].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   rows.forEach((row) => {
-    const line = sheet.addRow([row.number, row.date, row.dueDate, row.customer, row.customerDoc, row.status, row.currency, row.subtotal, row.discount, row.tax, row.total, row.balance, row.notes]);
+    const line = sheet.addRow([row.number, row.date, row.dueDate, row.customer, row.customerDoc, row.status, row.currency, row.items.length, row.units, row.subtotal, row.discount, row.tax, row.total, row.balance, row.notes]);
     line.font = { name: 'Arial', size: 10 };
-    for (let col = 8; col <= 12; col += 1) line.getCell(col).numFmt = '#,##0.00';
+    for (let col = 10; col <= 14; col += 1) line.getCell(col).numFmt = '#,##0.00';
+    line.getCell(9).numFmt = '#,##0.###';
   });
 
   const withItems = rows.filter((row) => row.items.length > 0);
@@ -135,12 +138,12 @@ export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: Invoi
   autoTable(doc, {
     startY: 22,
     margin: { left: margin, right: margin, top: 22, bottom: 12 },
-    head: [['Factura', 'Fecha', 'Vence', 'Cliente', 'Estado', 'Mon.', 'Subtotal', 'Desc.', 'Impuesto', 'Total', 'Saldo']],
-    body: rows.map((r) => [r.number, r.date, r.dueDate, r.customer, r.status, r.currency, money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)]),
+    head: [['Factura', 'Fecha', 'Vence', 'Cliente', 'Estado', 'Mon.', 'Prod.', 'Unid.', 'Subtotal', 'Desc.', 'Impuesto', 'Total', 'Saldo']],
+    body: rows.map((r) => [r.number, r.date, r.dueDate, r.customer, r.status, r.currency, String(r.items.length), r.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)]),
     styles: { fontSize: 8, cellPadding: 1.5, textColor: [30, 30, 30] },
     headStyles: { fillColor: [31, 41, 55], textColor: 255, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [245, 245, 245] },
-    columnStyles: { 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' }, 10: { halign: 'right' } },
+    columnStyles: { 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' }, 10: { halign: 'right' }, 11: { halign: 'right' }, 12: { halign: 'right' } },
     didDrawPage: header,
   });
   const pages = doc.getNumberOfPages();
