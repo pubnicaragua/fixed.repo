@@ -1615,7 +1615,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                             <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.concept === 'CANCELA' ? `Cancela ${documentLabel}` : `Abona ${item.kind === 'INVOICE' ? 'a la factura' : 'al crédito'}`}</span></span>
                             <div className="shrink-0 text-right">
                               <span className="block text-[10px] text-muted-foreground">Monto aplicado en este recibo</span>
-                              <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                              {Number(item.amount || 0) === 0 && children.some((part) => Number(part.cancelledAmount || 0) > 0)
+                                ? <span className="font-black tabular-nums text-muted-foreground line-through" title="Anulado · no aplicado">{formatConvertedAmount(children.reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                                : <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>}
                             </div>
                           </div>
                           {document?.total != null && (
@@ -1639,7 +1641,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   {Number(detailPayment.receiptAdvance || 0) > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">Anticipo a favor del cliente</span><span className="font-semibold">{formatConvertedAmount(Number(detailPayment.receiptAdvance), detailPayment.currency, detailPayment.exchangeRate)}</span></div>}
                   <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
                     <span className="font-black">Total del recibo</span>
-                    <span className="font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                    {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0
+                      ? <span className="font-black tabular-nums text-muted-foreground line-through" title="Anulado · no aplicado">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                      : <span className="font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>}
                   </div>
                 </div>
               )}
