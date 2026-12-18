@@ -1562,11 +1562,16 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       Solicitar anulación del recibo completo
                     </Button>
                   )}
-                  {getAdvanceAvailable(detailPayment) > 0.01 && canPerform('SALES_PAYMENTS', 'pay') && (
-                    <Button type="button" variant="outline" size="sm" className="rounded-xl border-emerald-300 text-xs font-bold text-emerald-700 hover:bg-emerald-50" onClick={() => setAdvanceToApply(detailPayment)}>
-                      Aplicar saldo a una factura
-                    </Button>
-                  )}
+                  {(() => {
+                    // El anticipo puede ser el propio pago o una parte de un recibo agrupado (factura + sobrante).
+                    const advanceRow = [detailPayment, ...(detailPayment.payments || [])].find((row) => getAdvanceAvailable(row) > 0.01);
+                    if (!advanceRow || !canPerform('SALES_PAYMENTS', 'pay')) return null;
+                    return (
+                      <Button type="button" variant="outline" size="sm" className="rounded-xl border-emerald-300 text-xs font-bold text-emerald-700 hover:bg-emerald-50" onClick={() => setAdvanceToApply(advanceRow as PaymentReceived)}>
+                        Aplicar saldo a favor ({formatConvertedAmount(getAdvanceAvailable(advanceRow), advanceRow.currency, advanceRow.exchangeRate)}) a una factura
+                      </Button>
+                    );
+                  })()}
                   {!(detailPayment.payments && detailPayment.payments.length > 1) && Number(detailPayment.amount || 0) > 0 && <RequestOrderCancellationButton documentType="PAYMENT_RECEIVED" documentId={detailPayment.id} documentNumber={detailPayment.number} />}
                   {canPerform('SALES_PAYMENTS', 'export') && <DinicoFormButton kind="receipt" data={groupedReceiptData(detailPayment, data, detailPayment.customer?.name || customers.find((customer) => customer.id === detailPayment.customerId)?.name || '', baseCurrency)} />}
                   {canPerform('SALES_PAYMENTS', 'export') && <SalesActionTooltip label={`Imprimir comprobante del pago ${detailPayment.number}`}><span className="inline-flex"><PdfDownloadButton onDownload={(format) => { void handleExportPDF(detailPayment, format); }} includePageSizes includeRoll label="Imprimir" action="print" /></span></SalesActionTooltip>}
