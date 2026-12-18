@@ -3,6 +3,7 @@ import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvai
 import { displayReceiptNumber, receiptNumberLabel } from '../../utils/receiptNumber';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { groupedReceiptData, receiptFormData } from './dinico/formData';
+import { groupReceivedPayments, isReceiptAdvance, receiptDocumentNumber, receiptInvoice } from '../../utils/paymentReceiptDocuments';
 import { EditableDocumentNumber } from './EditableDocumentNumber';
 import { RequestOrderCancellationButton, useOrderCancellations, ReleaseNumberCheckbox } from '../ui/OrderCancellation';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
@@ -139,125 +140,6 @@ type ReceivedPaymentLine = {
   cardCommissionAccountId?: string;
 };
 
-function groupReceivedPayments(
-  rows: PaymentReceived[],
-  baseCurrency: string,
-  globalRate: number,
-  toBaseAmount: (amount: number, currency?: string, exchangeRate?: number) => number,
-) {
-  const groups = new Map<string, PaymentReceived[]>();
-  // Un pago a varias facturas se guarda como un cobro por factura (más el anticipo); en la lista es UN solo recibo.
-  const receiptFamily = /^(?:Anticipo del pago|Pago) a varias facturas \(([^)]*)\)/;
-  const receiptKeyOf = (row: PaymentReceived) => {
-    const list = receiptFamily.exec(String(row.notes || ''))?.[1];
-    if (list && Number(row.amount) > 0) return `receipt:${String(row.reference || '').trim().toLowerCase()}|${list}|${row.currency || ''}|${String(row.date || '').slice(0, 10)}`;
-    // Un recibo del sistema anterior que cubre una factura y deja anticipo entró como dos filas («Recibo 31790 · …»): en la lista es UN recibo.
-    const historical = /^Recibo\s+(\d+)\s·/.exec(String(row.notes || ''));
-    return historical && Number(row.amount) > 0 && row.customerId ? `receipt-old:${row.customerId}|${historical[1]}|${row.currency || ''}` : null;
-  };
-  // Cada factura recibe como «cancela» solo el último cobro que la deja pagada; los anteriores son abonos.
-  const settlingPaymentOf = new Map<string, string>();
-  rows.forEach((row) => {
-    if (!row.invoiceId || Number(row.amount) <= 0 || String(row.invoice?.status || '').toUpperCase() !== 'PAID') return;
-    const current = rows.find((item) => item.id === settlingPaymentOf.get(row.invoiceId as string));
-    const later = !current || new Date(row.date).getTime() > new Date(current.date).getTime()
-      || (new Date(row.date).getTime() === new Date(current.date).getTime() && String(row.number) > String(current.number));
-    if (later) settlingPaymentOf.set(row.invoiceId as string, row.id);
-  });
-  // El servidor decide «cancela» con todos los cobros de la factura; con una búsqueda o página parcial, la lista local no basta.
-  const conceptOf = (row: PaymentReceived) => {
-    if (!row.invoiceId && !row.creditNoteId) return 'ANTICIPA';
-    const settles = (row as any).settlesInvoice;
-    if (typeof settles === 'boolean') return settles ? 'CANCELA' : 'ABONA';
-    return settlingPaymentOf.get(row.invoiceId as string) === row.id ? 'CANCELA' : 'ABONA';
-  };
-  // Los cobros de una misma factura solo se juntan si se registraron en el mismo momento (un pago mixto);
-  // cada abono hecho en otro momento es su propio recibo y se ve por separado, con su número y su monto.
-  const SAME_REGISTRATION_MS = 5_000;
-  const stamp = (row: PaymentReceived) => new Date(row.createdAt || row.date).getTime() || 0;
-  const registrationOf = new Map<string, number>();
-  const byInvoice = new Map<string, PaymentReceived[]>();
-  // Los recibos cargados del sistema anterior entraron todos en el mismo instante: cada uno es un recibo aparte.
-  const isHistorical = (row: PaymentReceived) => /carga hist[oó]rica/i.test(String(row.notes || ''));
-  rows.forEach((row) => { if (row.invoiceId && !receiptKeyOf(row) && !isHistorical(row)) byInvoice.set(row.invoiceId, [...(byInvoice.get(row.invoiceId) || []), row]); });
-  byInvoice.forEach((list) => {
-    let cluster = 0;
-    [...list].sort((a, b) => stamp(a) - stamp(b)).forEach((row, index, ordered) => {
-      if (index > 0 && stamp(row) - stamp(ordered[index - 1]) > SAME_REGISTRATION_MS) cluster += 1;
-      registrationOf.set(row.id, cluster);
-    });
-  });
-  rows.forEach((row) => {
-    const key = receiptKeyOf(row) || (row.invoiceId && !isHistorical(row) ? `invoice:${row.invoiceId}:${registrationOf.get(row.id) ?? 0}` : row.creditNoteId ? `credit:${row.creditNoteId}` : `payment:${row.id}`);
-    groups.set(key, [...(groups.get(key) || []), row]);
-  });
-
-  // El más nuevo arriba según el número de recibo, con o sin el prefijo «PAG-» (el servidor los ordena como texto).
-  const receiptNumber = (row: PaymentReceived) => Number(String(row.number || '').replace(/^[A-Z][A-Z0-9]*-(?=\d)/i, '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0;
-  const highest = (list: PaymentReceived[]) => Math.max(...list.map((row) => (/^([A-Z][A-Z0-9]*-)?\d/i.test(String(row.number || '')) ? receiptNumber(row) : 0)));
-  return [...groups.values()].sort((a, b) => highest(b) - highest(a)).map((children) => {
-    const ordered = [...children].sort((a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime());
-    const active = ordered.filter((row) => row.isActive !== false);
-    const effective = active.length ? active : ordered;
-    const isWithholdingRow = (row: PaymentReceived) => String(row.method || '').toUpperCase() === 'WITHHOLDING';
-    const moneyRows = effective.filter((row) => !isWithholdingRow(row));
-    const moneyChildren = children.filter((row) => !isWithholdingRow(row));
-    // Etiqueta por tipo: «DGI 2% + IMI 1%» (una línea sin tipo es DGI).
-    const withholdingTag = (['DGI', 'IMI'] as const).map((kind) => {
-      const row = effective.find((item) => isWithholdingRow(item) && (String(item.withholdingKind || '').toUpperCase() === 'IMI' ? 'IMI' : 'DGI') === kind);
-      if (!row) return '';
-      const percent = Number(row.withholdingPercent || 0);
-      return `${kind}${percent > 0 ? ` ${percent}%` : ''}`;
-    }).filter(Boolean).join(' + ');
-    const first = effective.find((row) => row.invoice?.number && receiptKeyOf(row) && !isWithholdingRow(row)) || effective.find((row) => row.invoice?.number && receiptKeyOf(row)) || moneyRows[0] || effective[0] || ordered[0];
-    // El recibo muestra lo que realmente se cobró: la retención no suma al total ni cuenta como forma de pago.
-    const receivedRows = moneyRows.length ? moneyRows : effective;
-    const currencies = new Set(receivedRows.map((row) => row.currency));
-    const baseAmount = Number(receivedRows.reduce((sum, row) => sum + (row.baseAmount !== undefined && row.baseAmount !== null
-      ? Number(row.baseAmount)
-      : toBaseAmount(Number(row.amount || 0), row.currency, Number(row.exchangeRate || globalRate))), 0).toFixed(getCurrencyDecimalPlaces()));
-    const sameCurrency = currencies.size <= 1;
-    const amount = sameCurrency
-      ? Number(receivedRows.reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces()))
-      : baseAmount;
-    const methods = new Set((moneyRows.length ? moneyRows : effective).map((row) => String(row.method || '').toUpperCase()));
-    const hasWithholdingRow = effective.some(isWithholdingRow);
-    const isMixed = methods.size > 1 || (!(hasWithholdingRow && moneyRows.length <= 1) && effective.some((row) => /pago mixto/i.test(String(row.notes || ''))));
-    const invoiceStatus = String(first.invoice?.status || first.creditNote?.status || '').toUpperCase();
-    const hasPartialSettlement = (moneyChildren.length || children.length) > 1 || ['PARTIAL', 'OVERDUE'].includes(invoiceStatus);
-    const isCreditSettled = Boolean(first.creditNoteId || first.creditNote) && invoiceStatus === 'PAID';
-    const baseLabel = isCreditSettled
-      ? 'Crédito cancelado'
-      : isMixed
-      ? hasPartialSettlement && invoiceStatus === 'PAID' ? 'Pago mixto · liquidado' : hasPartialSettlement ? 'Pago mixto · parcial' : 'Pago mixto'
-      : hasPartialSettlement && invoiceStatus === 'PAID' ? 'Pago parcial · liquidado' : hasPartialSettlement ? 'Pago parcial' : 'Pago único';
-    const paymentLabel = hasWithholdingRow ? `${baseLabel} · con retención${withholdingTag ? ` ${withholdingTag}` : ''}` : baseLabel;
-
-    const isMultiInvoiceReceipt = effective.length > 1 && effective.every((row) => receiptKeyOf(row)) && receiptKeyOf(effective[0]) === receiptKeyOf(effective[effective.length - 1]);
-    const receiptInvoices = isMultiInvoiceReceipt
-      ? receivedRows.filter((row) => row.invoice?.number).map((row) => ({ number: String(row.invoice?.number), concept: conceptOf(row), amount: Number(row.amount || 0), remissions: (row.remisionNumbers || []).filter(Boolean) }))
-        .sort((a, b) => a.number.localeCompare(b.number))
-      : [];
-    const receiptAdvance = isMultiInvoiceReceipt ? Number(receivedRows.filter((row) => !row.invoice?.number).reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(getCurrencyDecimalPlaces())) : 0;
-
-    return {
-      ...first,
-      ...(isMultiInvoiceReceipt ? { receiptInvoices, receiptAdvance } : {}),
-      concept: conceptOf(first),
-      amount,
-      currency: sameCurrency ? first.currency : baseCurrency as any,
-      exchangeRate: sameCurrency ? Number(first.exchangeRate || 1) : 1,
-      baseAmount,
-      method: isMixed ? 'MIXED' : first.method,
-      payments: ordered,
-      paymentLabel,
-      paymentCount: moneyChildren.length || children.length,
-      isGroupedPayment: isMixed || (moneyChildren.length || children.length) > 1,
-      ...(isMultiInvoiceReceipt ? { paymentLabel: 'Recibo único · varias facturas' } : {}),
-    } as PaymentReceived;
-  });
-}
-
 /** Un cobro anulado queda en monto cero con la nota del motivo; un recibo agrupado, cuando lo están todos. */
 const isVoidedReceipt = (row: PaymentReceived) => (row.payments?.length ? row.payments : [row])
   .every((part) => Number(part.amount || 0) === 0 && String(part.notes || '').includes('Anulado:'));
@@ -276,7 +158,7 @@ const paymentSources: Array<{ value: PaymentSourceFilter; label: string }> = [
 const isLoanPayment = (payment: PaymentReceived) => payment.sourceType === 'LOAN'
   || Boolean(payment.invoice?.customerLoan) || payment.invoice?.paymentMethod === 'CUSTOMER_LOAN';
 const paymentDocumentNumber = (payment: PaymentReceived) =>
-  payment.invoice?.customerLoan?.number || payment.invoice?.number || payment.creditNote?.number;
+  payment.receiptInvoices?.length ? payment.receiptInvoices.map((item) => item.number).join(', ') : payment.invoice?.customerLoan?.number || receiptDocumentNumber(payment);
 
 export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, customers = [], credits = [], loansEnabled, paymentSource, onPaymentSourceChange, pagination, onSearchChange, dateFrom = '', dateTo = '', selectedBranchId, onDateRangeChange, salesAlert }: PagosRecibidosViewProps) {
   const guard = useSingleFlight();
@@ -331,25 +213,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   }, [isCreating, canTypeReceiptNumber]);
   const [cashSession, setCashSession] = useState<CashRegisterSession | null>(null);
   const [cashLoading, setCashLoading] = useState(false);
-  const [detailPayment, setDetailPayment] = useState<PaymentReceived | null>(null);
-
-  // Mantiene el panel de detalle sincronizado con la lista: si el documento cambia de estado, se actualiza sin cerrar el panel.
-
-  useEffect(() => {
-
-    if (!Array.isArray(data)) return;
-
-    setDetailPayment((current) => {
-
-      if (!current) return current;
-
-      const fresh = (data as any[]).find((row) => row?.id === (current as any).id);
-
-      return fresh && fresh !== current ? ({ ...current, ...fresh } as typeof current) : current;
-
-    });
-
-  }, [data]);
+  const [selectedDetailPayment, setDetailPayment] = useState<PaymentReceived | null>(null);
   const [paymentReceipt, setPaymentReceipt] = useState<PaymentReceived | null>(null);
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const localDocRef = useRef<any>(null);
@@ -644,6 +508,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     () => groupReceivedPayments(data, baseCurrency, globalRate, toBaseAmount),
     [data, baseCurrency, globalRate, toBaseAmount],
   );
+  // El detalle se actualiza desde el recibo agrupado al recargar la lista.
+  const detailPayment = selectedDetailPayment && (groupedPayments.find((row) =>
+    (selectedDetailPayment.receiptGroupId && row.receiptGroupId === selectedDetailPayment.receiptGroupId)
+    || row.id === selectedDetailPayment.id
+    || row.payments?.some((payment) => payment.id === selectedDetailPayment.id)
+  ) || selectedDetailPayment);
   useEffect(() => {
     if (!highlightedAlertId) return;
     const timeout = window.setTimeout(() => setHighlightedAlertId(null), 5000);
@@ -956,7 +826,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           exchangeRate: voucherRate,
           notes: `${row.notes || ''}${row.notes ? '\n' : ''}Documento aplicado: ${documentReference}`,
           items: paymentRows.map((payment) => ({
-            description: `Pago ${paymentMethodLabel(String(payment.method || row.method).toUpperCase())}${payment.reference ? ` · Ref. ${payment.reference}` : ''}`,
+            description: `Pago ${paymentMethodLabel(String(payment.method || row.method).toUpperCase())}${receiptDocumentNumber(payment) ? ` · ${receiptDocumentNumber(payment)}` : isReceiptAdvance(payment) ? ' · Anticipo' : ''}${payment.reference ? ` · Ref. ${payment.reference}` : ''}`,
             quantity: 1,
             unitPrice: Number(payment.amount || 0),
             total: Number(payment.amount || 0),
@@ -1126,7 +996,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       const remissions = (row.remisionNumbers || []).filter(Boolean);
       return (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs font-bold text-primary">{(row as any).receiptInvoices ? 'Varias facturas' : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : 'Anticipo')}</span>
+          <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : 'Anticipo')}</span>
           {(documentNumber || (row as any).receiptInvoices || row.balanceApplicationType !== 'GENERAL_BALANCE') && paymentReference && <span className="text-[10px] text-muted-foreground">Ref. {paymentReference} · {methodText}</span>}
           {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
           {remissions.length > 0 && <span className="max-w-[220px] whitespace-normal break-words text-[10px] text-muted-foreground">Remisión: {remissions.join(', ')}</span>}
@@ -1135,13 +1005,13 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     } },
     {
       key: 'sourceType', header: 'Origen', width: '180px', render: (_val, row) => {
-        const receiptInvoices = (row as any).receiptInvoices as Array<{ number: string; concept?: string; amount: number; remissions: string[] }> | undefined;
+        const receiptInvoices = row.receiptInvoices;
         if (receiptInvoices) {
           const advance = Number((row as any).receiptAdvance || 0);
           return (
             <div className="flex min-w-0 flex-col gap-1">
-              <Badge className="w-fit border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">Varias facturas</Badge>
-              {receiptInvoices.map((item) => <span key={item.number} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {formatCurrencyAmount(item.amount, row.currency || baseCurrency)}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
+              <Badge className="w-fit border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">{receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas'}</Badge>
+              {receiptInvoices.map((item) => <span key={`${item.kind}:${item.number}`} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {formatCurrencyAmount(item.amount, row.currency || baseCurrency)}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
               {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
@@ -1617,7 +1487,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground">
                   <Badge className="border-none bg-primary/10 text-primary">{isVoidedReceipt(detailPayment) ? 'Anulado' : detailIsCreditSettled ? 'Cancelado' : 'Registrado'}</Badge>
                   <Badge variant="outline" className="border-primary/20 text-primary">{detailPayment.paymentLabel || 'Pago único'}</Badge>
-                  {detailDocumentStatus && <Badge variant="outline" className="border-primary/30 text-primary">Estado {detailDocumentLabel}: {formatPaymentStatus(detailDocumentStatus)}</Badge>}
+                  {detailPayment.receiptInvoices?.length ? <Badge variant="outline" className="border-primary/30 text-primary">{detailPayment.receiptInvoices.filter((item) => item.concept === 'CANCELA').length} de {detailPayment.receiptInvoices.length} documentos cancelados</Badge> : detailDocumentStatus && <Badge variant="outline" className="border-primary/30 text-primary">Estado {detailDocumentLabel}: {formatPaymentStatus(detailDocumentStatus)}</Badge>}
                   <span>Moneda: {currencyLabels[String(detailPayment.currency || baseCurrency).toUpperCase()] || 'No especificada'}</span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -1632,41 +1502,46 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 </div>
               </div>
 
-              {(detailPayment as any).receiptInvoices && (
+              {detailPayment.receiptInvoices && (
                 <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Facturas del recibo</p>
-                    <span className="text-[10px] font-black text-primary">{(detailPayment as any).receiptInvoices.length} factura{(detailPayment as any).receiptInvoices.length === 1 ? '' : 's'}</span>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Documentos del recibo' : 'Facturas del recibo'}</p>
+                    <span className="text-[10px] font-black text-primary">{detailPayment.receiptInvoices.length} {detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'documentos' : detailPayment.receiptInvoices.length === 1 ? 'factura' : 'facturas'}</span>
                   </div>
                   <div className="space-y-2">
-                    {((detailPayment as any).receiptInvoices as Array<{ number: string; concept?: string; amount: number }>).map((item) => {
-                      const child = (detailPayment.payments || []).find((part) => part.invoice?.number === item.number);
+                    {detailPayment.receiptInvoices.map((item) => {
+                      const children = (detailPayment.payments || []).filter((part) => item.paymentIds.includes(part.id));
+                      const child = children[0];
+                      const document = child && (receiptInvoice(child) || child.creditNote);
+                      const documentLabel = item.kind === 'INVOICE' ? 'la factura' : 'el crédito';
                       return (
-                        <div key={item.number} className="rounded-xl border border-border/50 bg-background/70 p-3">
+                        <div key={`${item.kind}:${item.number}`} className="rounded-xl border border-border/50 bg-background/70 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                            <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.concept === 'CANCELA' ? 'Cancela la factura' : 'Abona a la factura'}</span></span>
+                            <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.concept === 'CANCELA' ? `Cancela ${documentLabel}` : `Abona ${item.kind === 'INVOICE' ? 'a la factura' : 'al crédito'}`}</span></span>
                             <div className="shrink-0 text-right">
                               <span className="block text-[10px] text-muted-foreground">Monto aplicado en este recibo</span>
                               <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
                             </div>
                           </div>
-                          {child?.invoice?.total != null && (
+                          {document?.total != null && (
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-                              <span className="text-muted-foreground">Monto total de la factura</span>
-                              <span className="font-semibold tabular-nums">{formatConvertedAmount(Number(child.invoice.total), child.invoice.currency, child.invoice.exchangeRate)}</span>
+                              <span className="text-muted-foreground">Monto total {item.kind === 'INVOICE' ? 'de la factura' : 'del crédito'}</span>
+                              <span className="font-semibold tabular-nums">{formatConvertedAmount(Number(document.total), document.currency, document.exchangeRate)}</span>
                             </div>
                           )}
-                          {child && (
-                            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-                              <span>{paymentMethodLabel(String(child.method || '').toUpperCase())}</span>
-                              <span>Referencia: {child.reference || 'Sin referencia'}</span>
-                              {child.bankAccount?.bankName && <span>{child.bankAccount.bankName}</span>}
+                          {children.map((part) => (
+                            <div key={part.id} className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+                              <span>{paymentMethodLabel(String(part.method || '').toUpperCase())}</span>
+                              <span>Referencia: {part.reference || 'Sin referencia'}</span>
+                              {part.bankAccount?.bankName && <span>{part.bankAccount.bankName}</span>}
+                              {part.creditNote?.number && item.kind === 'INVOICE' && <span>Crédito: {part.creditNote.number}</span>}
                             </div>
-                          )}
+                          ))}
                         </div>
                       );
                     })}
                   </div>
+                  {Number(detailPayment.receiptAdvance || 0) > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">Anticipo a favor del cliente</span><span className="font-semibold">{formatConvertedAmount(Number(detailPayment.receiptAdvance), detailPayment.currency, detailPayment.exchangeRate)}</span></div>}
                   <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
                     <span className="font-black">Total del recibo</span>
                     <span className="font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
@@ -1729,7 +1604,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               <div className="space-y-3 rounded-2xl border border-border/50 p-4">
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Información de conciliación</p>
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
-                  <div><p className="text-[10px] text-muted-foreground">Origen</p><p className="mt-1 font-semibold">{isLoanPayment(detailPayment) ? "Préstamo" : detailPayment.sourceLabel || (detailPayment.invoice?.number ? 'Factura' : detailPayment.creditNote?.number ? 'Crédito' : detailPayment.balanceApplicationType === 'GENERAL_BALANCE' ? 'Saldo general del cliente' : 'Anticipo')}</p></div>
+                  <div><p className="text-[10px] text-muted-foreground">Origen</p><p className="mt-1 font-semibold">{detailPayment.receiptInvoices?.length ? (detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Pago a varios documentos' : 'Pago a varias facturas') : isLoanPayment(detailPayment) ? "Préstamo" : detailPayment.sourceLabel || (detailPayment.invoice?.number ? 'Factura' : detailPayment.creditNote?.number ? 'Crédito' : detailPayment.balanceApplicationType === 'GENERAL_BALANCE' ? 'Saldo general del cliente' : 'Anticipo')}</p></div>
                   <div><p className="text-[10px] text-muted-foreground">Referencia</p><p className="mt-1 break-words font-semibold">{detailPayment.reference || 'Sin referencia'}</p></div>
                   <div><p className="text-[10px] text-muted-foreground">Cuenta contable</p><p className="mt-1 break-words font-semibold">{(detailPayment as any).account?.name || detailPayment.accountId || 'No especificada'}</p></div>
                   <div><p className="text-[10px] text-muted-foreground">Banco</p><p className="mt-1 break-words font-semibold">{detailPayment.bankAccount?.bankName || detailPayment.bankAccount?.accountNumber || detailPayment.bankAccountId || 'No especificado'}</p></div>

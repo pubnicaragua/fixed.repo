@@ -2,6 +2,7 @@ import { displayReceiptNumber } from '../../../utils/receiptNumber';
 import type { Invoice, PaymentReceived } from '../../../types';
 import { methodGroup, type InvoiceFormData, type NoteFormData, type ReceiptFormData } from './officialForms';
 import { formatCurrencyAmount } from '../../../utils/currency';
+import { isReceiptAdvance, receiptApplications, receiptDocumentSettled, receiptInvoice, receiptInvoiceId } from '../../../utils/paymentReceiptDocuments';
 
 const dateOnly = (value: unknown) => String(value || '').slice(0, 10);
 
@@ -68,19 +69,20 @@ export function shortInvoiceNumber(value?: string | null) {
 
 /** Orden de un cobro: por fecha y, el mismo día, por número de recibo. */
 const receiptOrder = (row: PaymentReceived) => `${dateOnly(row.date)}|${String(Number(String(row.number || '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0).padStart(12, '0')}`;
-const invoiceIdOf = (row: PaymentReceived) => row.invoiceId || row.invoice?.id;
+const invoiceIdOf = (row: PaymentReceived) => receiptInvoiceId(row) || row.creditNoteId;
 
 /**
  * CANCELA es el cobro que dejó la factura en cero: la factura ya no debe nada y no hay otro cobro posterior.
  * No importa si el monto es menor que la factura (el último abono también cancela).
  */
 export function receiptConcept(payment: PaymentReceived, invoiceNumber?: string | null, history: PaymentReceived[] = []) {
-  if (payment.creditNote?.number && !invoiceNumber) return `ABONA AL CRÉDITO ${payment.creditNote.number}`.toUpperCase();
-  if (!invoiceNumber) return /^Anticipo/i.test(String(payment.notes || '')) ? 'ANTICIPA A CUENTA DEL CLIENTE' : 'ABONA A CUENTA';
-  const invoice = payment.invoice;
+  const target = invoiceIdOf(payment);
+  const creditNumber = !invoiceNumber ? payment.creditNote?.number : undefined;
+  if (!invoiceNumber && !creditNumber) return /^Anticipo/i.test(String(payment.notes || '')) ? 'ANTICIPA A CUENTA DEL CLIENTE' : 'ABONA A CUENTA';
   const superseded = history.some((other) => other.id !== payment.id && other.isActive !== false && Number(other.amount) > 0
-    && invoiceIdOf(other) === invoiceIdOf(payment) && receiptOrder(other) > receiptOrder(payment));
-  const settles = invoice ? Number(invoice.balance) <= 0.005 && !superseded : false;
+    && target && invoiceIdOf(other) === target && receiptOrder(other) > receiptOrder(payment));
+  const settles = typeof payment.settlesInvoice === 'boolean' ? payment.settlesInvoice : receiptDocumentSettled(payment) && !superseded;
+  if (creditNumber) return `${settles ? 'CANCELA' : 'ABONA AL'} CRÉDITO ${creditNumber}`.toUpperCase();
   return `${settles ? 'CANCELA' : 'ABONA A'} FACTURA ${shortInvoiceNumber(invoiceNumber)}`;
 }
 
@@ -104,7 +106,7 @@ export function withholdingNote(rows: PaymentReceived[], currency: string) {
 }
 
 export function receiptFormData(payment: PaymentReceived, customerName: string, baseCurrency: string, history: PaymentReceived[] = []): ReceiptFormData {
-  const invoiceNumber = payment.invoice?.number || payment.invoiceNumber;
+  const invoiceNumber = receiptInvoice(payment)?.number || payment.invoiceNumber;
   const rate = Number(payment.exchangeRate) || 0;
   // Un pago mixto llega agrupado: cada línea trae su método, banco y referencia.
   const allActive = (payment.payments || []).filter((row) => row.isActive !== false);
@@ -145,41 +147,41 @@ const MULTI_NOTE = /^(?:Anticipo del pago|Pago) a varias facturas \(([^)]*)\)/;
 export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceived[], customerName: string, baseCurrency: string): ReceiptFormData {
   const single = receiptFormData(payment, customerName, baseCurrency, all);
   // Recibo único ya armado por la lista: cada factura dice si la cancela o la abona según haya quedado pagada.
-  const listed = (payment as any).receiptInvoices as Array<{ number: string; concept?: string }> | undefined;
-  if (listed && listed.length > 1) {
-    const named = (verb: string) => listed.filter((item) => item.concept === verb).map((item) => shortInvoiceNumber(item.number));
+  const listed = payment.receiptInvoices;
+  if (listed) {
+    const named = (verb: string) => listed.filter((item) => item.kind === 'INVOICE' && item.concept === verb).map((item) => shortInvoiceNumber(item.number));
     const cancels = named('CANCELA');
     const pays = named('ABONA');
-    const advance = Number((payment as any).receiptAdvance) || 0;
+    const advance = Number(payment.receiptAdvance) || 0;
     const parts = [
       cancels.length ? `CANCELA FACTURA${cancels.length > 1 ? 'S' : ''} ${cancels.join(', ')}` : '',
       pays.length ? `ABONA A FACTURA${pays.length > 1 ? 'S' : ''} ${pays.join(', ')}` : '',
+      ...listed.filter((item) => item.kind === 'CREDIT').map((item) => `${item.concept === 'CANCELA' ? 'CANCELA' : 'ABONA AL'} CRÉDITO ${item.number}`),
       advance > 0 ? `ANTICIPA ${formatCurrencyAmount(advance, single.currency || 'NIO')} A FAVOR DEL CLIENTE` : '',
     ].filter(Boolean);
     return { ...single, concept: parts.join(' · ') || single.concept };
   }
   const match = MULTI_NOTE.exec(String(payment.notes || ''));
-  if (!match) return single;
+  if (!match && !payment.receiptGroupId) return single;
   const day = dateOnly(payment.date);
-  const siblings = all.filter((row) => row.isActive !== false && (MULTI_NOTE.exec(String(row.notes || ''))?.[1] === match[1])
-    && dateOnly(row.date) === day && String(row.reference || '') === String(payment.reference || ''));
+  const siblings = all.filter((row) => row.isActive !== false && (payment.receiptGroupId ? row.receiptGroupId === payment.receiptGroupId :
+    MULTI_NOTE.exec(String(row.notes || ''))?.[1] === match?.[1] && dateOnly(row.date) === day && String(row.reference || '') === String(payment.reference || '') && row.customerId === payment.customerId));
   const allRows = siblings.some((row) => row.id === payment.id) ? siblings : [payment, ...siblings];
-  const flat = allRows.flatMap((row) => (row.payments?.length ? row.payments : [row]));
-  const rows = allRows.filter((row) => !isWithholdingRow(row));
+  const flat = [...new Map(allRows.flatMap((row) => (row.payments?.length ? row.payments : [row])).filter((row) => row.isActive !== false).map((row) => [row.id, row])).values()];
+  const rows = flat.filter((row) => !isWithholdingRow(row));
   if (rows.length < 2) return single;
-  const numberOf = (row: PaymentReceived) => row.invoice?.number || row.invoiceNumber || '';
-  const applied = rows.filter((row) => numberOf(row));
-  const advances = rows.filter((row) => !numberOf(row));
-  const settles = (row: PaymentReceived) => receiptConcept(row, numberOf(row), all).startsWith('CANCELA');
-  const settledNumbers = applied.filter(settles).map(numberOf);
-  const partialNumbers = applied.filter((row) => !settles(row)).map(numberOf);
+  const applications = receiptApplications(rows, (row) => receiptConcept(row, receiptInvoice(row)?.number || row.invoiceNumber, all).startsWith('CANCELA') ? 'CANCELA' : 'ABONA');
+  const advances = rows.filter(isReceiptAdvance);
+  const settledNumbers = applications.filter((item) => item.kind === 'INVOICE' && item.concept === 'CANCELA').map((item) => item.number);
+  const partialNumbers = applications.filter((item) => item.kind === 'INVOICE' && item.concept === 'ABONA').map((item) => item.number);
   const advanceTotal = Math.round(advances.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100;
   const parts = [
     settledNumbers.length ? `CANCELA FACTURA${settledNumbers.length > 1 ? 'S' : ''} ${settledNumbers.map(shortInvoiceNumber).join(', ')}` : '',
     partialNumbers.length ? `ABONA A FACTURA${partialNumbers.length > 1 ? 'S' : ''} ${partialNumbers.map(shortInvoiceNumber).join(', ')}` : '',
+    ...applications.filter((item) => item.kind === 'CREDIT').map((item) => `${item.concept === 'CANCELA' ? 'CANCELA' : 'ABONA AL'} CRÉDITO ${item.number}`),
     advanceTotal > 0 ? `ANTICIPA ${formatCurrencyAmount(advanceTotal, single.currency || 'NIO')} A FAVOR DEL CLIENTE` : '',
   ].filter(Boolean);
   const concept = parts.join(' · ') || single.concept;
-  const note = withholdingNote([...new Map(flat.map((row) => [row.id || Math.random(), row])).values()], single.currency || 'NIO') || single.withholdingNote;
+  const note = withholdingNote(flat, single.currency || 'NIO') || single.withholdingNote;
   return { ...single, withholdingNote: note, number: displayReceiptNumber(rows.map((row) => row.number).sort()[0]) || single.number, amount: Math.round(rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100, concept };
 }

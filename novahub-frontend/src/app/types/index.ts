@@ -758,6 +758,10 @@ export interface PaymentReceived {
   updatedAt: string;
   payments?: PaymentReceived[];
   paymentLabel?: string;
+  receiptGroupId?: string | null;
+  settlesInvoice?: boolean;
+  receiptInvoices?: Array<{ number: string; kind: 'INVOICE' | 'CREDIT'; concept: 'CANCELA' | 'ABONA'; amount: number; remissions: string[]; paymentIds: string[] }>;
+  receiptAdvance?: number;
   paymentCount?: number;
   isGroupedPayment?: boolean;
   cardCommissionPercent?: number | null;
