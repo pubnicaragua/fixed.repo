@@ -744,6 +744,8 @@ export interface PaymentReceived {
   sourceLabel?: string | null;
   date: string;
   amount: number;
+  /** Monto que tenía el cobro antes de anularse (no aplicado). */
+  cancelledAmount?: number | string | null;
   currency: Currency;
   exchangeRate?: number;
   baseAmount?: number;

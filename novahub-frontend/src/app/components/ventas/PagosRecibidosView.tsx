@@ -145,6 +145,11 @@ type ReceivedPaymentLine = {
 const isVoidedReceipt = (row: PaymentReceived) => (row.payments?.length ? row.payments : [row])
   .every((part) => Number(part.amount || 0) === 0 && String(part.notes || '').includes('Anulado:'));
 
+/** Monto original de un recibo anulado (no aplicado): se muestra aunque el cobro quede en cero. */
+const voidedOriginalAmount = (row: PaymentReceived) => isVoidedReceipt(row)
+  ? (row.payments?.length ? row.payments : [row]).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0)
+  : 0;
+
 type PaymentTarget = 'ADVANCE' | 'GENERAL_BALANCE' | 'INVOICE' | 'CREDIT' | 'LOAN';
 const paymentSources: Array<{ value: PaymentSourceFilter; label: string }> = [
   { value: 'ALL', label: 'Todos los pagos' }, { value: 'DOCUMENT', label: 'Con documento' },
@@ -1042,9 +1047,15 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     } },
     {
       key: 'amount', header: 'Monto', width: '150px', headerExtra: <ColumnFilterMenu label="Monto" sort={colFilters.state.amount?.sort || null} onSort={(sort) => colFilters.setSort('amount', sort)} />, render: (val, row) => (
+        voidedOriginalAmount(row) > 0 ? (
+          <span className="flex flex-col">
+            <span className="text-[13px] font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(row), row.currency, row.exchangeRate)}</span>
+            <span className="text-[9px] font-black uppercase tracking-wider text-rose-600">Anulado · no aplicado</span>
+          </span>
+        ) : (
         <span className="text-[13px] font-black tabular-nums text-emerald-500">
           {formatConvertedAmount(Number(val || 0), row.currency, row.exchangeRate)}
-        </span>)
+        </span>))
     },
     { key: 'reference', header: 'Referencia / Documento', render: (val, row) => {
       const documentNumber = paymentDocumentNumber(row);
@@ -1554,7 +1565,10 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" data-tour="sales-payment-detail-data">
               <div className="rounded-2xl border border-primary/20 bg-primary/[0.06] p-4">
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto recibido en este recibo</p>
-                <p className="mt-1 text-3xl font-black tabular-nums text-primary">{displayMode !== 'ORIGINAL' && displayCurrency === baseCurrency && detailPayment.currency !== baseCurrency && Number((detailPayment as any).baseAmount) > 0 ? formatConvertedAmount(Number((detailPayment as any).baseAmount), baseCurrency, 1) : formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
+                {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0 && (
+                  <p className="mt-1 text-3xl font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)} <span className="text-[10px] font-black uppercase no-underline tracking-wider text-rose-600">Anulado · no aplicado</span></p>
+                )}
+                <p className={`mt-1 text-3xl font-black tabular-nums text-primary${isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0 ? ' hidden' : ''}`}>{displayMode !== 'ORIGINAL' && displayCurrency === baseCurrency && detailPayment.currency !== baseCurrency && Number((detailPayment as any).baseAmount) > 0 ? formatConvertedAmount(Number((detailPayment as any).baseAmount), baseCurrency, 1) : formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground">
                   <Badge className="border-none bg-primary/10 text-primary">{isVoidedReceipt(detailPayment) ? 'Anulado' : detailIsCreditSettled ? 'Cancelado' : 'Registrado'}</Badge>
                   <Badge variant="outline" className="border-primary/20 text-primary">{detailPayment.paymentLabel || 'Pago único'}</Badge>
@@ -1641,7 +1655,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       <div key={child.id} className="rounded-xl border border-border/50 bg-background/70 p-3">
                         <div className="flex items-center justify-between gap-3 text-xs">
                           <span className="font-black">{paymentMethodLabel(String(child.method || '').toUpperCase())}</span>
-                          <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(child.amount || 0), child.currency, child.exchangeRate)}</span>
+                          {Number(child.amount || 0) === 0 && Number(child.cancelledAmount || 0) > 0
+                            ? <span className="font-black tabular-nums text-muted-foreground line-through" title="Anulado · no aplicado">{formatConvertedAmount(Number(child.cancelledAmount), child.currency, child.exchangeRate)}</span>
+                            : <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(child.amount || 0), child.currency, child.exchangeRate)}</span>}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
                           <span>{displayReceiptNumber(child.number) || 'Recibo sin número'}</span>
