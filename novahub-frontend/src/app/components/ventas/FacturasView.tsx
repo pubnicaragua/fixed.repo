@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import * as Sentry from '@sentry/react';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { Copy,
-  Bluetooth, ChevronDown, FileText, Plus, Printer, TrendingUp, CheckCircle2, AlertCircle, CreditCard, Eye, Trash2, Ban, ChevronLeft, Send, Inbox, Link2, Smartphone, Upload, Save
+  Bluetooth, ChevronDown, FileText, Plus, Printer, TrendingUp, CheckCircle2, AlertCircle, CreditCard, Eye, Trash2, Ban, ChevronLeft, Send, Inbox, Link2, Smartphone, Upload, Save, FileSpreadsheet, Download
 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
@@ -61,6 +61,7 @@ import { SalesViewTutorial } from './SalesViewTutorial';
 import { SalesKpiCard } from './SalesKpiCard';
 import { KpiSummaryNotice } from '../ui/KpiSummaryNotice';
 import { fetchAllReportPages } from '../../hooks/useTenantQuery';
+import { buildInvoiceExportRows, exportInvoicesExcel, exportInvoicesPdf } from '../../utils/invoicesListExport';
 import { buildCustomerWhatsAppUrl, resolveCustomerPhone, WhatsAppActionButton } from './WhatsAppActionButton';
 import { PurchaseAlertsButton, type PurchaseAlertDetail } from '../compras/PurchaseAlertsButton';
 import { cajaService, type CashRegister, type CashRegisterSession } from '../../services/caja.service';
@@ -854,6 +855,37 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     balance: (row: Invoice) => getInvoiceBalance(row),
   };
   const filteredData = colFilters.applyTo(filtered, filterGetters);
+  const [exportingInvoices, setExportingInvoices] = useState(false);
+  const handleExportInvoices = async (format: 'excel' | 'pdf') => {
+    if (exportingInvoices) return;
+    setExportingInvoices(true);
+    try {
+      // Trae todas las páginas con búsqueda/fechas/sucursal y aplica estado y filtros de columna.
+      const all = await fetchAllReportPages<Invoice>(
+        (filters) => invoicesService.getAll(filters),
+        { pageSize: 5000, report: true, search: searchTerm, dateFrom, dateTo, branchId: selectedBranchId || undefined },
+      );
+      const rows = colFilters.applyTo(
+        all.filter((invoice) => String(invoice.paymentMethod || '').toUpperCase() !== 'CUSTOMER_LOAN' && matchesInvoiceStatus(invoice) && matchesSalesDocumentSearch(invoice, searchTerm)),
+        filterGetters,
+      );
+      if (rows.length === 0) { toast.info('No hay facturas para exportar con los filtros actuales.'); return; }
+      const exportRows = buildInvoiceExportRows(rows, invoiceStatusLabel, getInvoiceBalance);
+      const statusText = statusOptions.find((option) => option.value === statusFilter)?.label || statusFilter;
+      const summary = [
+        statusFilter !== 'ALL' ? `Estado: ${statusText}` : '',
+        dateFrom || dateTo ? `Fechas: ${dateFrom || '…'} a ${dateTo || '…'}` : '',
+        searchTerm ? `Búsqueda: ${searchTerm}` : '',
+      ].filter(Boolean).join(' · ');
+      const options = { filtersSummary: summary };
+      if (format === 'excel') await exportInvoicesExcel(exportRows, options); else await exportInvoicesPdf(exportRows, options);
+      toast.success(`${exportRows.length} factura${exportRows.length === 1 ? '' : 's'} exportada${exportRows.length === 1 ? '' : 's'}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo exportar las facturas.');
+    } finally {
+      setExportingInvoices(false);
+    }
+  };
   const hasColumnValueFilters = Object.values(colFilters.state).some((filter) => Boolean(filter.values?.length));
   const columnFilterSummaryQuery = useQuery({
     queryKey: ['sales', 'invoices-kpi-filtered-rows', user?.tenantId, searchTerm, dateFrom, dateTo, selectedBranchId],
@@ -4024,6 +4056,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           moreLabel="Facturas"
           moreOptions={<>
             {canPerform('SALES_INVOICES', 'create') && <DropdownMenuItem onSelect={() => setSalesImportOpen(true)}><Upload className="size-4" /> Importar Excel</DropdownMenuItem>}
+            <DropdownMenuItem disabled={exportingInvoices} onSelect={() => void handleExportInvoices('excel')}><FileSpreadsheet className="size-4" /> Exportar a Excel</DropdownMenuItem>
+            <DropdownMenuItem disabled={exportingInvoices} onSelect={() => void handleExportInvoices('pdf')}><Download className="size-4" /> Exportar a PDF</DropdownMenuItem>
             <VoidInvoiceNumbersButton onSaved={() => onRefresh()} asMenuItem />
           </>}
           notificationAction={salesAlert && <PurchaseAlertsButton alert={salesAlert} sectionLabel="ventas" storageNamespace="erp-sales-alerts" onItemSelect={setHighlightedAlertId} showLabel buttonLabel="Novedades" />}
