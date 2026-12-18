@@ -223,6 +223,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [addingReference, setAddingReference] = useState(false);
   const [referenceDraft, setReferenceDraft] = useState('');
   const [savingReference, setSavingReference] = useState(false);
+  const [editingBank, setEditingBank] = useState(false);
+  const [bankDraft, setBankDraft] = useState<{ method: string; bankAccountId: string; reason: string }>({ method: '', bankAccountId: '', reason: '' });
+  const [savingBank, setSavingBank] = useState(false);
   const [advanceToApply, setAdvanceToApply] = useState<PaymentReceived | null>(null);
   // Factura (distinta de la que se está cobrando) a la que se aplica el sobrante en vez de dejarlo como saldo a favor.
   const [surplusTargetInvoiceId, setSurplusTargetInvoiceId] = useState('');
@@ -588,6 +591,24 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo agregar la referencia.');
     } finally {
       setSavingReference(false);
+    }
+  };
+
+  const saveMethodAndBank = async () => {
+    if (!detailPayment || savingBank) return;
+    if (!bankDraft.method && !bankDraft.bankAccountId) { toast.error('Elige el nuevo método o la nueva cuenta de banco.'); return; }
+    setSavingBank(true);
+    try {
+      await paymentsService.changeMethodAndBank(detailPayment.id, { method: bankDraft.method || undefined, bankAccountId: bankDraft.bankAccountId || undefined, reason: bankDraft.reason.trim() || undefined });
+      setEditingBank(false);
+      setBankDraft({ method: '', bankAccountId: '', reason: '' });
+      toast.success('Método y banco del recibo actualizados.');
+      setDetailPayment(null);
+      onRefresh();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error?.message || 'No se pudo cambiar el método o el banco.');
+    } finally {
+      setSavingBank(false);
     }
   };
 
@@ -1725,13 +1746,32 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   <div><p className="text-[10px] text-muted-foreground">Cuenta contable</p><p className="mt-1 break-words font-semibold">{(detailPayment as any).account?.name || detailPayment.accountId || 'No especificada'}</p></div>
                   <div><p className="text-[10px] text-muted-foreground">Banco</p><p className="mt-1 break-words font-semibold">{detailPayment.bankAccount?.bankName || detailPayment.bankAccount?.accountNumber || detailPayment.bankAccountId || 'No especificado'}</p></div>
                 </div>
+                {canPerform('SALES_PAYMENTS', 'edit') && !isVoidedReceipt(detailPayment) && Number(detailPayment.amount) > 0 && ['TRANSFER', 'CHECK'].includes(String(detailPayment.method || '').toUpperCase()) && (
+                  editingBank ? (
+                    <form className="space-y-2 border-t border-border/50 pt-3" onSubmit={(event) => { event.preventDefault(); void saveMethodAndBank(); }}>
+                      <Label>Método de pago</Label>
+                      <Select value={bankDraft.method || String(detailPayment.method || '').toUpperCase()} onValueChange={(value) => setBankDraft((current) => ({ ...current, method: value }))}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent><SelectItem value="TRANSFER">Transferencia</SelectItem><SelectItem value="CHECK">Cheque</SelectItem></SelectContent>
+                      </Select>
+                      <BankAccountSelect currency={detailPayment.currency} required={false} allowUnlinked={false} endpoint="/bank-accounts/payment-options" value={bankDraft.bankAccountId} onChange={(bankAccountId) => setBankDraft((current) => ({ ...current, bankAccountId }))} label="Cuenta de banco correcta" />
+                      <Label htmlFor="receipt-bank-reason">Motivo del cambio</Label>
+                      <Input id="receipt-bank-reason" maxLength={300} value={bankDraft.reason} onChange={(event) => setBankDraft((current) => ({ ...current, reason: event.target.value }))} disabled={savingBank} placeholder="Ej.: se registró con el banco equivocado" />
+                      <p className="text-[10px] text-muted-foreground">El recibo conserva su número y sus facturas. Si tiene asientos contables, se registra un asiento de reclasificación entre los bancos.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="submit" size="sm" disabled={savingBank}>{savingBank ? 'Guardando…' : 'Guardar cambio'}</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={savingBank} onClick={() => { setEditingBank(false); setBankDraft({ method: '', bankAccountId: '', reason: '' }); }}>Cancelar</Button>
+                      </div>
+                    </form>
+                  ) : <Button type="button" variant="outline" size="sm" onClick={() => setEditingBank(true)}>Cambiar método o banco</Button>
+                )}
               </div>
 
               {detailPayment.notes && <div className="rounded-2xl border border-border/50 bg-muted/10 p-4"><p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Notas</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{detailPayment.notes}</p></div>}
             </div>
           )}
           <SheetFooter className="flex-row flex-wrap justify-end border-t border-border/50 px-5 py-3 sm:px-6">
-            <Button type="button" variant="outline" className="min-w-24 rounded-xl" onClick={() => { setDetailPayment(null); setAddingReference(false); setReferenceDraft(''); }}>Cerrar</Button>
+            <Button type="button" variant="outline" className="min-w-24 rounded-xl" onClick={() => { setDetailPayment(null); setAddingReference(false); setReferenceDraft(''); setEditingBank(false); }}>Cerrar</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
