@@ -63,6 +63,7 @@ import { cajaService, type CashRegister, type CashRegisterSession } from '../../
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentCashBase, getPaymentTotalBase, getPaymentTotalBaseForSettlement } from '../../utils/paymentSettlement';
 import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
 import { CustomerFavorPanel } from './CustomerFavorPanel';
+import { ApplyAdvanceDialog, getAdvanceAvailable } from './ApplyAdvanceDialog';
 import { splitFavorSurplus } from '../../utils/customerFavor';
 import { MultiInvoicePaymentDialog } from './MultiInvoicePaymentDialog';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -217,6 +218,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [addingReference, setAddingReference] = useState(false);
   const [referenceDraft, setReferenceDraft] = useState('');
   const [savingReference, setSavingReference] = useState(false);
+  const [advanceToApply, setAdvanceToApply] = useState<PaymentReceived | null>(null);
+  // Factura (distinta de la que se está cobrando) a la que se aplica el sobrante en vez de dejarlo como saldo a favor.
+  const [surplusTargetInvoiceId, setSurplusTargetInvoiceId] = useState('');
   const [paymentReceipt, setPaymentReceipt] = useState<PaymentReceived | null>(null);
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const localDocRef = useRef<any>(null);
@@ -438,6 +442,10 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const paymentSurplusBase = customerAdvances && (linkedPaymentDocument || isGeneralBalancePayment) && localDoc?.customerId && !linkedLoanId && !withholdingActive
     ? splitFavorSurplus(paymentLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : linkedDocumentBalanceBase, getPaymentLineBase).surplusBase : 0;
   const paymentCashChangeBase = Math.max(0, paymentChangeBase - paymentSurplusBase);
+  const surplusTargetCandidates = paymentSurplusBase > 0.01 && localDoc?.invoiceId
+    ? invoices.filter((invoice: any) => invoice.id !== localDoc.invoiceId && Number(invoice.balance || 0) > 0.01 && invoice.paymentMethod !== 'CUSTOMER_LOAN')
+    : [];
+  const surplusTargetInvoice: any = surplusTargetCandidates.find((invoice: any) => invoice.id === surplusTargetInvoiceId);
   const paymentChangeUnsupported = paymentSurplusBase <= 0 && paymentChangeBase > 0.01 && !cashCoversPaymentChange(settlementLines, linkedDocumentBalanceBase, getPaymentLineBase);
   // Con retención lo aplicado no puede superar el saldo: no hay vuelto ni sobrante a favor que repartir entre cobro y retención.
   const withholdingExceedsBalance = withholdingActive && Boolean(linkedPaymentDocument) && paymentChangeBase > 0.01;
@@ -772,6 +780,28 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         : (submittedLines.length > 1 || withholdingActive)
           ? await paymentsService.createMixed(submittedPayment)
           : await paymentsService.create(payload);
+      // Sobrante aplicado a otra factura: el sobrante ya quedó como saldo a favor; se usa de inmediato en la factura elegida.
+      const surplusTarget: any = split.favorSurplus.length ? surplusTargetCandidates.find((invoice: any) => invoice.id === surplusTargetInvoiceId) : undefined;
+      if (surplusTarget) {
+        const targetBalanceBase = toBaseAmount(Number(surplusTarget.balance || 0), surplusTarget.currency, Number(surplusTarget.exchangeRate || 1));
+        const applyBase = Number(Math.min(split.surplusBase, targetBalanceBase).toFixed(2));
+        try {
+          await paymentsService.create({
+            customerId: surplusTarget.customerId || localDoc.customerId,
+            invoiceId: surplusTarget.id,
+            date: payload.date,
+            amount: applyBase,
+            currency: baseCurrency as any,
+            exchangeRate: 1,
+            method: 'CUSTOMER_BALANCE' as any,
+            notes: `Sobrante del pago${savedPayment.number ? ` ${savedPayment.number}` : ''}`,
+          } as any);
+          toast.success(`Sobrante aplicado a la factura ${surplusTarget.number}`);
+        } catch (surplusError: any) {
+          toast.error(`El pago se registró, pero el sobrante quedó como saldo a favor: ${surplusError?.response?.data?.message || surplusError?.message || 'no se pudo aplicar a la factura'}. Aplícalo desde el anticipo.`);
+        }
+      }
+      setSurplusTargetInvoiceId('');
       setTypedReceiptNumber('');
       setReservedNumber(null);
       const savedRows = savedPayment.payments?.length
@@ -1332,6 +1362,19 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method), amount, currency, exchangeRate })}
                     surplusAllowed={customerAdvances && Boolean(localDoc.customerId)}
                   />}
+                  {surplusTargetCandidates.length > 0 && (
+                    <div className="rounded-xl border border-primary/25 bg-primary/[0.05] p-3">
+                      <Label htmlFor="received-payment-surplus-target" className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Aplicar el sobrante a otra factura</Label>
+                      <select id="received-payment-surplus-target" value={surplusTargetInvoiceId} onChange={(event) => setSurplusTargetInvoiceId(event.target.value)}
+                        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-semibold">
+                        <option value="">No, dejarlo como saldo a favor del cliente</option>
+                        {surplusTargetCandidates.map((invoice: any) => (
+                          <option key={invoice.id} value={invoice.id}>{invoice.number} · saldo {formatConvertedAmount(Number(invoice.balance || 0), invoice.currency, invoice.exchangeRate)}</option>
+                        ))}
+                      </select>
+                      {surplusTargetInvoice && <p className="mt-1 text-[10px] text-muted-foreground">Si el sobrante supera esa factura, el resto queda como saldo a favor.</p>}
+                    </div>
+                  )}
                   {withholdingAvailable && <PaymentWithholdingFields
                     value={withholding}
                     onChange={setWithholding}
@@ -1490,6 +1533,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         onUse={(reservation) => { setReservationsOpen(false); startNew(); setReservedNumber({ id: reservation.id, number: reservation.number }); }}
       />
 
+      <ApplyAdvanceDialog payment={advanceToApply} open={Boolean(advanceToApply)} onClose={() => setAdvanceToApply(null)} onApplied={() => { setDetailPayment(null); onRefresh(); }} />
       <Sheet open={Boolean(detailPayment)} onOpenChange={(open) => { if (!open) { setDetailPayment(null); setAddingReference(false); setReferenceDraft(''); } }}>
         <SheetContent side="right" className="erp-detail-panel erp-detail-panel--compact flex w-full min-w-0 flex-col gap-0 overflow-hidden border-l border-border/50 bg-background p-0">
           <SheetHeader className="sticky top-0 z-10 space-y-3 border-b border-border/50 bg-background/95 px-5 py-5 pr-12 backdrop-blur-md sm:px-6" data-tour="sales-payment-detail-title">
@@ -1516,6 +1560,11 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   {(detailPayment as any).receiptInvoices && canPerform('SALES_PAYMENTS', 'cancel') && (
                     <Button type="button" variant="outline" size="sm" className="rounded-xl border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-50" onClick={() => { setReceiptCancelReason('Facturas incorrectas'); setReleaseReceiptNumber(false); setReceiptToCancel(detailPayment); }}>
                       Solicitar anulación del recibo completo
+                    </Button>
+                  )}
+                  {getAdvanceAvailable(detailPayment) > 0.01 && canPerform('SALES_PAYMENTS', 'pay') && (
+                    <Button type="button" variant="outline" size="sm" className="rounded-xl border-emerald-300 text-xs font-bold text-emerald-700 hover:bg-emerald-50" onClick={() => setAdvanceToApply(detailPayment)}>
+                      Aplicar saldo a una factura
                     </Button>
                   )}
                   {!(detailPayment.payments && detailPayment.payments.length > 1) && Number(detailPayment.amount || 0) > 0 && <RequestOrderCancellationButton documentType="PAYMENT_RECEIVED" documentId={detailPayment.id} documentNumber={detailPayment.number} />}

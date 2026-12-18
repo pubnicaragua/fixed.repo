@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, FileText, FileUp, PackageSearch, Plus, ReceiptText, Search, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, FileText, FileUp, PackageSearch, Pencil, Plus, ReceiptText, Search, Trash2, X } from 'lucide-react';
 import { toast } from '@/app/services/toast';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -91,6 +91,10 @@ export function BatchReception() {
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState({ supplierId: '', provider: '', warehouseId: '', date: toInputDate(new Date()), notes: '' });
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState({ supplierId: '', warehouseId: '', notes: '' });
 
   const [detail, setDetail] = useState<BatchDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -259,6 +263,36 @@ export function BatchReception() {
     void load();
   }, [load]);
 
+  const openEdit = useCallback(() => {
+    if (!detail) return;
+    const b = detail.batch;
+    setEditForm({ supplierId: b.supplierId || '', warehouseId: b.warehouseId || '', notes: b.notes || '' });
+    setEditOpen(true);
+  }, [detail]);
+
+  const saveEdit = useCallback(async () => {
+    if (!canEditBatch || !detail) return;
+    setEditing(true);
+    const actionToken = beginNotificationAction();
+    try {
+      const supplier = suppliers.find((item) => item.id === editForm.supplierId);
+      await logisticsService.updateBatch(detail.batch.id, {
+        supplierId: editForm.supplierId || undefined,
+        provider: supplier?.name || undefined,
+        warehouseId: editForm.warehouseId || undefined,
+        notes: editForm.notes,
+      });
+      toast.success(`Referencia ${detail.batch.number} actualizada`);
+      setEditOpen(false);
+      await refreshDetail();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'No se pudo actualizar la referencia'));
+    } finally {
+      completeNotificationAction(actionToken);
+      setEditing(false);
+    }
+  }, [canEditBatch, detail, editForm, suppliers, refreshDetail]);
+
   const createBatch = useCallback(async () => {
     if (!canCreateBatch) return;
     setCreating(true);
@@ -406,6 +440,11 @@ export function BatchReception() {
               {batch.provider || 'Sin proveedor'} · {batch.warehouseName || 'Sin bodega'} · {formatDate(batch.date)}
             </p>
           </div>
+          {canEditBatch && open && (
+            <Button variant="outline" className="rounded-xl text-xs" onClick={openEdit}>
+              <Pencil className="size-4" /> Editar referencia
+            </Button>
+          )}
           {canConfirmBatch && open && (
             <Button className="rounded-xl text-xs" onClick={() => setConfirmOpen(true)} disabled={!detail?.packages.length} data-tour="log-batch-confirm">
               <CheckCircle2 className="size-4" /> Confirmar referencia
@@ -622,6 +661,39 @@ export function BatchReception() {
               {canConfirmBatch && <Button type="button" className="rounded-xl" onClick={confirmBatch} disabled={confirming}>
                 {confirming ? 'Confirmando…' : `Confirmar (${detail.packages.length})`}
               </Button>}
+            </SheetFooter>
+          </SheetContent>
+        </Sheet>
+
+        <Sheet open={editOpen} onOpenChange={setEditOpen}>
+          <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+            <SheetHeader>
+              <SheetTitle className="flex items-center gap-2"><Pencil className="size-5 text-primary" /> Editar referencia {batch.number}</SheetTitle>
+              <SheetDescription>Puedes asignar o cambiar el proveedor, la bodega y las notas mientras la referencia esté abierta.</SheetDescription>
+            </SheetHeader>
+            <div className="space-y-3 px-4 py-4">
+              <div>
+                <label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Proveedor</label>
+                <select value={editForm.supplierId} onChange={(e) => setEditForm((f) => ({ ...f, supplierId: e.target.value }))} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-semibold">
+                  <option value="">{batch.supplierId ? 'Mantener proveedor actual' : 'Sin proveedor (no genera factura de compra)'}</option>
+                  {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Bodega</label>
+                <select value={editForm.warehouseId} onChange={(e) => setEditForm((f) => ({ ...f, warehouseId: e.target.value }))} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-semibold">
+                  <option value="">{batch.warehouseId ? 'Mantener bodega actual' : 'Sin bodega por defecto'}</option>
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.country})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Notas</label>
+                <Input value={editForm.notes} onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))} placeholder="Opcional" className="rounded-xl text-xs" />
+              </div>
+            </div>
+            <SheetFooter className="flex-row justify-end gap-2 border-t border-border/50 px-5 py-3">
+              <Button type="button" variant="outline" className="rounded-xl" onClick={() => setEditOpen(false)}><X className="size-4" /> Cancelar</Button>
+              <Button type="button" className="rounded-xl" onClick={saveEdit} disabled={editing}>{editing ? 'Guardando…' : 'Guardar cambios'}</Button>
             </SheetFooter>
           </SheetContent>
         </Sheet>
