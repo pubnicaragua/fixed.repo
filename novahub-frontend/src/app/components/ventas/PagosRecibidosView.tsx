@@ -1019,7 +1019,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const cancelWholeReceipt = guard('cancelWholeReceipt', async () => {
     if (!receiptToCancelChildren.length || receiptCancelReason.trim().length < 3) return false;
     setCancellingReceipt(true);
-    const results = await Promise.allSettled(receiptToCancelChildren.map((child) => api.post('/order-cancellations', { documentType: 'PAYMENT_RECEIVED', documentId: child.id, reason: receiptCancelReason.trim(), releaseNumber: releaseReceiptNumber })));
+    // Una sola solicitud por recibo: al aprobarla, el sistema anula juntos todos sus cobros.
+    const results = await Promise.allSettled([api.post('/order-cancellations', { documentType: 'PAYMENT_RECEIVED', documentId: receiptToCancelChildren[0].id, reason: receiptCancelReason.trim(), releaseNumber: releaseReceiptNumber })]);
     await queryClient.invalidateQueries({ queryKey: ['order-cancellations', 'PAYMENT_RECEIVED'] });
     setCancellingReceipt(false);
     const failed = results.find((result) => result.status === 'rejected') as PromiseRejectedResult | undefined;
@@ -1027,7 +1028,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       toast.error(failed.reason?.response?.data?.message || failed.reason?.message || 'No se pudo enviar la solicitud.');
       return false;
     }
-    toast.success('Solicitudes enviadas a Contabilidad. El recibo todavía no está anulado.');
+    toast.success('Solicitud enviada a Contabilidad. El recibo todavía no está anulado.');
     setReceiptToCancel(null);
     return true;
   });
@@ -1728,9 +1729,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         onOpenChange={(open) => { if (!open && !cancellingReceipt) setReceiptToCancel(null); }}
         title="Solicitar anulación del recibo completo"
         description={receiptToCancel
-          ? `Se pedirá anular ${receiptToCancelChildren.length} cobros (${receiptToCancelChildren.map((child) => child.number).join(', ')}) de un recibo por ${formatCurrencyAmount(receiptToCancel.amount || 0, receiptToCancel.currency || baseCurrency)}. El recibo sigue vigente hasta que Contabilidad apruebe cada solicitud.`
+          ? `Se enviará una sola solicitud para anular el recibo ${receiptToCancel.number} completo (${receiptToCancelChildren.length} ${receiptToCancelChildren.length === 1 ? 'cobro' : 'cobros'}) por ${formatCurrencyAmount(receiptToCancel.amount || 0, receiptToCancel.currency || baseCurrency)}. El recibo sigue vigente hasta que Contabilidad la apruebe.`
           : ''}
-        confirmLabel="Enviar solicitudes"
+        confirmLabel="Enviar solicitud"
         cancelLabel="Cancelar"
         variant="destructive"
         loading={cancellingReceipt}
