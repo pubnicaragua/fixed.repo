@@ -13,7 +13,7 @@ import { SalesListToolbar } from './SalesListToolbar';
 import { SalesKpiCard } from './SalesKpiCard';
 import { SalesDateRangeFilter } from './SalesDateRangeFilter';
 import { SaldosFavorDialog } from './SaldosFavorDialog';
-import { NuevaConciliacionDialog } from './NuevaConciliacionDialog';
+import { NuevaConciliacionView } from './NuevaConciliacionView';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { useBranchScope } from '../../hooks/useBranchScope';
@@ -157,6 +157,18 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
 
   const detail = detailQuery.data;
 
+  if (newOpen) {
+    return (
+      <NuevaConciliacionView
+        key={newSession}
+        customers={customersQuery.data || []}
+        initialCustomerId={newCustomerId}
+        onCancel={() => setNewOpen(false)}
+        onCreated={(created) => { setNewOpen(false); void refreshAll(); setDetailId(created.id); }}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <h2 className="nh-module-title text-foreground" data-tour="sales-list-title">Conciliación</h2>
@@ -244,7 +256,6 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
       </div>
 
       <SaldosFavorDialog open={favorOpen} onOpenChange={setFavorOpen} canReconcile={canCreate} onReconcile={(customerId) => openNew(customerId)} />
-      {newOpen && <NuevaConciliacionDialog key={newSession} open={newOpen} onOpenChange={setNewOpen} customers={customersQuery.data || []} initialCustomerId={newCustomerId} onCreated={(created) => { void refreshAll(); setDetailId(created.id); }} />}
 
       <Dialog open={Boolean(detailId)} onOpenChange={(next) => { if (!next) setDetailId(null); }}>
         <DialogContent className="max-h-[92vh] w-[calc(100vw-1rem)] max-w-3xl overflow-y-auto p-4 sm:p-6">

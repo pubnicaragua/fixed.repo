@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { ChevronLeft, Loader2 } from 'lucide-react';
 import { toast } from '@/app/services/toast';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Checkbox } from '../ui/checkbox';
@@ -23,12 +23,11 @@ const LABEL = 'mb-1 block text-[10px] font-black uppercase tracking-widest text-
 
 interface TargetState { mode: ReconciliationMode; amount: string }
 
-export function NuevaConciliacionDialog({ open, onOpenChange, customers, initialCustomerId, onCreated }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+export function NuevaConciliacionView({ customers, initialCustomerId, onCreated, onCancel }: {
   customers: Array<{ id: string; name?: string; companyName?: string | null; code?: string | null }>;
   initialCustomerId?: string;
   onCreated: (reconciliation: Reconciliation) => void;
+  onCancel: () => void;
 }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -44,13 +43,13 @@ export function NuevaConciliacionDialog({ open, onOpenChange, customers, initial
   const [otherUse, setOtherUse] = useState<string | null>(null);
   const [targets, setTargets] = useState<Record<string, TargetState>>({});
   const [saving, setSaving] = useState(false);
-  // El diálogo se monta de nuevo en cada apertura (ver ConciliacionView), así que arranca limpio y con su propia clave de idempotencia.
+  // La vista se monta de nuevo en cada apertura (ver ConciliacionView): arranca limpia y con su propia clave de idempotencia.
   const idempotencyKey = useRef<string>(crypto.randomUUID());
 
   const candidates = useQuery({
     queryKey: ['sales', 'reconciliations', 'candidates', user?.tenantId, customerId, selectedBranchId || ''],
     queryFn: ({ signal }) => reconciliationsService.getCandidates(customerId, selectedBranchId || undefined, signal),
-    enabled: open && Boolean(customerId),
+    enabled: Boolean(customerId),
     staleTime: 0,
   });
   const data = candidates.data;
@@ -115,7 +114,6 @@ export function NuevaConciliacionDialog({ open, onOpenChange, customers, initial
       toast.success(`Conciliación ${created.number} registrada.`);
       await queryClient.invalidateQueries({ queryKey: ['sales'] });
       onCreated(created);
-      onOpenChange(false);
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'No se pudo registrar la conciliación.'));
     } finally {
@@ -127,32 +125,66 @@ export function NuevaConciliacionDialog({ open, onOpenChange, customers, initial
   const diff = round2(summary.originsBase - summary.targetsBase);
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
-      <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-3 overflow-hidden p-4 sm:p-6">
-        <DialogHeader>
-          <DialogTitle>Nueva conciliación</DialogTitle>
-          <DialogDescription>Aplica anticipos y saldos a favor del cliente a sus facturas pendientes. Cada documento conserva la tasa con la que se ingresó.</DialogDescription>
-        </DialogHeader>
+    <div className="space-y-6 animate-in slide-in-from-right duration-300" data-tour="sales-form-title">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <Button variant="ghost" size="icon" onClick={onCancel} disabled={saving} className="rounded-full" aria-label="Volver a conciliaciones"><ChevronLeft className="size-5" /></Button>
+          <div>
+            <h2 className="nh-module-title">Nueva Conciliación</h2>
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">Aplicar anticipos y saldos a favor a facturas pendientes</p>
+          </div>
+        </div>
+        <Button type="button" onClick={() => void submit()} disabled={!data || !summary.valid || saving} data-toolbar-role="primary" className="rounded-xl bg-primary px-6 text-[10px] font-black uppercase tracking-widest text-primary-foreground shadow-xl shadow-primary/20">
+          {saving && <Loader2 className="mr-2 size-4 animate-spin" />}Confirmar conciliación
+        </Button>
+      </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className={LABEL}>Cliente</label>
-              <Combobox value={customerId} onChange={changeCustomer} options={customerOptions} placeholder="Elija el cliente…" searchPlaceholder="Buscar cliente por nombre o código…" ariaLabel="Cliente" className="h-10" />
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card className="rounded-2xl border-border/50" data-tour="sales-form-data">
+          <CardContent className="space-y-3 p-6">
+            <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Información de la conciliación</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className={LABEL}>Cliente</label>
+                <Combobox value={customerId} onChange={changeCustomer} options={customerOptions} placeholder="Elija el cliente…" searchPlaceholder="Buscar cliente por nombre o código…" ariaLabel="Cliente" className="h-10" />
+              </div>
+              <div>
+                <label className={LABEL}>Fecha</label>
+                <DateField value={date} onChange={setDate} className="h-10 w-full" title="Fecha de la conciliación" />
+              </div>
+              <div>
+                <label className={LABEL}>Notas (opcional)</label>
+                <Input value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Motivo o referencia" className="h-10" />
+              </div>
             </div>
-            <div>
-              <label className={LABEL}>Fecha</label>
-              <DateField value={date} onChange={setDate} className="h-10 w-full" title="Fecha de la conciliación" />
+          </CardContent>
+        </Card>
+        <Card className="rounded-2xl border-border/50">
+          <CardContent className="p-6">
+            <p className="mb-3 text-xs font-black uppercase tracking-widest text-muted-foreground">Resumen</p>
+            {data ? (
+          <div className="text-xs" aria-live="polite" data-testid="reconciliation-summary">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div><p className={LABEL}>Saldos a usar ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.originsBase, baseCurrency as any)}</p></div>
+              <div><p className={LABEL}>A aplicar a facturas ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.targetsBase, baseCurrency as any)}</p></div>
+              <div><p className={LABEL}>{diff >= 0 ? 'Sobrante sin usar' : 'Faltante'}</p><p className={`text-base font-black tabular-nums ${diff < -0.01 ? 'text-destructive' : 'text-emerald-600'}`}>{formatExplicitAmount(Math.abs(diff), baseCurrency as any)}</p></div>
             </div>
+            {summary.problems.length > 0 && (summary.originsBase > 0 || summary.targetsBase > 0) && <p role="alert" className="mt-2 text-destructive">{summary.problems[0]}</p>}
+            <p className="mt-2 text-muted-foreground">Cada saldo se descuenta en su moneda y con la tasa con la que se ingresó; la factura se rebaja en la suya. El sobrante queda disponible.</p>
           </div>
 
-          {!customerId && <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Elige un cliente para ver sus saldos a favor y facturas pendientes.</p>}
-          {customerId && candidates.isPending && <div className="space-y-2"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>}
-          {customerId && candidates.isError && <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(candidates.error, 'No se pudo cargar la información del cliente.')} <button type="button" className="underline" onClick={() => void candidates.refetch()}>Reintentar</button></p>}
+            ) : <p className="text-sm text-muted-foreground">Elige un cliente para calcular el resumen.</p>}
+          </CardContent>
+        </Card>
+      </div>
 
-          {data && (
-            <>
-              <section aria-label="Saldos a favor" className="space-y-2">
+      {!customerId && <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Elige un cliente para ver sus saldos a favor y facturas pendientes.</p>}
+      {customerId && candidates.isPending && <div className="space-y-2"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>}
+      {customerId && candidates.isError && <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(candidates.error, 'No se pudo cargar la información del cliente.')} <button type="button" className="underline" onClick={() => void candidates.refetch()}>Reintentar</button></p>}
+
+      {data && (
+        <div className="grid gap-4 lg:grid-cols-2">
+              <Card className="rounded-2xl border-border/50"><CardContent className="space-y-2 p-6"><section aria-label="Saldos a favor" className="space-y-2">
                 <h3 className="text-xs font-black uppercase tracking-widest">1 · Saldos a favor</h3>
                 {!data.advances.length && data.otherFavor.availableBase <= 0.01 && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene saldos a favor disponibles.</p>}
                 {data.advances.map((advance) => {
@@ -188,9 +220,9 @@ export function NuevaConciliacionDialog({ open, onOpenChange, customers, initial
                     )}
                   </div>
                 )}
-              </section>
+              </section></CardContent></Card>
 
-              <section aria-label="Facturas pendientes" className="space-y-2">
+              <Card className="rounded-2xl border-border/50"><CardContent className="space-y-2 p-6"><section aria-label="Facturas pendientes" className="space-y-2">
                 <h3 className="text-xs font-black uppercase tracking-widest">2 · Facturas pendientes</h3>
                 {!data.invoices.length && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene facturas con saldo pendiente.</p>}
                 {data.invoices.map((invoice) => {
@@ -217,35 +249,10 @@ export function NuevaConciliacionDialog({ open, onOpenChange, customers, initial
                     </div>
                   );
                 })}
-              </section>
+              </section></CardContent></Card>
 
-              <div>
-                <label className={LABEL}>Notas (opcional)</label>
-                <Input value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} placeholder="Motivo o referencia de la conciliación" className="h-10" />
-              </div>
-            </>
-          )}
         </div>
-
-        {data && (
-          <div className="rounded-xl border border-border/60 bg-muted/30 p-3 text-xs" aria-live="polite" data-testid="reconciliation-summary">
-            <div className="grid gap-2 sm:grid-cols-3">
-              <div><p className={LABEL}>Saldos a usar ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.originsBase, baseCurrency as any)}</p></div>
-              <div><p className={LABEL}>A aplicar a facturas ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.targetsBase, baseCurrency as any)}</p></div>
-              <div><p className={LABEL}>{diff >= 0 ? 'Sobrante sin usar' : 'Faltante'}</p><p className={`text-base font-black tabular-nums ${diff < -0.01 ? 'text-destructive' : 'text-emerald-600'}`}>{formatExplicitAmount(Math.abs(diff), baseCurrency as any)}</p></div>
-            </div>
-            {summary.problems.length > 0 && (summary.originsBase > 0 || summary.targetsBase > 0) && <p role="alert" className="mt-2 text-destructive">{summary.problems[0]}</p>}
-            <p className="mt-2 text-muted-foreground">Cada saldo se descuenta en su moneda y con la tasa con la que se ingresó; la factura se rebaja en la suya. El sobrante queda disponible.</p>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
-          <Button type="button" onClick={() => void submit()} disabled={!data || !summary.valid || saving} data-toolbar-role="primary">
-            {saving && <Loader2 className="mr-2 size-4 animate-spin" />}Conciliar
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      )}
+    </div>
   );
 }
