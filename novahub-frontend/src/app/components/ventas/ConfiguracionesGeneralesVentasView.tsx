@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Settings2 } from 'lucide-react';
+import { Settings2, Volume2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
@@ -9,6 +9,8 @@ import { getApiErrorMessage } from '../../services/api';
 import { salesGeneralSettingsService, type SalesGeneralSettings } from '../../services/ventas.service';
 import { salesGeneralSettingsQueryKey, useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNotificationVoicePreference } from '../../hooks/useNotificationVoicePreference';
+import type { NotificationVoiceMode } from '../../utils/notificationVoice';
 
 export function ConfiguracionesGeneralesVentasView() {
   const queryClient = useQueryClient();
@@ -21,9 +23,6 @@ export function ConfiguracionesGeneralesVentasView() {
   const freightEnabled = settingsQuery.data?.customerFreightEnabled === true;
   const reconciliationsEnabled = settingsQuery.data?.reconciliationsEnabled === true;
   const crossCurrencyEnabled = settingsQuery.data?.reconciliationAllowCrossCurrency !== false;
-
-  const voiceMode = settingsQuery.data?.notificationVoiceMode ?? 'CHIME';
-  const voiceEnabled = voiceMode !== 'CHIME';
 
   const save = async (changes: Partial<SalesGeneralSettings>) => {
     setSaving(true);
@@ -39,6 +38,7 @@ export function ConfiguracionesGeneralesVentasView() {
   };
 
   return (
+    <>
     <Card className="border-border/50 shadow-sm">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg">
@@ -163,42 +163,74 @@ export function ConfiguracionesGeneralesVentasView() {
             />
           </div>
         )}
-        {settingsQuery.data && (
-          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5">
-            <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                <label htmlFor="sales-notification-voice" className="cursor-pointer text-sm font-semibold">
-                  Voz en las notificaciones
-                </label>
-                <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-                  Al llegar una notificación, además del sonido de aviso, dice en voz alta qué documento es
-                  (por ejemplo: Pago recibido, Orden de venta o Factura). Si está apagado, solo suena el aviso.
-                </p>
-              </div>
-              <Switch
-                id="sales-notification-voice"
-                className="shrink-0"
-                checked={voiceEnabled}
-                disabled={saving || settingsQuery.isLoading}
-                onCheckedChange={(value) => void save({ notificationVoiceMode: value ? 'BASIC' : 'CHIME' })}
-                aria-label="Habilitar voz en las notificaciones"
-              />
-            </div>
-            {voiceEnabled && (
-              <div className="flex min-w-0 flex-col gap-2 sm:max-w-md">
-                <label htmlFor="sales-notification-voice-detail" className="text-sm font-medium">Qué dice la voz</label>
-                <select
-                  id="sales-notification-voice-detail"
-                  className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-                  value={voiceMode}
-                  disabled={saving || settingsQuery.isLoading}
-                  onChange={(event) => void save({ notificationVoiceMode: event.target.value as SalesGeneralSettings['notificationVoiceMode'] })}
-                >
-                  <option value="BASIC">Solo el tipo de documento (Pago recibido)</option>
-                  <option value="DETAIL">Con detalle (Pago recibido nuevo, Factura anulada…)</option>
-                </select>
-              </div>
-            )}
+      </CardContent>
+    </Card>
+    <NotificationVoiceCard />
+    </>
+  );
+}
+
+/** Preferencia personal: cada usuario decide cómo suenan sus notificaciones; no cambia nada para los demás. */
+function NotificationVoiceCard() {
+  const voice = useNotificationVoicePreference();
+  const [saving, setSaving] = useState(false);
+  const voiceEnabled = voice.mode !== 'CHIME';
+  const change = async (next: NotificationVoiceMode) => {
+    setSaving(true);
+    try {
+      await voice.save(next);
+      toast.success('Tu preferencia de voz se guardó.');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'No se pudo guardar tu preferencia de voz.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Card className="mt-4 border-border/50 shadow-sm">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <Volume2 className="size-5 shrink-0 text-primary" /> Mis notificaciones
+        </CardTitle>
+        <p className="text-sm text-muted-foreground">Esta preferencia es solo tuya: no cambia lo que escuchan los demás usuarios ni la sucursal.</p>
+      </CardHeader>
+      <CardContent className="flex min-w-0 flex-col gap-4">
+        {voice.isError && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+            No se pudo cargar tu preferencia de voz.
+            <Button variant="outline" size="sm" onClick={() => void voice.refetch()}>Reintentar</Button>
+          </div>
+        )}
+        <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <label htmlFor="user-notification-voice" className="cursor-pointer text-sm font-semibold">Voz en las notificaciones</label>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+              Al llegar una notificación, además del sonido de aviso, dice en voz alta qué documento es
+              (por ejemplo: Pago recibido, Orden de venta o Factura). Si está apagado, solo suena el aviso.
+            </p>
+          </div>
+          <Switch
+            id="user-notification-voice"
+            className="shrink-0"
+            checked={voiceEnabled}
+            disabled={saving || voice.isLoading}
+            onCheckedChange={(value) => void change(value ? 'BASIC' : 'CHIME')}
+            aria-label="Habilitar voz en mis notificaciones"
+          />
+        </div>
+        {voiceEnabled && (
+          <div className="flex min-w-0 flex-col gap-2 sm:max-w-md">
+            <label htmlFor="user-notification-voice-detail" className="text-sm font-medium">Qué dice la voz</label>
+            <select
+              id="user-notification-voice-detail"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+              value={voice.mode}
+              disabled={saving || voice.isLoading}
+              onChange={(event) => void change(event.target.value as NotificationVoiceMode)}
+            >
+              <option value="BASIC">Solo el tipo de documento (Pago recibido)</option>
+              <option value="DETAIL">Con detalle (Pago recibido nuevo, Factura anulada…)</option>
+            </select>
           </div>
         )}
       </CardContent>

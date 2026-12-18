@@ -10,6 +10,8 @@ export interface UserViewPreferenceValues {
   columnOrders?: Record<string, string[]>;
   accountOrders?: Record<string, string[]>;
   itemPositions?: Record<string, string>;
+  /** Voz de las notificaciones: DETAIL, BASIC o CHIME (solo sonido). */
+  notificationVoiceMode?: 'DETAIL' | 'BASIC' | 'CHIME';
 }
 
 export interface UserViewPreferenceResponse {

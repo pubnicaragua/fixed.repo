@@ -375,8 +375,6 @@ export interface SalesGeneralSettings {
   paymentWithholdingsEnabled: boolean;
   /** Permite marcar qué clientes llevan flete; el reporte de trazabilidad calcula el flete solo para ellos. Apagado por defecto. */
   customerFreightEnabled: boolean;
-  /** Aviso hablado de notificaciones: DETAIL (tipo y acción), BASIC (tipo de documento) o CHIME (solo sonido). */
-  notificationVoiceMode: 'DETAIL' | 'BASIC' | 'CHIME';
   /** Habilita la vista Conciliación (anticipos y saldos a favor aplicados a facturas). Apagado por defecto. */
   reconciliationsEnabled: boolean;
   /** Permite conciliar entre monedas distintas. Encendido por defecto. */

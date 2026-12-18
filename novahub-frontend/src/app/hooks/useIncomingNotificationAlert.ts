@@ -2,7 +2,7 @@ import { createElement, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNotifications } from './useNotifications';
 import { playNotificationSound, setNotificationVoiceMode, setSpokenCompany } from '../utils/notificationSound';
-import { useSalesGeneralSettings } from './useSalesGeneralSettings';
+import { useNotificationVoicePreference } from './useNotificationVoicePreference';
 import { useEnabledTenantFeatures } from './useEnabledTenantFeatures';
 import { useAuth } from '../contexts/AuthContext';
 import { getNotificationActorId, subscribeToNotificationEvents } from '../services/notifications.service';
@@ -28,7 +28,7 @@ export function useIncomingNotificationAlert() {
   useEffect(() => {
     setSpokenCompany(speaksDinico ? 'Dinico' : '');
   }, [speaksDinico]);
-  const voiceMode = useSalesGeneralSettings().data?.notificationVoiceMode;
+  const { mode: voiceMode } = useNotificationVoicePreference();
   useEffect(() => {
     setNotificationVoiceMode(voiceMode);
   }, [voiceMode]);
