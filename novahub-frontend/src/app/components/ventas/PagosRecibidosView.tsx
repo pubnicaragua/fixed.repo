@@ -1066,7 +1066,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : 'Anticipo')}</span>
           {(documentNumber || (row as any).receiptInvoices || row.balanceApplicationType !== 'GENERAL_BALANCE') && paymentReference && <span className="text-[10px] text-muted-foreground">Ref. {paymentReference} · {methodText}</span>}
-          {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
+          {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {voidedOriginalAmount(row) > 0 ? <span className="line-through text-muted-foreground">{formatCurrencyAmount(voidedOriginalAmount(row), row.currency || baseCurrency)}</span> : formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
           {remissions.length > 0 && <span className="max-w-[220px] whitespace-normal break-words text-[10px] text-muted-foreground">Remisión: {remissions.join(', ')}</span>}
         </div>
       );
@@ -1079,7 +1079,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           return (
             <div className="flex min-w-0 flex-col gap-1">
               <Badge className="w-fit border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">{receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas'}</Badge>
-              {receiptInvoices.map((item) => <span key={`${item.kind}:${item.number}`} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {formatCurrencyAmount(item.amount, row.currency || baseCurrency)}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
+              {receiptInvoices.map((item) => <span key={`${item.kind}:${item.number}`} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span className="line-through" title="Anulado · no aplicado">{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
               {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
