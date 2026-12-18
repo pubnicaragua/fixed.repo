@@ -1224,6 +1224,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     : activeSummary?.currencyBreakdown || [];
 
   const detailDocument = detailPayment?.invoice || detailPayment?.creditNote?.invoice || detailPayment?.creditNote;
+  const detailIsInvoice = Boolean(detailPayment?.invoice || detailPayment?.creditNote?.invoice);
+  const detailDocumentLabel = detailIsInvoice ? 'de la factura' : 'del crédito';
   const detailCharges = getSalesAdditionalCharges(detailDocument).filter((charge) => charge.amount > 0.001);
   const detailTotal = Number(detailDocument?.total || 0);
   const detailBalance = Math.max(0, Number(detailDocument?.balance ?? detailTotal - Number(detailDocument?.amountPaid || 0)));
@@ -1604,12 +1606,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           {detailPayment && (
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6" data-tour="sales-payment-detail-data">
               <div className="rounded-2xl border border-primary/20 bg-primary/[0.06] p-4">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto recibido</p>
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto recibido en este recibo</p>
                 <p className="mt-1 text-3xl font-black tabular-nums text-primary">{displayMode !== 'ORIGINAL' && displayCurrency === baseCurrency && detailPayment.currency !== baseCurrency && Number((detailPayment as any).baseAmount) > 0 ? formatConvertedAmount(Number((detailPayment as any).baseAmount), baseCurrency, 1) : formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground">
                   <Badge className="border-none bg-primary/10 text-primary">{isVoidedReceipt(detailPayment) ? 'Anulado' : detailIsCreditSettled ? 'Cancelado' : 'Registrado'}</Badge>
                   <Badge variant="outline" className="border-primary/20 text-primary">{detailPayment.paymentLabel || 'Pago único'}</Badge>
-                  {detailDocumentStatus && <Badge variant="outline" className="border-primary/30 text-primary">Estado: {formatPaymentStatus(detailDocumentStatus)}</Badge>}
+                  {detailDocumentStatus && <Badge variant="outline" className="border-primary/30 text-primary">Estado {detailDocumentLabel}: {formatPaymentStatus(detailDocumentStatus)}</Badge>}
                   <span>Moneda: {currencyLabels[String(detailPayment.currency || baseCurrency).toUpperCase()] || 'No especificada'}</span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -1635,10 +1637,19 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       const child = (detailPayment.payments || []).find((part) => part.invoice?.number === item.number);
                       return (
                         <div key={item.number} className="rounded-xl border border-border/50 bg-background/70 p-3">
-                          <div className="flex items-center justify-between gap-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                             <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.concept === 'CANCELA' ? 'Cancela la factura' : 'Abona a la factura'}</span></span>
-                            <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                            <div className="shrink-0 text-right">
+                              <span className="block text-[10px] text-muted-foreground">Monto aplicado en este recibo</span>
+                              <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                            </div>
                           </div>
+                          {child?.invoice?.total != null && (
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+                              <span className="text-muted-foreground">Monto total de la factura</span>
+                              <span className="font-semibold tabular-nums">{formatConvertedAmount(Number(child.invoice.total), child.invoice.currency, child.invoice.exchangeRate)}</span>
+                            </div>
+                          )}
                           {child && (
                             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
                               <span>{paymentMethodLabel(String(child.method || '').toUpperCase())}</span>
@@ -1685,7 +1696,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
 
               {showDetailFinancials && detailDocument && !(detailPayment as any).receiptInvoices && (
                 <div className="space-y-3 rounded-2xl border border-primary/15 bg-primary/[0.03] p-4">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Resumen del documento</p>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Resumen {detailDocumentLabel} {detailDocument.number}</p>
                   <div className="space-y-2 text-sm">
                     {detailFinancialRows.map((row) => (
                       <div key={row.label} className="flex items-center justify-between gap-4">
@@ -1694,9 +1705,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       </div>
                     ))}
                     <div className="border-t border-border/50 pt-2">
-                      <div className="flex items-center justify-between gap-4"><span className="font-black">Monto total</span><span className="font-black tabular-nums text-primary">{formatConvertedAmount(detailTotal, detailCurrency, detailRate)}</span></div>
-                      <div className="mt-2 flex items-center justify-between gap-4"><span className="text-muted-foreground">Abonado</span><span className="font-semibold tabular-nums text-emerald-600">{formatConvertedAmount(detailPaid, detailCurrency, detailRate)}</span></div>
-                      <div className="mt-2 flex items-center justify-between gap-4"><span className="text-muted-foreground">Saldo pendiente</span><span className={cn('font-semibold tabular-nums', detailBalance > 0.001 ? 'text-amber-600' : 'text-emerald-600')}>{formatConvertedAmount(detailBalance, detailCurrency, detailRate)}</span></div>
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><span className="font-black">Monto total {detailDocumentLabel}</span><span className="font-black tabular-nums text-primary">{formatConvertedAmount(detailTotal, detailCurrency, detailRate)}</span></div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><span className="text-muted-foreground">Total abonado acumulado</span><span className="font-semibold tabular-nums text-emerald-600">{formatConvertedAmount(detailPaid, detailCurrency, detailRate)}</span></div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1"><span className="text-muted-foreground">Saldo pendiente actual</span><span className={cn('font-semibold tabular-nums', detailBalance > 0.001 ? 'text-amber-600' : 'text-emerald-600')}>{formatConvertedAmount(detailBalance, detailCurrency, detailRate)}</span></div>
                     </div>
                   </div>
                 </div>

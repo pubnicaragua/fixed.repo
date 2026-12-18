@@ -160,6 +160,7 @@ export function DinicoFormButton(props: Props) {
   const [drags, setDrags] = useState(0);
   // Datos del recibo corregidos a mano antes de imprimir; no cambian el pago registrado.
   const [edits, setEdits] = useState<Partial<ReceiptFormData>>({});
+  const [receiptNumberEdit, setReceiptNumberEdit] = useState<{ source: string; value: string } | null>(null);
   // El último concepto que se escribe queda como plantilla: «CANCELA FACTURA {factura}» sirve para los próximos recibos.
   const [conceptTemplate, setConceptTemplate] = useState<string>(() => {
     try { return localStorage.getItem(CONCEPT_TEMPLATE_KEY) || ''; } catch { return ''; }
@@ -189,7 +190,7 @@ export function DinicoFormButton(props: Props) {
     }).catch(() => undefined);
     return () => { live = false; };
   }, [missingBank, bankIds]);
-  // Último recibo de caja impreso: el siguiente se propone solo (0031930 → 0031931) y se puede cambiar antes de imprimir.
+  // Solo se propone el siguiente número del talonario si el recibo aún no tiene número asignado.
   const [lastReceipt, setLastReceipt] = useState<string>(() => {
     try { return localStorage.getItem(LAST_RECEIPT_KEY) || ''; } catch { return ''; }
   });
@@ -202,10 +203,18 @@ export function DinicoFormButton(props: Props) {
     return () => { live = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.kind]);
-  const proposedReceiptNumber = nextReceiptNumber(lastReceipt) || (props.kind === 'receipt' ? props.data.number : '');
+  const assignedReceiptNumber = props.kind === 'receipt' ? props.data.number : '';
+  const proposedReceiptNumber = assignedReceiptNumber || nextReceiptNumber(lastReceipt);
   const receiptBase = (props.kind === 'receipt'
     ? { ...props.data, number: proposedReceiptNumber, bankName: props.data.bankName || resolvedBank, concept: applyConceptTemplate(conceptTemplate, props.data.concept) }
     : null) as ReceiptFormData;
+  const currentReceipt = {
+    ...receiptBase,
+    ...edits,
+    number: assignedReceiptNumber
+      ? (open && receiptNumberEdit?.source === assignedReceiptNumber ? receiptNumberEdit.value : assignedReceiptNumber)
+      : edits.number ?? proposedReceiptNumber,
+  };
   const editsKey = `nh-dinico-receipt-edits:${props.data.number}`;
   useEffect(() => {
     if (props.kind !== 'receipt') return;
@@ -237,12 +246,13 @@ export function DinicoFormButton(props: Props) {
   useEffect(() => {
     if (preview) void showPreview();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, edits]);
+  }, [settings, edits, currentReceipt.number]);
   if (!enabled) return null;
   const title = props.kind === 'invoice' ? 'Factura oficial de caja' : props.kind === 'receipt' ? 'Recibo oficial de caja' : props.data.kind === 'credit' ? 'Nota de crédito oficial' : 'Nota de débito oficial';
   // Al abrir un recibo se aplica la configuración favorita de su forma de pago, si la hay.
   const receiptGroup = props.kind === 'receipt' ? methodGroup(String((props.data.methods?.length ? props.data.methods : [props.data.method])[0] || '')) : '';
   const openDialog = () => {
+    setReceiptNumberEdit(null);
     const favorite = receiptGroup ? readFavorite('receipt', receiptGroup) : null;
     setSettings(favorite ? { ...defaultSettings(props.kind), ...favorite } as FormSettings : readSettings(props.kind));
     setDrags((n) => n + 1);
@@ -269,8 +279,8 @@ export function DinicoFormButton(props: Props) {
     const settings = settingsToPrint;
     const full = settings.mode === 'FULL';
     const logo = full ? await asDataUrl(logoUrl) : '';
-    const pages = props.kind === 'invoice' ? buildInvoicePages(assignedNumber ? { ...props.data, number: assignedNumber } : props.data, full, settings, logo) : props.kind === 'receipt' ? buildReceiptPages({ ...receiptBase, ...edits }, full, settings, logo) : buildNotePages(props.data, full, settings, logo);
-    return buildPrintDocument(pages, settings, `${title} ${assignedNumber || props.data.number}`);
+    const pages = props.kind === 'invoice' ? buildInvoicePages(assignedNumber ? { ...props.data, number: assignedNumber } : props.data, full, settings, logo) : props.kind === 'receipt' ? buildReceiptPages(currentReceipt, full, settings, logo) : buildNotePages(props.data, full, settings, logo);
+    return buildPrintDocument(pages, settings, `${title} ${assignedNumber || (props.kind === 'receipt' ? currentReceipt.number : props.data.number)}`);
   };
   const printTest = () => printHtml(buildPrintDocument([buildTestSheet(settings.widthMm, settings.heightMm)], settings, 'Hoja de prueba', { width: settings.widthMm, height: settings.heightMm }));
   const showPreview = async () => {
@@ -297,7 +307,7 @@ export function DinicoFormButton(props: Props) {
   // El editor dibuja también el diseño original (marcos y rótulos) para acomodar cada dato sin adivinar; al imprimir en papel prellenado solo salen los datos.
   const editorPages = !open || settings.mode !== 'DATA_ONLY' ? []
     : props.kind === 'invoice' ? buildInvoicePages(props.data, false, { ...settings, guide: true }, logoUrl).slice(0, 1)
-    : props.kind === 'receipt' ? buildReceiptPages({ ...receiptBase, ...edits }, false, { ...settings, guide: true }, logoUrl)
+    : props.kind === 'receipt' ? buildReceiptPages(currentReceipt, false, { ...settings, guide: true }, logoUrl)
     : props.kind === 'note' ? buildNotePages(props.data, false, { ...settings, guide: true }, logoUrl).slice(0, 1)
     : [];
   const editorHtml = editorPages.length ? buildPrintDocument(editorPages, { ...settings, rotation: 0, rotate180: false }, title) : '';
@@ -311,10 +321,10 @@ export function DinicoFormButton(props: Props) {
       const assigned = props.resolveNumber ? await props.resolveNumber() : '';
       printHtml(await buildHtml(current, assigned));
       if (props.kind === 'receipt') {
-        // El número usado queda como último impreso y se conserva para reimprimir este mismo recibo.
-        const used = String({ ...receiptBase, ...edits }.number || '').trim();
+        // Un recibo numerado por el ERP recupera siempre su número registrado al volver a abrirlo.
+        const used = String(currentReceipt.number || '').trim();
         if (used) {
-          saveEdits({ ...edits, number: used });
+          if (!assignedReceiptNumber) saveEdits({ ...edits, number: used });
           setLastReceipt(used);
           try { localStorage.setItem(LAST_RECEIPT_KEY, used); } catch { /* sin almacenamiento */ }
           saveRemoteSetting('receipt-last', { last: used });
@@ -350,7 +360,7 @@ export function DinicoFormButton(props: Props) {
             </NativeSelect>
           </label>
           {props.kind === 'receipt' && (() => {
-            const current = { ...receiptBase, ...edits };
+            const current = currentReceipt;
             const chosen = new Set((current.methods?.length ? current.methods : [current.method]).map(methodGroup));
             const toggle = (group: string, code: string) => {
               const next = new Set(chosen);
@@ -362,7 +372,11 @@ export function DinicoFormButton(props: Props) {
               <div className="space-y-2 rounded-xl border border-border/60 p-3" data-testid="receipt-edits">
                 <p className="text-xs font-bold">Datos del recibo (solo para esta impresión)</p>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="col-span-2 block text-xs font-semibold">N.º de recibo (siguiente del talonario; puedes cambiarlo)<Input value={current.number} onChange={(event) => saveEdits({ ...edits, number: event.target.value })} className="mt-1 h-9" data-testid="receipt-number" /></label>
+                  <label className="col-span-2 block text-xs font-semibold">{assignedReceiptNumber ? 'N.º de recibo asignado (editable para esta impresión)' : 'N.º de recibo (siguiente del talonario; puedes cambiarlo)'}<Input value={current.number} onChange={(event) => {
+                    const value = event.target.value;
+                    if (assignedReceiptNumber) setReceiptNumberEdit({ source: assignedReceiptNumber, value });
+                    else saveEdits({ ...edits, number: value });
+                  }} className="mt-1 h-9" data-testid="receipt-number" /></label>
                   <label className="col-span-2 block text-xs font-semibold">Recibí de<Input value={current.customer} onChange={(event) => saveEdits({ ...edits, customer: event.target.value })} className="mt-1 h-9" /></label>
                   <label className="col-span-2 block text-xs font-semibold">En concepto de<Input value={current.concept} onChange={(event) => { saveEdits({ ...edits, concept: event.target.value }); saveConceptTemplate(event.target.value); }} className="mt-1 h-9" /></label>
                   <label className="block text-xs font-semibold">Monto<Input type="number" step="0.01" value={current.amount} onChange={(event) => saveEdits({ ...edits, amount: Number(event.target.value) })} className="mt-1 h-9"  currencyPrecision/></label>
