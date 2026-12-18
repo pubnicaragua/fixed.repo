@@ -1050,7 +1050,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         voidedOriginalAmount(row) > 0 ? (
           <span className="flex flex-col">
             <span className="text-[13px] font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(row), row.currency, row.exchangeRate)}</span>
-            <span className="text-[9px] font-black uppercase tracking-wider text-rose-600">Anulado · no aplicado</span>
+            <span className="text-[9px] font-black uppercase tracking-wider text-rose-600">Anulado</span>
           </span>
         ) : (
         <span className="text-[13px] font-black tabular-nums text-emerald-500">
@@ -1079,7 +1079,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           return (
             <div className="flex min-w-0 flex-col gap-1">
               <Badge className="w-fit border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">{receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas'}</Badge>
-              {receiptInvoices.map((item) => <span key={`${item.kind}:${item.number}`} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span className="line-through" title="Anulado · no aplicado">{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
+              {receiptInvoices.map((item) => <span key={`${item.kind}:${item.number}`} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span className="line-through">{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
               {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
@@ -1566,7 +1566,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               <div className="rounded-2xl border border-primary/20 bg-primary/[0.06] p-4">
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto recibido en este recibo</p>
                 {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0 && (
-                  <p className="mt-1 text-3xl font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)} <span className="text-[10px] font-black uppercase no-underline tracking-wider text-rose-600">Anulado · no aplicado</span></p>
+                  <p className="mt-1 text-3xl font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)} <span className="text-[10px] font-black uppercase no-underline tracking-wider text-rose-600">Anulado</span></p>
                 )}
                 <p className={`mt-1 text-3xl font-black tabular-nums text-primary${isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0 ? ' hidden' : ''}`}>{displayMode !== 'ORIGINAL' && displayCurrency === baseCurrency && detailPayment.currency !== baseCurrency && Number((detailPayment as any).baseAmount) > 0 ? formatConvertedAmount(Number((detailPayment as any).baseAmount), baseCurrency, 1) : formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground">
@@ -1576,7 +1576,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   <span>Moneda: {currencyLabels[String(detailPayment.currency || baseCurrency).toUpperCase()] || 'No especificada'}</span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {(detailPayment as any).receiptInvoices && canPerform('SALES_PAYMENTS', 'cancel') && (
+                  {(detailPayment as any).receiptInvoices && !isVoidedReceipt(detailPayment) && canPerform('SALES_PAYMENTS', 'cancel') && (
                     <Button type="button" variant="outline" size="sm" className="rounded-xl border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-50" onClick={() => { setReceiptCancelReason('Facturas incorrectas'); setReleaseReceiptNumber(false); setReceiptToCancel(detailPayment); }}>
                       Solicitar anulación del recibo completo
                     </Button>
@@ -1591,7 +1591,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       </Button>
                     );
                   })()}
-                  {!(detailPayment.payments && detailPayment.payments.length > 1) && Number(detailPayment.amount || 0) > 0 && <RequestOrderCancellationButton documentType="PAYMENT_RECEIVED" documentId={detailPayment.id} documentNumber={detailPayment.number} />}
+                  {!(detailPayment.payments && detailPayment.payments.length > 1) && !isVoidedReceipt(detailPayment) && Number(detailPayment.amount || 0) > 0 && <RequestOrderCancellationButton documentType="PAYMENT_RECEIVED" documentId={detailPayment.id} documentNumber={detailPayment.number} />}
                   {canPerform('SALES_PAYMENTS', 'export') && <DinicoFormButton kind="receipt" data={groupedReceiptData(detailPayment, data, detailPayment.customer?.name || customers.find((customer) => customer.id === detailPayment.customerId)?.name || '', baseCurrency)} />}
                   {canPerform('SALES_PAYMENTS', 'export') && <SalesActionTooltip label={`Imprimir comprobante del pago ${detailPayment.number}`}><span className="inline-flex"><PdfDownloadButton onDownload={(format) => { void handleExportPDF(detailPayment, format); }} includePageSizes includeRoll label="Imprimir" action="print" /></span></SalesActionTooltip>}
                 </div>
@@ -1616,7 +1616,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                             <div className="shrink-0 text-right">
                               <span className="block text-[10px] text-muted-foreground">Monto aplicado en este recibo</span>
                               {Number(item.amount || 0) === 0 && children.some((part) => Number(part.cancelledAmount || 0) > 0)
-                                ? <span className="font-black tabular-nums text-muted-foreground line-through" title="Anulado · no aplicado">{formatConvertedAmount(children.reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                                ? <span className="font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(children.reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
                                 : <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>}
                             </div>
                           </div>
@@ -1642,7 +1642,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
                     <span className="font-black">Total del recibo</span>
                     {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0
-                      ? <span className="font-black tabular-nums text-muted-foreground line-through" title="Anulado · no aplicado">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                      ? <span className="font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)}</span>
                       : <span className="font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>}
                   </div>
                 </div>
@@ -1660,7 +1660,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                         <div className="flex items-center justify-between gap-3 text-xs">
                           <span className="font-black">{paymentMethodLabel(String(child.method || '').toUpperCase())}</span>
                           {Number(child.amount || 0) === 0 && Number(child.cancelledAmount || 0) > 0
-                            ? <span className="font-black tabular-nums text-muted-foreground line-through" title="Anulado · no aplicado">{formatConvertedAmount(Number(child.cancelledAmount), child.currency, child.exchangeRate)}</span>
+                            ? <span className="font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(Number(child.cancelledAmount), child.currency, child.exchangeRate)}</span>
                             : <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(child.amount || 0), child.currency, child.exchangeRate)}</span>}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
