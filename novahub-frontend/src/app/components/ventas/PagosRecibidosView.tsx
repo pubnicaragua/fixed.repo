@@ -1049,7 +1049,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       key: 'amount', header: 'Monto', width: '150px', headerExtra: <ColumnFilterMenu label="Monto" sort={colFilters.state.amount?.sort || null} onSort={(sort) => colFilters.setSort('amount', sort)} />, render: (val, row) => (
         voidedOriginalAmount(row) > 0 ? (
           <span className="flex flex-col">
-            <span className="text-[13px] font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(row), row.currency, row.exchangeRate)}</span>
+            <span className="text-[13px] font-black tabular-nums text-muted-foreground">{formatConvertedAmount(voidedOriginalAmount(row), row.currency, row.exchangeRate)}</span>
             <span className="text-[9px] font-black uppercase tracking-wider text-rose-600">Anulado</span>
           </span>
         ) : (
@@ -1066,7 +1066,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : 'Anticipo')}</span>
           {(documentNumber || (row as any).receiptInvoices || row.balanceApplicationType !== 'GENERAL_BALANCE') && paymentReference && <span className="text-[10px] text-muted-foreground">Ref. {paymentReference} · {methodText}</span>}
-          {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {voidedOriginalAmount(row) > 0 ? <span className="line-through text-muted-foreground">{formatCurrencyAmount(voidedOriginalAmount(row), row.currency || baseCurrency)}</span> : formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
+          {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {voidedOriginalAmount(row) > 0 ? <span className="text-muted-foreground">{formatCurrencyAmount(voidedOriginalAmount(row), row.currency || baseCurrency)}</span> : formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
           {remissions.length > 0 && <span className="max-w-[220px] whitespace-normal break-words text-[10px] text-muted-foreground">Remisión: {remissions.join(', ')}</span>}
         </div>
       );
@@ -1566,7 +1566,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               <div className="rounded-2xl border border-primary/20 bg-primary/[0.06] p-4">
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto recibido en este recibo</p>
                 {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0 && (
-                  <p className="mt-1 text-3xl font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)} <span className="text-[10px] font-black uppercase no-underline tracking-wider text-rose-600">Anulado</span></p>
+                  <p className="mt-1 text-3xl font-black tabular-nums text-muted-foreground">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)} <span className="text-[10px] font-black uppercase no-underline tracking-wider text-rose-600">Anulado</span></p>
                 )}
                 <p className={`mt-1 text-3xl font-black tabular-nums text-primary${isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0 ? ' hidden' : ''}`}>{displayMode !== 'ORIGINAL' && displayCurrency === baseCurrency && detailPayment.currency !== baseCurrency && Number((detailPayment as any).baseAmount) > 0 ? formatConvertedAmount(Number((detailPayment as any).baseAmount), baseCurrency, 1) : formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground">
@@ -1616,7 +1616,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                             <div className="shrink-0 text-right">
                               <span className="block text-[10px] text-muted-foreground">Monto aplicado en este recibo</span>
                               {Number(item.amount || 0) === 0 && children.some((part) => Number(part.cancelledAmount || 0) > 0)
-                                ? <span className="font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(children.reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                                ? <span className="font-black tabular-nums text-muted-foreground">{formatConvertedAmount(children.reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0), detailPayment.currency, detailPayment.exchangeRate)}</span>
                                 : <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(item.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>}
                             </div>
                           </div>
@@ -1642,7 +1642,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
                     <span className="font-black">Total del recibo</span>
                     {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0
-                      ? <span className="font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)}</span>
+                      ? <span className="font-black tabular-nums text-muted-foreground">{formatConvertedAmount(voidedOriginalAmount(detailPayment), detailPayment.currency, detailPayment.exchangeRate)}</span>
                       : <span className="font-black tabular-nums text-primary">{formatConvertedAmount(Number(detailPayment.amount || 0), detailPayment.currency, detailPayment.exchangeRate)}</span>}
                   </div>
                 </div>
@@ -1660,7 +1660,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                         <div className="flex items-center justify-between gap-3 text-xs">
                           <span className="font-black">{paymentMethodLabel(String(child.method || '').toUpperCase())}</span>
                           {Number(child.amount || 0) === 0 && Number(child.cancelledAmount || 0) > 0
-                            ? <span className="font-black tabular-nums text-muted-foreground line-through">{formatConvertedAmount(Number(child.cancelledAmount), child.currency, child.exchangeRate)}</span>
+                            ? <span className="font-black tabular-nums text-muted-foreground">{formatConvertedAmount(Number(child.cancelledAmount), child.currency, child.exchangeRate)}</span>
                             : <span className="font-black tabular-nums text-emerald-600">{formatConvertedAmount(Number(child.amount || 0), child.currency, child.exchangeRate)}</span>}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
