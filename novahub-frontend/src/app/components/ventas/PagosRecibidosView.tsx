@@ -21,6 +21,7 @@ import { ViewLayoutSelect } from '../ui/ViewLayoutSelect';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 import { customerLoansService, paymentsService, type PaymentKpiSummary } from '../../services/ventas.service';
 import { useSalesIntegrationPolicy } from '../../hooks/useSalesIntegrationPolicy';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { toast } from '@/app/services/toast';
 import { api } from '../../services/api';
 import type { PaymentReceived, PaymentSourceFilter, Customer, Invoice, CreditNote, SalesPaginationControls } from '../../types';
@@ -169,6 +170,7 @@ const paymentDocumentNumber = (payment: PaymentReceived) =>
 export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, customers = [], credits = [], loansEnabled, paymentSource, onPaymentSourceChange, pagination, onSearchChange, dateFrom = '', dateTo = '', selectedBranchId, onDateRangeChange, salesAlert }: PagosRecibidosViewProps) {
   const guard = useSingleFlight();
   const customerAdvances = useEnabledTenantFeatures().has('SALES_CUSTOMER_ADVANCES');
+  const allowCreditWithoutCustomerLimit = useSalesGeneralSettings().data?.allowCreditWithoutCustomerLimit === true;
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, convertBetweenCurrencies, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
   const queryClient = useQueryClient();
@@ -486,8 +488,14 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       return Math.max(0, Number((creditLimitBase - debtWithoutInvoice).toFixed(getCurrencyDecimalPlaces())));
     })()
     : 0;
+  // Con «Permitir crédito sin límite configurado» activo, un cliente sin límite (0) puede dejar saldo pendiente.
+  const paymentCustomerLimit = (customers.find((item) => item.id === (linkedPaymentDocument as any)?.customerId) as any)?.creditLimit
+    ?? (linkedPaymentDocument as any)?.customer?.creditLimit;
+  const paymentCreditLimitOptional = allowCreditWithoutCustomerLimit
+    && paymentCustomerLimit !== undefined && paymentCustomerLimit !== null && Number(paymentCustomerLimit) <= 0;
   const paymentPartialCreditFits = !linkedPaymentDocument
     || !localDoc?.invoiceId
+    || paymentCreditLimitOptional
     || Boolean(linkedLoanId)
     || paymentHasActiveCredit
     || paymentRemainingBase <= paymentCreditAvailableBase + 0.01;
