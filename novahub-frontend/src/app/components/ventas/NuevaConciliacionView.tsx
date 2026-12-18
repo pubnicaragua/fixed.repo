@@ -53,6 +53,11 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     staleTime: 0,
   });
   const data = candidates.data;
+  const nextNumber = useQuery({
+    queryKey: ['sales', 'reconciliations', 'next-number', user?.tenantId],
+    queryFn: ({ signal }) => reconciliationsService.getNextNumber(signal),
+    staleTime: 0,
+  });
 
   const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setOtherUse(null); setTargets({}); idempotencyKey.current = crypto.randomUUID(); };
 
@@ -144,6 +149,11 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
           <CardContent className="space-y-3 p-6">
             <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Información de la conciliación</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[0.05] p-3 text-xs sm:col-span-2" data-testid="reconciliation-next-number">
+                <span className="font-black uppercase tracking-widest text-muted-foreground">N° de conciliación</span>
+                <span className="font-mono text-sm font-black text-primary">{nextNumber.data?.number || (nextNumber.isError ? 'Automático' : '…')}</span>
+                <span className="w-full text-[10px] text-muted-foreground">Se asigna al confirmar. Si otro usuario concilia antes, tomará el siguiente de la serie.</span>
+              </div>
               <div className="sm:col-span-2">
                 <label className={LABEL}>Cliente</label>
                 <Combobox value={customerId} onChange={changeCustomer} options={customerOptions} placeholder="Elija el cliente…" searchPlaceholder="Buscar cliente por nombre o código…" ariaLabel="Cliente" className="h-10" />

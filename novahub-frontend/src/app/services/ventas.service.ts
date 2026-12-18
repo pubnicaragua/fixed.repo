@@ -379,7 +379,29 @@ export interface SalesGeneralSettings {
   reconciliationsEnabled: boolean;
   /** Permite conciliar entre monedas distintas. Encendido por defecto. */
   reconciliationAllowCrossCurrency: boolean;
+  /** Qué muestra el comprobante imprimible de las conciliaciones (toda la empresa). */
+  reconciliationPrintConfig: ReconciliationPrintConfig;
 }
+
+export interface ReconciliationPrintConfig {
+  showCompanyName: boolean;
+  showCustomer: boolean;
+  showStatus: boolean;
+  showNotes: boolean;
+  showOrigin: boolean;
+  showExchangeRate: boolean;
+  showPaymentNumber: boolean;
+  showOriginalAmounts: boolean;
+  showSignatures: boolean;
+  paperSize: 'A4' | 'LETTER' | 'HALF_LETTER';
+  headerText: string;
+  footerText: string;
+}
+
+export const DEFAULT_RECONCILIATION_PRINT_CONFIG: ReconciliationPrintConfig = {
+  showCompanyName: true, showCustomer: true, showStatus: true, showNotes: true, showOrigin: true, showExchangeRate: true,
+  showPaymentNumber: true, showOriginalAmounts: true, showSignatures: false, paperSize: 'A4', headerText: '', footerText: '',
+};
 
 export const salesGeneralSettingsService = {
   get: () => api.get<SalesGeneralSettings>('/sales/general-settings'),
@@ -476,6 +498,7 @@ export interface CreateReconciliationPayload {
 
 export const reconciliationsService = {
   getAll: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<Reconciliation>>('/sales/reconciliations', { params: filters as any, signal }),
+  getNextNumber: (signal?: AbortSignal) => api.get<{ number: string }>('/sales/reconciliations/next-number', { signal }),
   getSummary: (filters?: ApiFilters, signal?: AbortSignal) => api.get<ReconciliationSummary>('/sales/reconciliations/summary', { params: filters as any, signal }),
   getById: (id: string, signal?: AbortSignal) => api.get<Reconciliation>(`/sales/reconciliations/${id}`, { signal }),
   getCandidates: (customerId: string, branchId?: string, signal?: AbortSignal) =>

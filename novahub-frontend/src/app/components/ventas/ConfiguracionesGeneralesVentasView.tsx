@@ -5,6 +5,7 @@ import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Switch } from '../ui/switch';
+import { ConfiguracionComprobanteConciliacion } from './ConfiguracionComprobanteConciliacion';
 import { getApiErrorMessage } from '../../services/api';
 import { salesGeneralSettingsService, type SalesGeneralSettings } from '../../services/ventas.service';
 import { salesGeneralSettingsQueryKey, useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
@@ -165,6 +166,7 @@ export function ConfiguracionesGeneralesVentasView() {
         )}
       </CardContent>
     </Card>
+    {settingsQuery.data && reconciliationsEnabled && <ConfiguracionComprobanteConciliacion config={settingsQuery.data.reconciliationPrintConfig} disabled={settingsQuery.isLoading} />}
     <NotificationVoiceCard />
     </>
   );
