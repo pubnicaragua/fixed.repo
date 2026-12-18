@@ -528,6 +528,7 @@ export const paymentsService = {
   createBatch: (payments: Array<Partial<PaymentReceived> & { dueDate?: string }>, idempotencyKey?: string) => api.idempotentPost<PaymentReceived[]>('/sales/payments/batch', { payments }, idempotencyKey),
   createMixed: (data: Partial<PaymentReceived> & { cashRegisterId?: string; cashSessionId?: string; dueDate?: string; creditTermOverrideConfirmed?: boolean; payments: Array<{ method: string; amount: number; currency?: 'NIO' | 'USD'; exchangeRate?: number; accountId?: string; bankAccountId?: string; cardCommissionPercent?: number; reference?: string; notes?: string }> }, idempotencyKey?: string) =>
     api.idempotentPost<PaymentReceived & { payments?: PaymentReceived[] }>('/sales/payments/mixed', data, idempotencyKey),
+  addReference: (id: string, reference: string) => api.patch<{ updated: number; reference: string }>(`/sales/payments/${id}/reference`, { reference }),
   update: (id: string, data: Partial<PaymentReceived>) => api.patch<PaymentReceived>(`/sales/payments/${id}`, data),
   checkNumber: (number: string, excludeId?: string) =>
     api.get<{ exists: boolean; record?: Pick<PaymentReceived, 'id' | 'number'> }>(`/sales/payments/check-number/${encodeURIComponent(number)}`, excludeId ? ({ excludeId } as any) : undefined),

@@ -214,6 +214,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [cashSession, setCashSession] = useState<CashRegisterSession | null>(null);
   const [cashLoading, setCashLoading] = useState(false);
   const [selectedDetailPayment, setDetailPayment] = useState<PaymentReceived | null>(null);
+  const [addingReference, setAddingReference] = useState(false);
+  const [referenceDraft, setReferenceDraft] = useState('');
+  const [savingReference, setSavingReference] = useState(false);
   const [paymentReceipt, setPaymentReceipt] = useState<PaymentReceived | null>(null);
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const localDocRef = useRef<any>(null);
@@ -555,6 +558,25 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const activeSummary = summaryData?.all;
   const distinctCustomers = [...new Map(filtered.map((p) => [p.customer?.name || 'Cliente', p.customer?.name || 'Cliente'])).entries()]
     .map(([, label]) => ({ value: label, label, count: filtered.filter((p) => (p.customer?.name || 'Cliente') === label).length }));
+
+  const detailReferences = [...new Set((detailPayment?.payments?.length ? detailPayment.payments : detailPayment ? [detailPayment] : [])
+    .filter((payment) => String(payment.method).toUpperCase() !== 'WITHHOLDING')
+    .map((payment) => String(payment.reference || '').trim()).filter(Boolean))];
+  const saveMissingReference = async () => {
+    if (!detailPayment || !referenceDraft.trim() || savingReference) return;
+    setSavingReference(true);
+    try {
+      await paymentsService.addReference(detailPayment.id, referenceDraft.trim());
+      setAddingReference(false);
+      setReferenceDraft('');
+      toast.success('Referencia agregada al recibo.');
+      onRefresh();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error?.message || 'No se pudo agregar la referencia.');
+    } finally {
+      setSavingReference(false);
+    }
+  };
 
   const handleUpdate = async (id: string | number, updates: Partial<PaymentReceived>) => {
     try {
@@ -1468,7 +1490,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         onUse={(reservation) => { setReservationsOpen(false); startNew(); setReservedNumber({ id: reservation.id, number: reservation.number }); }}
       />
 
-      <Sheet open={Boolean(detailPayment)} onOpenChange={(open) => { if (!open) setDetailPayment(null); }}>
+      <Sheet open={Boolean(detailPayment)} onOpenChange={(open) => { if (!open) { setDetailPayment(null); setAddingReference(false); setReferenceDraft(''); } }}>
         <SheetContent side="right" className="erp-detail-panel erp-detail-panel--compact flex w-full min-w-0 flex-col gap-0 overflow-hidden border-l border-border/50 bg-background p-0">
           <SheetHeader className="sticky top-0 z-10 space-y-3 border-b border-border/50 bg-background/95 px-5 py-5 pr-12 backdrop-blur-md sm:px-6" data-tour="sales-payment-detail-title">
             <div className="flex min-w-0 items-center gap-3">
@@ -1605,7 +1627,22 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Información de conciliación</p>
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
                   <div><p className="text-[10px] text-muted-foreground">Origen</p><p className="mt-1 font-semibold">{detailPayment.receiptInvoices?.length ? (detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Pago a varios documentos' : 'Pago a varias facturas') : isLoanPayment(detailPayment) ? "Préstamo" : detailPayment.sourceLabel || (detailPayment.invoice?.number ? 'Factura' : detailPayment.creditNote?.number ? 'Crédito' : detailPayment.balanceApplicationType === 'GENERAL_BALANCE' ? 'Saldo general del cliente' : 'Anticipo')}</p></div>
-                  <div><p className="text-[10px] text-muted-foreground">Referencia</p><p className="mt-1 break-words font-semibold">{detailPayment.reference || 'Sin referencia'}</p></div>
+                  <div>
+                    <p className="text-[10px] text-muted-foreground">Referencia</p>
+                    <p className="mt-1 break-words font-semibold">{detailReferences.join(', ') || 'Sin referencia'}</p>
+                    {!detailReferences.length && canPerform('SALES_PAYMENTS', 'edit') && !isVoidedReceipt(detailPayment) && Number(detailPayment.amount) > 0 && (
+                      addingReference ? (
+                        <form className="mt-2 space-y-2" onSubmit={(event) => { event.preventDefault(); void saveMissingReference(); }}>
+                          <Label htmlFor="receipt-missing-reference">Nueva referencia</Label>
+                          <Input id="receipt-missing-reference" autoFocus maxLength={200} value={referenceDraft} onChange={(event) => setReferenceDraft(event.target.value)} disabled={savingReference} />
+                          <div className="flex flex-wrap gap-2">
+                            <Button type="submit" size="sm" disabled={savingReference || !referenceDraft.trim()}>{savingReference ? 'Guardando…' : 'Guardar'}</Button>
+                            <Button type="button" size="sm" variant="outline" disabled={savingReference} onClick={() => { setAddingReference(false); setReferenceDraft(''); }}>Cancelar</Button>
+                          </div>
+                        </form>
+                      ) : <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setAddingReference(true)}>Agregar referencia</Button>
+                    )}
+                  </div>
                   <div><p className="text-[10px] text-muted-foreground">Cuenta contable</p><p className="mt-1 break-words font-semibold">{(detailPayment as any).account?.name || detailPayment.accountId || 'No especificada'}</p></div>
                   <div><p className="text-[10px] text-muted-foreground">Banco</p><p className="mt-1 break-words font-semibold">{detailPayment.bankAccount?.bankName || detailPayment.bankAccount?.accountNumber || detailPayment.bankAccountId || 'No especificado'}</p></div>
                 </div>
@@ -1615,7 +1652,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             </div>
           )}
           <SheetFooter className="flex-row flex-wrap justify-end border-t border-border/50 px-5 py-3 sm:px-6">
-            <Button type="button" variant="outline" className="min-w-24 rounded-xl" onClick={() => setDetailPayment(null)}>Cerrar</Button>
+            <Button type="button" variant="outline" className="min-w-24 rounded-xl" onClick={() => { setDetailPayment(null); setAddingReference(false); setReferenceDraft(''); }}>Cerrar</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
