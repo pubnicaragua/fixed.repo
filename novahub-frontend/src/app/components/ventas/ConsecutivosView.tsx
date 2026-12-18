@@ -9,9 +9,14 @@ import { Textarea } from '../ui/textarea';
 import { getApiErrorMessage } from '../../services/api';
 import { toast } from '../../services/toast';
 import { invoicesService } from '../../services/ventas.service';
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { numberedDocumentStatus, useDocumentNumberAvailability, type NumberedDocumentInfo } from '../../hooks/useDocumentNumberAvailability';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../ui/sheet';
+import { formatCurrencyAmount } from '../../utils/currency';
+import { formatDateOnly } from '../../utils/dateFormat';
 import {
   DOCUMENT_NAME, DOCUMENT_TYPES, numberingService, type Census, type NumberState, type NumberVetoCandidate,
-  type NumberVeto, type NumberVetoEvent, type OpenDocument,
+  type NumberVeto, type NumberVetoEvent,
 } from './configuracion-numeracion';
 
 const STATE_LABEL: Record<NumberState, string> = {
@@ -27,7 +32,19 @@ const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 te
 const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 const CANCELLED_DOCUMENT_STATUSES = new Set(['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED']);
 
-export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocument }) {
+export function ConsecutivosView() {
+  const [detail, setDetail] = useState<{ type: string; id: string; number: string } | null>(null);
+  const [detailResult, setDetailResult] = useState<{ key: string; data?: NumberedDocumentInfo; error?: string }>({ key: '' });
+  const detailKey = detail ? `${detail.type}:${detail.id}` : '';
+  const onOpenDocument = (type: string, id: string, number: string) => { setDetailResult({ key: '' }); setDetail({ type, id, number }); };
+  useEffect(() => {
+    if (!detail) return;
+    let live = true;
+    numberingService.documentInfo(detail.type, detail.id)
+      .then((data) => { if (live) setDetailResult({ key: detailKey, data }); })
+      .catch((error) => { if (live) setDetailResult({ key: detailKey, error: getApiErrorMessage(error, 'No se pudo consultar el documento.') }); });
+    return () => { live = false; };
+  }, [detail, detailKey]);
   const [type, setType] = useState('INVOICE');
   const [prefix, setPrefix] = useState<string | undefined>();
   const [search, setSearch] = useState('');
@@ -74,7 +91,6 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const [correctionReason, setCorrectionReason] = useState('');
   const [correctionSaving, setCorrectionSaving] = useState(false);
   const [correctionRequestKey, setCorrectionRequestKey] = useState(() => crypto.randomUUID());
-  const [targetCheck, setTargetCheck] = useState<{ key: string; data?: Census; error?: string }>({ key: '' });
 
   const invalidNumberBound = [numberFrom, numberTo].some((value) => value !== '' && (!Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > 2147483647));
   const filtersError = invalidNumberBound
@@ -98,15 +114,11 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
   const normalizedReplacement = replacementDigits ? (replacementPrefix ? `${replacementPrefix}-${replacementDigits}` : replacementDigits) : '';
   const parsedReplacement = normalizedReplacement.match(/^(?:(.*)-)?(\d{1,10})$/);
   const replacementMatchesSeries = Boolean(parsedReplacement && data && (parsedReplacement[1] || '') === data.prefix);
-  const targetCheckKey = JSON.stringify([correction?.type, correction?.id, normalizedReplacement]);
-  const targetLoading = Boolean(correction && replacementMatchesSeries && targetCheck.key !== targetCheckKey);
-  const targetData = targetCheck.key === targetCheckKey ? targetCheck.data : undefined;
-  const targetCheckError = targetCheck.key === targetCheckKey ? targetCheck.error : undefined;
-  const targetRow = targetData?.rows[0];
   const replacementValue = parsedReplacement ? Number(parsedReplacement[2]) : null;
-  const correctionCanSave = Boolean(correction && replacementMatchesSeries && !targetLoading && !targetCheckError
-    && replacementValue !== null && replacementValue > 0 && replacementValue <= 2147483647
-    && ['UNUSED', 'FREED', 'NEXT'].includes(targetRow?.state || ''));
+  const targetCheck = useDocumentNumberAvailability({ mode: 'settings', type: correction?.type || type, id: correction?.id }, normalizedReplacement,
+    Boolean(correction && replacementMatchesSeries && replacementValue && replacementValue <= 2147483647));
+  const correctionCanSave = Boolean(correction && replacementMatchesSeries && replacementValue !== null && replacementValue > 0
+    && replacementValue <= 2147483647 && targetCheck.data?.available && normalizedReplacement !== correction.number);
 
   useEffect(() => {
     let active = true;
@@ -130,16 +142,6 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     return () => { active = false; clearTimeout(timer); };
   }, [key, type, prefix, search, stateFilter, numberFrom, numberTo, dateFrom, dateTo, page, pageSize, refreshVersion, filtersError]);
 
-  useEffect(() => {
-    if (!correction || !replacementMatchesSeries || !data?.prefix) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      numberingService.census({ type: correction.type, prefix: data.prefix, filter: 'ALL', search: normalizedReplacement, page: 1 })
-        .then((value) => { if (active) setTargetCheck({ key: targetCheckKey, data: value }); })
-        .catch((err) => { if (active) setTargetCheck({ key: targetCheckKey, error: getApiErrorMessage(err, 'No se pudo validar el número destino.') }); });
-    }, 250);
-    return () => { active = false; clearTimeout(timer); };
-  }, [correction?.id, correction?.type, data?.prefix, normalizedReplacement, replacementMatchesSeries, targetCheckKey]);
 
   useEffect(() => {
     if (!vetoDialog || !data?.prefix) return;
@@ -282,7 +284,6 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
     setReplacementNumber('');
     setReplacementPrefix(number.match(/^(.*?)-?\d+$/)?.[1] ?? data?.prefix ?? '');
     setCorrectionReason('');
-    setTargetCheck({ key: '' });
     setCorrectionRequestKey(crypto.randomUUID());
   };
 
@@ -383,7 +384,7 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
               </select>
             </label>
             <label className="min-w-0 text-sm">Serie
-              <select className={SELECT} value={prefix ?? data?.prefix ?? ''} onChange={(event) => { setPrefix(event.target.value); setPage(1); }}>
+              <select className={SELECT} value={data?.prefix ?? prefix ?? ''} onChange={(event) => { setPrefix(event.target.value); setSearch(''); setPage(1); }}>
                 {(data?.prefixes || []).map((item) => <option key={item.prefix} value={item.prefix}>{item.prefix || 'Sin prefijo'}</option>)}
               </select>
             </label>
@@ -532,22 +533,8 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
           </div>
           {normalizedReplacement && !replacementMatchesSeries && <p className="text-sm text-muted-foreground">Solo se puede corregir dentro de la misma serie: elige el prefijo {data?.prefix || 'actual'}.</p>}
           {replacementMatchesSeries && replacementValue !== null && (replacementValue < 1 || replacementValue > 2147483647) && <p className="text-sm text-destructive">El consecutivo debe ser un entero entre 1 y 2147483647.</p>}
-          {targetLoading && <p className="text-sm text-muted-foreground">Consultando si el número está utilizado…</p>}
-          {targetCheckError && <p role="alert" className="text-sm text-destructive">{targetCheckError}</p>}
-          {!targetLoading && ['USED', 'CANCELLED'].includes(targetRow?.state || '') && (
-            <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
-              <p className="font-medium">Este número ya está utilizado:</p>
-              {targetRow.documents.map((document) => {
-                const documentType = document.documentType || correction?.type || type;
-                return <div key={`${documentType}-${document.id}`} className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 break-words">{DOCUMENT_NAME[documentType] || 'Documento'} · <span className="font-mono">{document.number}</span></span>
-                  <Button variant="outline" size="icon" className="size-8" aria-label={`Abrir ${DOCUMENT_NAME[documentType] || 'documento'} ${document.number}`} title="Abrir documento" onClick={() => onOpenDocument(documentType, document.id, document.number)}><Eye className="size-4" /></Button>
-                </div>;
-              })}
-            </div>
-          )}
-          {!targetLoading && targetRow?.state === 'VETOED' && <p className="text-sm text-destructive">Este número está vetado. Levanta el veto antes de usarlo.</p>}
-          {!targetLoading && ['UNUSED', 'FREED', 'NEXT'].includes(targetRow?.state || '') && <p className="text-sm text-emerald-600">El número no aparece utilizado por otro documento en esta serie y puede usarse.</p>}
+          <NumberAvailabilityFeedback check={targetCheck} />
+          {targetCheck.data?.record && <Button variant="outline" size="sm" onClick={() => onOpenDocument(correction?.type || type, targetCheck.data!.record!.id, targetCheck.data!.record!.number)}>Ver información del documento</Button>}
           <label className="min-w-0 text-sm">Motivo de la corrección
             <Textarea className="mt-1 min-h-20" value={correctionReason} maxLength={500} onChange={(event) => setCorrectionReason(event.target.value)} />
           </label>
@@ -702,6 +689,27 @@ export function ConsecutivosView({ onOpenDocument }: { onOpenDocument: OpenDocum
           )}
         </DialogContent>
       </Dialog>
+
+      <Sheet open={Boolean(detail)} onOpenChange={(open) => { if (!open) setDetail(null); }}>
+        <SheetContent side="right" className="erp-detail-panel erp-detail-panel--compact w-full min-w-0 overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>Información del documento</SheetTitle>
+            <SheetDescription>{detail ? `${DOCUMENT_NAME[detail.type] || 'Documento'} · ${detail.number}` : ''}</SheetDescription>
+          </SheetHeader>
+          {detailResult.key !== detailKey && <p className="text-sm text-muted-foreground">Cargando información…</p>}
+          {detailResult.key === detailKey && detailResult.error && <p role="alert" className="text-sm text-destructive">{detailResult.error}</p>}
+          {detailResult.key === detailKey && detailResult.data && (() => {
+            const document = detailResult.data;
+            const fields = [
+              ['Número actual', document.number], ['Cliente', document.customerName], ['Fecha', document.date && formatDateOnly(document.date)],
+              ['Estado', document.status ? numberedDocumentStatus(document.status) : null],
+              ['Monto', document.amount != null ? formatCurrencyAmount(document.amount, document.currency || 'NIO') : null],
+              ['Factura vinculada', document.invoiceNumber], ['Referencia', document.reference],
+            ];
+            return <dl className="grid gap-3 sm:grid-cols-2">{fields.filter(([, value]) => value != null && value !== '').map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-border/60 p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-semibold">{value}</dd></div>)}</dl>;
+          })()}
+        </SheetContent>
+      </Sheet>
 
       <Dialog open={Boolean(liftTarget)} onOpenChange={(open) => { if (!open && !liftSaving) setLiftTarget(null); }}>
         <DialogContent className="w-[calc(100%-1rem)] sm:!max-w-lg">

@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { ConsecutivosView } from './ConsecutivosView';
-import type { OpenDocument } from './configuracion-numeracion';
 import { getApiErrorMessage } from '../../services/api';
 import { invoicesService, type SalesNumberingSettings } from '../../services/ventas.service';
 import { numberingService } from './configuracion-numeracion';
@@ -41,7 +40,7 @@ function SettingRow({ id, title, description, checked, disabled, onChange }: {
   );
 }
 
-export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: OpenDocument }) {
+export function ConfiguracionVentasView() {
   const [task, setTask] = useState<Task>('home');
   const [settings, setSettings] = useState<SalesNumberingSettings | null>(null);
   const [policies, setPolicies] = useState<Policies>([]);
@@ -240,7 +239,7 @@ export function ConfiguracionVentasView({ onOpenDocument }: { onOpenDocument: Op
           </Card>
         )}
         {task === 'series' && <SeriesNumeracionSettings />}
-        {task === 'census' && <ConsecutivosView onOpenDocument={onOpenDocument} />}
+        {task === 'census' && <ConsecutivosView />}
         {task === 'general' && <ConfiguracionesGeneralesVentasView />}
       </div>
     );

@@ -1,3 +1,5 @@
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 import { api } from '../../services/api';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
@@ -423,6 +425,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [inlineNumberSaving, setInlineNumberSaving] = useState(false);
   const canEditInvoiceNumber = typeInvoiceNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
   const inlineInvoiceId = formNeedsNumber && canEditInvoiceNumber ? String(localDoc?.id || '') : '';
+  const inlineAvailability = useDocumentNumberAvailability({ mode: 'edit', kind: 'invoices', id: inlineInvoiceId }, inlineNumber, Boolean(inlineInvoiceId));
+  const newInvoiceAvailability = useDocumentNumberAvailability({ mode: 'create', kind: 'invoices' }, String(localDoc?.number || ''), isCreating && typeInvoiceNumber);
+  const receiptAvailability = useDocumentNumberAvailability({ mode: 'create', kind: 'payments' }, paymentReceiptNumber, paymentDialogOpen && canEditReceiptNumber && paymentLines.length <= 1);
   useEffect(() => {
     setInlineNumber(''); setInlineReserved('');
     if (!inlineInvoiceId) return;
@@ -437,6 +442,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     if (!inlineInvoiceId || inlineNumberSaving) return;
     const value = inlineNumber.trim().toUpperCase();
     if (value === inlineReserved) return;
+    if (value && !inlineAvailability.data?.available) return;
     setInlineNumberSaving(true);
     try {
       if (!value) {
@@ -451,7 +457,6 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       }
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo guardar el número.');
-      setInlineNumber(inlineReserved);
     } finally {
       setInlineNumberSaving(false);
     }
@@ -473,6 +478,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const [numberGate, setNumberGate] = useState<{ invoice: Invoice; run: () => void; suggested: string; editable: boolean } | null>(null);
   const [numberGateValue, setNumberGateValue] = useState('');
   const [numberGateLoading, setNumberGateLoading] = useState(false);
+  const gateAvailability = useDocumentNumberAvailability({ mode: 'edit', kind: 'invoices', id: numberGate?.invoice.id }, numberGateValue, Boolean(numberGate?.editable));
   const askNumberThen = async (invoice: Invoice, run: () => void) => {
     const needs = Boolean(invoice.id && (!invoice.number || String(invoice.number).startsWith('PEND-'))
       && !['CANCELLED', 'CANCELED', 'VOIDED', 'ANNULLED'].includes(String(invoice.status).toUpperCase()));
@@ -1346,6 +1352,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
 
   const submitInvoicePayment = async () => {
     if (!paymentInvoice) return;
+    if (receiptAvailability.active && !receiptAvailability.data?.available) { toast.error('Comprueba la disponibilidad del número de recibo.'); return; }
     const cashControlAlreadyLinked = Boolean(paymentInvoice.registerId || paymentInvoice.sessionId);
     const maxAmount = getInvoiceBalance(paymentInvoice);
     const getLineBaseAmount = (line: InvoicePaymentLine) => {
@@ -1727,6 +1734,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     settlement?: { payments?: InvoicePaymentLine[]; currency?: string; exchangeRate?: number; paymentDate?: string; dueDate?: string; cashRegisterId?: string; cashSessionId?: string; creditTermOverrideConfirmed?: boolean; planEnabled?: boolean; planCalculationMode?: CustomerCreditPlanCalculationMode; firstInstallmentDate?: string; frequency?: CustomerCreditFrequency; installmentAmount?: number; manualInstallments?: Array<{ dueDate: string; totalAmount: number; interestAmount: number }>; initialCreditInterestMode?: string; initialCreditInterestValue?: number; initialCreditPlanEnabled?: boolean; initialCreditPlanCalculationMode?: 'AMOUNT' | 'DEADLINE' | 'MANUAL'; initialCreditFirstInstallmentDate?: string; initialCreditFrequency?: string; initialCreditInstallmentAmount?: number; initialCreditManualInstallments?: Array<{ dueDate: string; totalAmount: number; interestAmount: number }>; initialCreditExcludedWeekdays?: number[]; initialCreditHolidayIds?: string[] },
   ) => {
     if (!localDoc) return;
+    if (action !== 'DRAFT' && newInvoiceAvailability.active && /\d/.test(String(localDoc.number || '')) && !newInvoiceAvailability.data?.available) { toast.error('Comprueba la disponibilidad del número de factura.'); return; }
     if (action === 'PENDING' && !canPerform('SALES_INVOICES', 'submit')) {
       toast.error('No tienes permiso para emitir facturas');
       return;
@@ -2914,6 +2922,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                         aria-label="Número del recibo"
                         className="h-9 font-mono font-bold uppercase"
                       />
+                      <NumberAvailabilityFeedback check={receiptAvailability} />
                       <p className="text-[10px] text-muted-foreground">Será {suggestedReceiptNumber ? <strong className="font-mono text-foreground">{suggestedReceiptNumber}</strong> : 'el siguiente de la serie'}. Puede editarlo; se valida que no esté usado.</p>
                     </>
                   ) : (
@@ -3434,7 +3443,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                           aria-label="Número de la factura"
                           className="h-9 font-mono font-bold uppercase"
                         />
-                        <p className="mt-1 text-[10px] text-muted-foreground">{suggestedNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. </> : ''}Escriba el número y se guarda al salir del campo; si lo deja vacío se asigna el siguiente de la serie.</p>
+                        <NumberAvailabilityFeedback check={inlineAvailability} />
+                        {inlineNumber.trim() !== inlineReserved && <Button type="button" size="sm" variant="outline" disabled={inlineNumberSaving || Boolean(inlineNumber.trim() && !inlineAvailability.data?.available)} onClick={() => void saveInlineNumber()}>{inlineNumber.trim() ? 'Reservar número' : 'Quitar reserva'}</Button>}
+                        <p className="mt-1 text-[10px] text-muted-foreground">{suggestedNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. </> : ''}Reserva un número disponible; si lo deja vacío se asigna el siguiente de la serie.</p>
                       </>
                     ) : (
                       <>
@@ -3455,6 +3466,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                       aria-label="Número de la factura impresa"
                       className="h-9 font-mono font-bold uppercase"
                     />
+                    <NumberAvailabilityFeedback check={newInvoiceAvailability} />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                       {suggestedNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedNumber}</strong>. </> : 'Automático. '}
                       Puede escribir uno propio; si lo deja vacío se asigna el siguiente de la serie.
@@ -4138,6 +4150,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         description="La factura recibirá este consecutivo al cambiar de estado. Se valida de nuevo que siga libre al asignarlo."
         confirmLabel="Confirmar y continuar"
         loading={numberGateLoading}
+        disabled={Boolean(numberGate?.editable && numberGateValue.trim().toUpperCase() !== numberGate.suggested && !gateAvailability.data?.available)}
         onConfirm={async () => {
           if (!numberGate) return false;
           const value = numberGateValue.trim().toUpperCase();
@@ -4145,7 +4158,10 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           setNumberGateLoading(true);
           try {
             // Solo se reserva si se escribió uno distinto al propuesto; si no, se asigna el siguiente automático.
-            if (numberGate.editable && value !== numberGate.suggested) await invoicesService.reserveNumber(numberGate.invoice.id, { number: value });
+            if (numberGate.editable && value !== numberGate.suggested) {
+              if (!gateAvailability.data?.available) return false;
+              await invoicesService.reserveNumber(numberGate.invoice.id, { number: value });
+            }
             const { run } = numberGate;
             setNumberGate(null);
             run();
@@ -4159,7 +4175,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         }}
       >
         {numberGate?.editable
-          ? <Input value={numberGateValue} maxLength={30} disabled={numberGateLoading} aria-label="Número de la factura" className="h-10 font-mono font-bold uppercase" onChange={(event) => setNumberGateValue(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))} />
+          ? <div className="space-y-2"><Input value={numberGateValue} maxLength={30} disabled={numberGateLoading} aria-label="Número de la factura" className="h-10 font-mono font-bold uppercase" onChange={(event) => setNumberGateValue(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))} /><NumberAvailabilityFeedback check={gateAvailability} /></div>
           : <p className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 font-mono text-base font-bold">{numberGate?.suggested}</p>}
       </ConfirmDialog>
 

@@ -1,3 +1,6 @@
+import { matchesDocumentNumber } from './purchaseLinks';
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 import { Table } from "@/app/components/ui/table";
 import { useEffect, useMemo, useState } from 'react';
 import { Layers } from 'lucide-react';
@@ -87,6 +90,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
   const [receiptNumber, setReceiptNumber] = useState('');
   const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
+  const receiptAvailability = useDocumentNumberAvailability({ mode: 'create', kind: 'payments' }, receiptNumber, open && canTypeReceiptNumber);
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -144,7 +148,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   };
   const searchText = invoiceSearch.trim().toLowerCase();
   const visibleInvoices = searchText
-    ? shown.filter((invoice) => [invoice.number, (invoice as any).customer?.name, (invoice as any).customer?.companyName, fmt(Number(invoice.balance), invoice.currency), String(invoice.date).slice(0, 10)].some((value) => String(value || '').toLowerCase().includes(searchText)))
+    ? shown.filter((invoice) => matchesDocumentNumber(invoice.number, searchText) || [ (invoice as any).customer?.name, (invoice as any).customer?.companyName, fmt(Number(invoice.balance), invoice.currency), String(invoice.date).slice(0, 10)].some((value) => String(value || '').toLowerCase().includes(searchText)))
     : shown;
   const applied = shown.map((invoice) => ({ invoice, amount: round(Number(amounts[invoice.id] || 0)) })).filter((row) => row.amount > 0);
   const appliedTotal = round(applied.reduce((sum, row) => sum + row.amount, 0));
@@ -242,6 +246,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
 
   const submit = async () => {
     if ((!applied.length && !(advanceAmount > 0)) || overBalance || missingReference || missingBank || rateMissing || withholdingInvalid) return;
+    if (receiptAvailability.active && !receiptAvailability.data?.available) { toast.error('Comprueba la disponibilidad del número de recibo.'); return; }
     setSaving(true);
     try {
       const note = `(${applied.map((row) => row.invoice.number).join(', ')})`;
@@ -337,6 +342,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
                   className="mt-1 h-9 max-w-xs font-mono font-bold uppercase"
                 />
               ) : <p className="mt-1 font-mono text-sm font-black">{suggestedReceiptNumber}</p>}
+              {canTypeReceiptNumber && <NumberAvailabilityFeedback check={receiptAvailability} />}
               <p className="mt-1 text-[10px] font-normal text-muted-foreground">
                 {applied.length > 1 ? 'Todas las facturas quedan en un solo recibo con este mismo número. ' : ''}
                 {canTypeReceiptNumber ? 'Puede editarlo; se valida que no esté usado ni vetado. Si lo deja vacío vuelve el siguiente de la serie.' : 'Se asigna automáticamente al registrar.'}
@@ -386,7 +392,7 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
         </>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cerrar</Button>
-          <Button type="button" onClick={() => void submit()} disabled={saving || (!applied.length && !(advanceAmount > 0)) || Boolean(overBalance) || missingReference || missingBank || rateMissing || withholdingInvalid}>{saving ? 'Registrando…' : (applied.length ? `Registrar pago en ${applied.length} factura${applied.length === 1 ? '' : 's'}${advanceAmount > 0 ? ' + anticipo' : ''}` : 'Registrar como saldo a favor (anticipo)')}</Button>
+          <Button type="button" onClick={() => void submit()} disabled={saving || (receiptAvailability.active && !receiptAvailability.data?.available) || (!applied.length && !(advanceAmount > 0)) || Boolean(overBalance) || missingReference || missingBank || rateMissing || withholdingInvalid}>{saving ? 'Registrando…' : (applied.length ? `Registrar pago en ${applied.length} factura${applied.length === 1 ? '' : 's'}${advanceAmount > 0 ? ' + anticipo' : ''}` : 'Registrar como saldo a favor (anticipo)')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

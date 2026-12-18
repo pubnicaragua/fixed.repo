@@ -11,6 +11,8 @@ import { Button } from '../ui/button';
 import { Combobox } from '../ui/Combobox';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 
 const FAMILY = /^(?:Anticipo del pago|Pago) a varias facturas \(([^)]*)\)/;
 const isActive = (payment: any) => Number(payment.amount || 0) > 0 && !String(payment.notes || '').includes('Anulado:');
@@ -58,7 +60,8 @@ export function UnifyPaymentsDialog({ open, onOpenChange, customers, onDone }: P
   const total = chosen.reduce((sum: number, payment: any) => sum + Number(payment.amount || 0), 0);
   const currency = chosen[0]?.currency || 'NIO';
   const ids = chosen.map((payment: any) => payment.id);
-  const canSave = chosen.length >= 2 && currencies.size === 1 && number.trim().length > 0 && !saving;
+  const availability = useDocumentNumberAvailability({ mode: 'unify', ids }, number, open && ids.length >= 2);
+  const canSave = chosen.length >= 2 && currencies.size === 1 && Boolean(availability.data?.available) && !saving;
 
   const toggle = (key: string) => setSelected((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
 
@@ -119,6 +122,7 @@ export function UnifyPaymentsDialog({ open, onOpenChange, customers, onDone }: P
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
             <label className="block">Número del recibo impreso
               <Input value={number} onChange={(event) => setNumber(event.target.value)} placeholder="0031930" className="mt-1" disabled={saving} />
+              <NumberAvailabilityFeedback check={availability} />
             </label>
             <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-2 text-right">
               <p className="text-[10px] text-muted-foreground">Total del recibo ({chosenReceipts.length} {chosenReceipts.length === 1 ? 'recibo' : 'recibos'} · {chosen.length} cobros)</p>

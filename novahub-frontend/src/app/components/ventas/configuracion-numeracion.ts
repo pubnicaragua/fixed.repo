@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import type { NumberedDocumentInfo } from '../../hooks/useDocumentNumberAvailability';
 
 export type NumberState = 'USED' | 'CANCELLED' | 'FREED' | 'UNUSED' | 'VETOED' | 'NEXT';
 export type CensusFilter = 'AVAILABLE' | 'CANCELLED' | 'ALL';
@@ -22,8 +23,6 @@ export interface NumberVeto { id: string; number: string; reason: string; actorI
 export interface NumberVetoEvent { id: string; number: string; eventType: 'VETOED' | 'LIFTED'; reason: string; actorId: string; actorName: string; createdAt: string }
 export interface NumberVetoCandidate { number: string; state: string; eligible: boolean; reason: string | null }
 
-export type OpenDocument = (type: string, id: string, number: string) => void;
-
 export const DOCUMENT_NAME: Record<string, string> = {
   INVOICE: 'una factura', ESTIMATE: 'una cotización', SALES_ORDER: 'una orden de venta',
   PAYMENT_RECEIVED: 'un pago recibido', CREDIT_NOTE: 'un crédito', SALES_RETURN: 'una nota de crédito',
@@ -42,7 +41,8 @@ export const DOCUMENT_TYPES = [
 export const numberingService = {
   census: (params: { type: string; prefix?: string; filter: CensusFilter; state?: NumberState | 'ALL'; search?: string; numberFrom?: string; numberTo?: string; dateFrom?: string; dateTo?: string; page: number; pageSize?: number }) => api.get<Census>('/sales/numbering/census', { params }),
   documents: (type: string, q: string) => api.get<FoundDocument[]>('/sales/numbering/documents', { params: { type, q } }),
-  correct: (data: { type: string; id: string; expectedNumber: string; number: string; reason: string }, key: string) =>
+  documentInfo: (type: string, id: string) => api.get<NumberedDocumentInfo>('/sales/numbering/document-info', { params: { type, id } }),
+  correct: (data: { type: string; id: string; expectedNumber: string; number: string; reason: string; confirmed?: boolean }, key: string) =>
     api.idempotentPost<{ number: string; previousNumber: string }>('/sales/numbering/correct', data, key),
   getSeriesMinimum: (type: string, prefix: string) => api.get<{ type: string; prefix: string; minimumValue: number }>('/sales/numbering/series-minimum', { params: { type, prefix } }),
   saveSeriesMinimum: (data: { type: string; prefix: string; minimumValue: number }) => api.put('/sales/numbering/series-minimum', data),

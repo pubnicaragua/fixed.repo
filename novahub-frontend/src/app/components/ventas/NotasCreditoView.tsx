@@ -1,3 +1,4 @@
+import { matchesDocumentNumber } from './purchaseLinks';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { noteFormData } from './dinico/formData';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -511,7 +512,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   const filtered = data.filter((credit) => {
     const search = searchTerm.toLowerCase();
     return (statusFilter === 'ALL' || normalizeStatus(credit.status) === statusFilter)
-      && ([credit.number, customerName(credit), credit.reason].join(' ').toLowerCase().includes(search));
+      && ((matchesDocumentNumber(credit.number, search) || [customerName(credit), credit.reason].join(' ').toLowerCase().includes(search)));
   });
 
   const colFilters = useColumnFilters();
@@ -526,7 +527,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   const resolvedSummaryRows = summaryData === undefined && !summaryLoading && !summaryError ? data : getKpiSummaryRows({ data: summaryData, isLoading: summaryLoading, isError: summaryError });
   const summarySearchRows = (resolvedSummaryRows || []).filter((credit) => {
     const search = searchTerm.toLowerCase();
-    return [credit.number, customerName(credit), credit.reason].join(' ').toLowerCase().includes(search);
+    return (matchesDocumentNumber(credit.number, search) || [customerName(credit), credit.reason].join(' ').toLowerCase().includes(search));
   });
   const summaryRowsWithoutStatusFilter = colFilters.applyTo(summarySearchRows, filterGetters);
   const summaryFilteredData = colFilters.applyTo(summarySearchRows.filter((credit) => statusFilter === 'ALL' || normalizeStatus(credit.status) === statusFilter), filterGetters);

@@ -1,3 +1,5 @@
+import { matchesDocumentNumber } from './purchaseLinks';
+import { DocumentNumberAvailability } from './DocumentNumberAvailability';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkCheck, Loader2 } from 'lucide-react';
@@ -61,7 +63,7 @@ export function PaymentNumberReservationsDialog({ open, onOpenChange, onUse }: P
   const active = items.filter((item) => item.status === 'RESERVED');
   const term = search.trim().toLowerCase();
   const rows = (view === 'active' ? active : items.filter((item) => item.status !== 'RESERVED'))
-    .filter((item) => !term || `${item.number} ${item.reason} ${item.resolutionReason || ''}`.toLowerCase().includes(term));
+    .filter((item) => !term || matchesDocumentNumber(item.number, term, true) || `${item.reason} ${item.resolutionReason || ''}`.toLowerCase().includes(term));
   const selectedIds = selected.filter((id) => active.some((item) => item.id === id));
   const resolving = active.filter((item) => resolvingIds.includes(item.id));
   const values = parseNumbers(numbersText);
@@ -117,6 +119,7 @@ export function PaymentNumberReservationsDialog({ open, onOpenChange, onUse }: P
               <Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ej.: talonario entregado al cobrador" maxLength={500} />
             </label>
             <Button type="submit" disabled={saving}>Reservar</Button>
+            {values?.length === 1 && query.data?.prefix && <div className="sm:col-span-3"><DocumentNumberAvailability check={{ mode: 'create', kind: 'payments' }} value={`${query.data.prefix}-${String(values[0]).padStart(3, '0')}`} /></div>}
             <p className="text-xs text-muted-foreground sm:col-span-3">
               Serie <strong className="font-mono text-foreground">{query.data?.prefix || '—'}</strong>. Siguiente automático: <strong className="font-mono text-foreground">{query.data?.nextNumber || '—'}</strong>.
               {values && values.length > 1 && ` Se reservarán ${values.length} números.`}

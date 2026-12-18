@@ -1,3 +1,4 @@
+import { matchesDocumentNumber } from './purchaseLinks';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { Table } from "@/app/components/ui/table";
 import { useState, useEffect, useRef } from 'react';
@@ -474,7 +475,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
   const filtered = data.filter(e => {
     const matchesStatus = statusFilter === 'ALL' || normalizeEstimateStatus(e.status) === statusFilter;
     const search = searchTerm.toLowerCase();
-    return matchesStatus && ((e.number || '').toLowerCase().includes(search) || (e.customer?.name || '').toLowerCase().includes(search));
+    return matchesStatus && (matchesDocumentNumber(e.number, search) || (e.customer?.name || '').toLowerCase().includes(search));
   });
 
   const colFilters = useColumnFilters();
@@ -499,7 +500,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
   const fallbackSummaryRows = hasColumnValueFilters ? columnFilterSummaryQuery.data : undefined;
   const summarySearchRows = (fallbackSummaryRows || []).filter((estimate) => {
     const search = searchTerm.toLowerCase();
-    return (estimate.number || '').toLowerCase().includes(search) || (estimate.customer?.name || '').toLowerCase().includes(search);
+    return matchesDocumentNumber(estimate.number, search) || (estimate.customer?.name || '').toLowerCase().includes(search);
   });
   const summaryRowsWithoutStatusFilter = colFilters.applyTo(summarySearchRows, filterGetters);
   const summaryFilteredData = colFilters.applyTo(summarySearchRows.filter((estimate) => statusFilter === 'ALL' || normalizeEstimateStatus(estimate.status) === statusFilter), filterGetters);

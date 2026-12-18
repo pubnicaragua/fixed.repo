@@ -655,25 +655,6 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
     onSubModuleChange?.('facturas');
   };
 
-  const openNumberedDocument = (type: string, id: string, number: string) => {
-    if (type === 'INVOICE') return handleConvertedQuoteToInvoice(id);
-    if (type === 'SALES_ORDER') {
-      handleConvertedQuoteToOrder(id);
-      // Filtrada por su número, la orden queda a la vista para abrirla.
-      updateSearch('ordenes-venta', number);
-      return;
-    }
-    const section = ({ ESTIMATE: 'estimaciones', PAYMENT_RECEIVED: 'pagos-recibidos', CREDIT_NOTE: 'notas-credito', SALES_RETURN: 'devoluciones-venta' } as Record<string, string>)[type];
-    if (!section || !canViewSalesSection(section)) return;
-    // Estas vistas se abren filtradas por el número del documento.
-    updateSearch(section, number);
-    updateDateRange(section, '', '');
-    updatePage(section, 1);
-    if (type === 'SALES_RETURN') setTargetReturnId(id);
-    setActiveSection(section);
-    onSubModuleChange?.(section);
-  };
-
   const handleCreatedReturn = (returnId: string) => {
     updateSearch('devoluciones-venta', '');
     updateDateRange('devoluciones-venta', '', '');
@@ -769,7 +750,7 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
               )}
               {activeSection === 'prestamos' && customerLoansEnabled && <CustomerLoansView enabled={customerLoansEnabled} selectedBranchId={selectedBranchId || undefined} />}
               {activeSection === 'leads' && <LeadsPanel />}
-              {activeSection === 'ventas-configuracion' && <ConfiguracionVentasView onOpenDocument={openNumberedDocument} />}
+              {activeSection === 'ventas-configuracion' && <ConfiguracionVentasView />}
               {activeSection === 'listas-precios' && (
                 <PriceListsView products={data.productos} onRefresh={fetchData} isSidebarCollapsed={isSidebarCollapsed} />
               )}

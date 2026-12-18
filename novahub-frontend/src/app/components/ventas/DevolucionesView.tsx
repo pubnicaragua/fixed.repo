@@ -1,3 +1,4 @@
+import { matchesDocumentNumber } from './purchaseLinks';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { 
@@ -310,7 +311,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
 
   const filtered = data.filter(r =>
     (statusFilter === 'ALL' || String(r.status || '').toUpperCase() === statusFilter) &&
-    (r.number.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (matchesDocumentNumber(r.number, searchTerm) ||
     (r.customer?.name || '').toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
@@ -337,7 +338,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const fallbackSummaryRows = hasColumnValueFilters ? columnFilterSummaryQuery.data : undefined;
   const summarySearchRows = (fallbackSummaryRows || []).filter((salesReturn) => {
     const search = searchTerm.toLowerCase();
-    return String(salesReturn.number || '').toLowerCase().includes(search) || (salesReturn.customer?.name || '').toLowerCase().includes(search);
+    return matchesDocumentNumber(salesReturn.number, search) || (salesReturn.customer?.name || '').toLowerCase().includes(search);
   });
   const summaryRowsWithoutStatusFilter = colFilters.applyTo(summarySearchRows, filterGetters);
   const summaryFilteredData = colFilters.applyTo(summarySearchRows.filter((salesReturn) => statusFilter === 'ALL' || String(salesReturn.status || '').toUpperCase() === statusFilter), filterGetters);

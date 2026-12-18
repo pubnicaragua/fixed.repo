@@ -1,3 +1,5 @@
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 import { displayReceiptNumber, receiptNumberLabel } from '../../utils/receiptNumber';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { groupedReceiptData, receiptFormData } from './dinico/formData';
@@ -317,6 +319,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [reservedNumber, setReservedNumber] = useState<{ id: string; number: string } | null>(null);
   const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
   const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
+  const receiptAvailability = useDocumentNumberAvailability({ mode: 'create', kind: 'payments' }, typedReceiptNumber,
+    isCreating && canTypeReceiptNumber && !reservedNumber && paymentLines.length <= 1 && localDoc?.paymentTarget !== 'LOAN');
   useEffect(() => {
     if (!isCreating || !canTypeReceiptNumber) return;
     let alive = true;
@@ -777,6 +781,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       ? [...withWithholdingLine(withheldMoneyLines, withholding, withholdingTemplate, getCurrencyDecimalPlaces()), ...allocatedLines.filter((line) => line.method === 'CUSTOMER_BALANCE')]
       : allocatedLines) as ReceivedPaymentLine[];
     const submittedMoneyLineCount = submittedLines.filter((line) => String(line.method) !== WITHHOLDING_METHOD).length;
+    if (receiptAvailability.active && submittedMoneyLineCount === 1 && !receiptAvailability.data?.available) { toast.error('Comprueba la disponibilidad del número de recibo.'); return; }
     const appliedBase = linkedDocument
       ? getPaymentTotalBaseForSettlement(
         submittedLines,
@@ -1298,6 +1303,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       aria-label="Número del recibo"
                       className="h-9 font-mono font-bold uppercase"
                     />
+                    <NumberAvailabilityFeedback check={receiptAvailability} />
                     <p className="mt-1 text-[10px] text-muted-foreground">
                       {suggestedReceiptNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedReceiptNumber}</strong>. </> : 'Automático. '}
                       Puede editarlo; se valida que no esté usado ni vetado en Configuración de ventas. Si lo deja vacío vuelve el siguiente de la serie.

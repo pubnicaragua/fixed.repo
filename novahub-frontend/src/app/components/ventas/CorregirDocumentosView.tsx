@@ -5,6 +5,8 @@ import { Card, CardContent } from '../ui/card';
 import { Input } from '../ui/input';
 import { getApiErrorMessage } from '../../services/api';
 import { DOCUMENT_TYPES, numberingService, type Census, type FoundDocument } from './configuracion-numeracion';
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 
 const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 
@@ -23,6 +25,7 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
 
   const prefixOf = (value: string) => value.match(/^(.*?)-?\d+$/)?.[1] ?? '';
   const fullTarget = target ? (targetPrefix ? `${targetPrefix}-${target}` : target) : '';
+  const availability = useDocumentNumberAvailability({ mode: 'settings', type, id: selected?.id }, fullTarget, Boolean(selected && target));
   const reset = () => { setSelected(null); setTarget(''); setTargetPrefix(''); setReason(''); setConfirmed(false); setFree([]); };
 
   const search = async () => {
@@ -42,7 +45,7 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
   }, [selected, type]);
 
   const save = async () => {
-    if (!selected) return;
+    if (!selected || !availability.data?.available) return;
     setSaving(true);
     try {
       const done = await numberingService.correct({ type, id: selected.id, expectedNumber: selected.number, number: fullTarget.toUpperCase(), reason: reason.trim(), confirmed }, requestKey);
@@ -98,6 +101,7 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
                 </datalist>
               </label>
             </div>
+            <NumberAvailabilityFeedback check={availability} />
             <label className="block text-sm">Motivo
               <Input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />
             </label>
@@ -107,7 +111,7 @@ export function CorregirDocumentosView({ initial }: { initial?: { type: string; 
             </label>
             {fullTarget && <p className="text-sm text-muted-foreground">El documento pasará de {selected.number} a {fullTarget}; {selected.number} quedará libre.</p>}
             <div className="flex gap-2">
-              <Button disabled={!target.trim() || reason.trim().length < 5 || !confirmed || saving} onClick={() => void save()}>Cambiar número</Button>
+              <Button disabled={!target.trim() || !availability.data?.available || reason.trim().length < 5 || !confirmed || saving} onClick={() => void save()}>Cambiar número</Button>
               <Button variant="outline" onClick={reset}>Cancelar</Button>
             </div>
           </div>

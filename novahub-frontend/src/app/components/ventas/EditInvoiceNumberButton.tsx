@@ -9,6 +9,8 @@ import { Button } from '../ui/button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 
 /**
  * Ajuste temporal de arranque: el administrador o quien tenga «Cambiar número», con la numeración habilitada para la empresa.
@@ -26,6 +28,7 @@ export function EditInvoiceNumberButton({ invoiceId, number, suggestedNumber = '
   const [reserved, setReserved] = useState('');
   const shownReserved = pending ? reserved : '';
   const allowed = enabled && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
+  const availability = useDocumentNumberAvailability({ mode: 'edit', kind: 'invoices', id: invoiceId }, value, allowed && open && (pending || value.trim().toUpperCase() !== number.toUpperCase()));
 
   useEffect(() => {
     if (!allowed || !pending) return;
@@ -68,9 +71,10 @@ export function EditInvoiceNumberButton({ invoiceId, number, suggestedNumber = '
         : 'Escribe el número completo y el motivo. El cambio se aplicará inmediatamente y quedará en el historial.'}
       confirmLabel={pending ? 'Reservar número' : 'Guardar número'}
       loading={saving}
-      children={<div className="space-y-3"><Input value={value} maxLength={30} onChange={(event) => setValue(event.target.value)} aria-label={pending ? 'Número a reservar' : 'Nuevo número de factura'} disabled={saving} /><Textarea value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} aria-label="Motivo del cambio de número" placeholder={pending ? 'Motivo (opcional)' : 'Motivo del cambio (mínimo 5 caracteres)'} disabled={saving} /></div>}
+      disabled={!availability.data?.available || (!pending && reason.trim().length < 5)}
+      children={<div className="space-y-3"><Input value={value} maxLength={30} onChange={(event) => setValue(event.target.value)} aria-label={pending ? 'Número a reservar' : 'Nuevo número de factura'} disabled={saving} /><NumberAvailabilityFeedback check={availability} /><Textarea value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} aria-label="Motivo del cambio de número" placeholder={pending ? 'Motivo (opcional)' : 'Motivo del cambio (mínimo 5 caracteres)'} disabled={saving} /></div>}
       onConfirm={async () => {
-        if (!value.trim()) return false;
+        if (!value.trim() || !availability.data?.available) return false;
         if (pending) {
           setSaving(true);
           try {
