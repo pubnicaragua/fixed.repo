@@ -1109,10 +1109,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
 
   const invoiceCanProceedWithoutCreditLimit = (invoice: Invoice) => {
     const customer = customers.find((item) => item.id === invoice.customerId) || invoice.customer;
-    return allowCreditWithoutCustomerLimit
-      && customer?.creditLimit !== undefined
-      && customer?.creditLimit !== null
-      && Number(customer.creditLimit) <= 0;
+    return allowCreditWithoutCustomerLimit;
   };
 
   const invoiceFitsAvailableCredit = (invoice: Invoice) =>
@@ -1172,7 +1169,6 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     const limit = Number(creditNewLimit);
     const days = creditNewDays.trim() === '' ? null : Number(creditNewDays);
     const canOmitMissingLimit = allowCreditWithoutCustomerLimit
-      && Number(customer?.creditLimit || 0) <= 0
       && !creditNewLimit.trim();
     const hasValidLimit = Number.isFinite(limit) && limit > 0;
     if (!hasValidLimit && !canOmitMissingLimit) {
@@ -2799,7 +2795,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
               <Send className="size-5 text-primary" /> Enviar factura a crédito
             </DialogTitle>
             <DialogDescription>
-              Se trasladará únicamente el saldo pendiente a Créditos y se validará el límite disponible del cliente.
+              Se trasladará únicamente el saldo pendiente a Créditos{allowCreditWithoutCustomerLimit ? '.' : ' y se validará el límite disponible del cliente.'}
             </DialogDescription>
           </DialogHeader>
           {creditInvoice && (

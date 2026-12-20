@@ -385,6 +385,8 @@ export interface SalesGeneralSettings {
   autoOpenInvoiceForm: boolean;
   /** Al anular una factura emitida se crea sola una copia en borrador que la reemplaza. Apagado por defecto. */
   autoVoidReplacementDraft: boolean;
+  /** Un cobro que supera el saldo del documento deja el excedente como anticipo (saldo a favor) del cliente. Apagado por defecto. */
+  excessPaymentAsAdvance: boolean;
 }
 
 export const salesGeneralSettingsService = {

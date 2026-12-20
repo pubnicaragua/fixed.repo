@@ -488,11 +488,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       return Math.max(0, Number((creditLimitBase - debtWithoutInvoice).toFixed(getCurrencyDecimalPlaces())));
     })()
     : 0;
-  // Con «Permitir crédito sin límite configurado» activo, un cliente sin límite (0) puede dejar saldo pendiente.
-  const paymentCustomerLimit = (customers.find((item) => item.id === (linkedPaymentDocument as any)?.customerId) as any)?.creditLimit
-    ?? (linkedPaymentDocument as any)?.customer?.creditLimit;
-  const paymentCreditLimitOptional = allowCreditWithoutCustomerLimit
-    && paymentCustomerLimit !== undefined && paymentCustomerLimit !== null && Number(paymentCustomerLimit) <= 0;
+  // Con «Permitir crédito sin límite configurado» activo, el límite de crédito del cliente no bloquea dejar saldo pendiente.
+  const paymentCreditLimitOptional = allowCreditWithoutCustomerLimit;
   const paymentPartialCreditFits = !linkedPaymentDocument
     || !localDoc?.invoiceId
     || paymentCreditLimitOptional

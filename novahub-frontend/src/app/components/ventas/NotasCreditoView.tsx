@@ -487,8 +487,8 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   };
 
   const customerNeedsCreditLimit = (customer?: Customer) =>
-    Number(customer?.creditLimit || 0) <= 0
-    && (!allowCreditWithoutCustomerLimit || customer?.creditLimit == null);
+    !allowCreditWithoutCustomerLimit
+    && Number(customer?.creditLimit || 0) <= 0;
 
   const goToCustomers = () => {
     window.dispatchEvent(new CustomEvent('navigate-module', { detail: { module: 'ventas', subModule: 'clientes' } }));

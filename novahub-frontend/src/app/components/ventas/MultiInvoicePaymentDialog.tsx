@@ -91,7 +91,8 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding());
   // Número del recibo: se propone el siguiente de la serie y quien puede cambiar números lo edita aquí (igual que en un pago simple).
   const { user, canPerform } = useAuth();
-  const autoOpenReceiptForm = useSalesGeneralSettings().data?.autoOpenReceiptForm !== false;
+  const salesSettings = useSalesGeneralSettings();
+  const autoOpenReceiptForm = salesSettings.data?.autoOpenReceiptForm !== false;
   const typeReceiptNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
   const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
   const [receiptNumber, setReceiptNumber] = useState('');
@@ -167,7 +168,9 @@ export function MultiInvoicePaymentDialog({ open, onOpenChange, customers, accou
   const grossFromTotal = (value: number) => (withholdingOn ? computeWithholding(value, withholding).applied : value);
   const totalFromApplied = (value: number, cfg: WithholdingConfig = withholding) => (isWithholdingActive(cfg) && method !== 'CUSTOMER_BALANCE' && cfg.mode === 'DEDUCTED' ? round(value - round(value * parseWithholdingPercent(cfg)! / 100)) : value);
   const withholdingInvalid = withholding.enabled && method !== 'CUSTOMER_BALANCE' && !withholdingOn;
-  const overBalance = applied.find((row) => row.amount > balancePay(row.invoice) + 0.01);
+  // Con «Excedente de cobros como anticipo» activo, lo que pase del saldo de una factura queda como anticipo del cliente en el mismo recibo.
+  const excessAsAdvance = salesSettings.data?.excessPaymentAsAdvance === true;
+  const overBalance = excessAsAdvance ? undefined : applied.find((row) => row.amount > balancePay(row.invoice) + 0.01);
   // Saldo a favor de cada cliente del grupo, en la moneda del pago (hacia abajo para no pasar de lo disponible).
   const favorOf = (id: string) => {
     const base = getCustomerFavorAmount(groupMembers.find((member) => member.id === id));
