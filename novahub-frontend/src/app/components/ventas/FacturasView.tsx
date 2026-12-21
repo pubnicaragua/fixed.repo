@@ -3051,7 +3051,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                       </div>
                       <Button type="button" variant="ghost" size="icon" disabled={paymentLines.length === 1} onClick={() => setPaymentLines((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Eliminar forma de pago" className="size-9 shrink-0 text-muted-foreground hover:text-rose-500"><Trash2 className="size-4" /></Button>
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(7rem,10rem)] sm:items-end">
+                    <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] sm:items-end">
                       <CurrencySelector
                         value={line.currency}
                         baseCurrency={baseCurrency}

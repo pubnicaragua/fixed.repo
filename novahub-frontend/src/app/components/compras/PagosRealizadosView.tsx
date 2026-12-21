@@ -947,7 +947,7 @@ export function PagosRealizadosView({ data, summaryData, summaryLoading, summary
                     <div className="mt-3 space-y-3">
                       {paymentLines.map((line, index) => (
                         <div key={`${index}-${line.method}`} className="rounded-xl border border-border/60 bg-background/70 p-3">
-                          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,10rem)_minmax(7rem,10rem)_auto] sm:items-start">
+                          <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] sm:items-start">
                             <div>
                               <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Método</p>
                               <Select

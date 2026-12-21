@@ -1,7 +1,5 @@
 import { matchesDocumentNumber } from './purchaseLinks';
-import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
-import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { DateField } from '../ui/DateField';
@@ -12,8 +10,6 @@ import { paymentsService } from '../../services/ventas.service';
 import { isBankPaymentMethod, paymentMethodLabel, requiresPaymentReference } from '../../utils/paymentMethods';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { getCustomerFavorAmount } from '../../utils/customerBalance';
-import { useAuth } from '../../contexts/AuthContext';
-import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import type { Customer, Invoice, PaymentReceived } from '../../types';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
@@ -43,8 +39,8 @@ type Mode = 'FULL' | 'PARTIAL';
  * Un mismo pago que cancela unas facturas y abona otras: se registra un cobro por cada factura, con el mismo método, banco y referencia.
  * Vive dentro de «Registrar pago»: con una factura marcada se usa el formulario normal y con dos o más se activa este reparto.
  */
-export function useMultiInvoicePayment({ enabled, invoices, groupMembers, customerId, customerName, date, accountingRequired, onDone }: {
-  enabled: boolean; invoices: Invoice[]; groupMembers: Customer[]; customerId: string; customerName: string; date: string; accountingRequired: boolean; onDone: (ok: boolean) => void;
+export function useMultiInvoicePayment({ invoices, groupMembers, customerId, customerName, date, accountingRequired, receiptNumber, suggestedReceiptNumber, canTypeReceiptNumber, numberBlocked, onDone }: {
+  receiptNumber: string; suggestedReceiptNumber: string; canTypeReceiptNumber: boolean; numberBlocked: boolean; invoices: Invoice[]; groupMembers: Customer[]; customerId: string; customerName: string; date: string; accountingRequired: boolean; onDone: (ok: boolean) => void;
 }) {
   const { baseCurrency, exchangeRate: tenantRate } = useCurrency();
   const [currency, setCurrency] = useState('');
@@ -68,29 +64,8 @@ export function useMultiInvoicePayment({ enabled, invoices, groupMembers, custom
   // Recibo recién registrado: al terminar se abre directo el formulario para imprimirlo (empresas con formatos DINICO).
   const [printedReceipt, setPrintedReceipt] = useState<{ rows: PaymentReceived[]; customerName: string } | null>(null);
   const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding());
-  const { user, canPerform } = useAuth();
   const salesSettings = useSalesGeneralSettings();
   const autoOpenReceiptForm = salesSettings.data?.autoOpenReceiptForm !== false;
-  const typeReceiptNumber = useEnabledTenantFeatures().has('SALES_EDIT_NEXT_INVOICE');
-  const canTypeReceiptNumber = typeReceiptNumber && Boolean(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber'));
-  const [receiptNumber, setReceiptNumber] = useState('');
-  const [suggestedReceiptNumber, setSuggestedReceiptNumber] = useState('');
-  const receiptAvailability = useDocumentNumberAvailability({ mode: 'create', kind: 'payments' }, receiptNumber, enabled && canTypeReceiptNumber);
-  useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    void paymentsService.getDocumentNumbers()
-      .then((series) => {
-        const next = series.find((item) => item.prefix === 'PAG')?.nextNumber;
-        if (!alive || !next) return;
-        const value = String(next).toUpperCase();
-        setSuggestedReceiptNumber(value);
-        setReceiptNumber((current) => current || value);
-      })
-      .catch(() => undefined);
-    return () => { alive = false; };
-  }, [enabled]);
-
   const pending = useMemo(() => invoices.filter((invoice) => Number(invoice.balance) > 0.01)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()), [invoices]);
   // Las facturas pueden estar en distintas monedas: cada una se convierte a la moneda en que pagó el cliente.
@@ -234,7 +209,7 @@ export function useMultiInvoicePayment({ enabled, invoices, groupMembers, custom
     if (!totalTyped) setTotal(appliedTotal > 0 ? String(totalFromApplied(appliedTotal, next)) : '');
   };
 
-  const canSubmit = !saving && !(receiptAvailability.active && !receiptAvailability.data?.available)
+  const canSubmit = !saving && !numberBlocked
     && (applied.length > 0 || advanceAmount > 0) && !overBalance && !missingReference && !missingBank && !rateMissing && !withholdingInvalid;
 
   const submit = async () => {
@@ -286,7 +261,7 @@ export function useMultiInvoicePayment({ enabled, invoices, groupMembers, custom
       const createdRows = (Array.isArray(created) ? created : []).filter(Boolean);
       if (createdRows.length) setPrintedReceipt({ rows: createdRows, customerName: customerName || createdRows[0]?.customer?.name || '' });
       toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? '' : 's'}${advanceAmount > 0 ? ' y anticipo por el sobrante' : ''}.` : 'Anticipo registrado como saldo a favor del cliente.');
-      reset(); setReceiptNumber(''); setSuggestedReceiptNumber('');
+      reset();
       onDone(true);
     } catch (error: any) {
       onDone(false);
@@ -300,7 +275,6 @@ export function useMultiInvoicePayment({ enabled, invoices, groupMembers, custom
     selectedIds, applied, appliedTotal, withholding, withholdingOn, withholdingPct, withheldTotal, changeWithholding, overBalance,
     favorAvailable, favorMax, favorUsed, useFavor, setUseFavor, favorInput, setFavorInput, moneyTotal, surplus, advanceAmount, keepSurplus, setKeepSurplus,
     total, totalTyped, typeTotal, method, setMethod, bankMethod, bankAccountId, setBankAccountId, reference, setReference, restDate, setRestDate,
-    receiptNumber, setReceiptNumber, suggestedReceiptNumber, canTypeReceiptNumber, receiptAvailability,
     amounts, saving, canSubmit, submit, accountingRequired, balancePay, changeMode, typeAmount, toggle, start, reset, modes, setTotal, setTotalTyped,
     printedReceipt, setPrintedReceipt, autoOpenReceiptForm, baseCurrency,
   };
@@ -363,7 +337,6 @@ export function InvoicePickList({ m, invoices, singleId, onToggle, showSede, dis
         </label>
       )}
       {m.overBalance && <p role="alert" className="text-xs text-destructive">El monto de la factura {m.overBalance.invoice.number} supera su saldo.</p>}
-      {!multi && <p className="text-[10px] text-muted-foreground">Marca una factura para un pago normal, o varias para repartir un solo recibo entre ellas.</p>}
     </div>
   );
 }
@@ -392,27 +365,6 @@ export function MultiInvoiceReceiptPanel({ m }: { m: MultiInvoiceState }) {
             <Input type="number" min="0" step="0.01" max={m.favorMax} value={m.favorInput === '' ? String(m.favorUsed || '') : m.favorInput} onChange={(event) => m.setFavorInput(Number(event.target.value) > m.favorMax ? String(m.favorMax) : event.target.value)} className="h-8 w-32" aria-label="Monto de saldo a favor" />
             <span className="text-muted-foreground">{m.payCurrency} · máximo {fmt(m.favorMax, m.payCurrency)} · a cobrar con {paymentMethodLabel(m.method)}: <b>{fmt(m.moneyTotal, m.payCurrency)}</b></span>
           </>)}
-        </div>
-      )}
-      {(m.canTypeReceiptNumber || m.suggestedReceiptNumber) && (
-        <div className="text-xs font-semibold">
-          <p>Número de recibo</p>
-          {m.canTypeReceiptNumber ? (
-            <Input
-              value={m.receiptNumber}
-              onChange={(event) => m.setReceiptNumber(event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, ''))}
-              onBlur={() => { if (!m.receiptNumber.trim() && m.suggestedReceiptNumber) m.setReceiptNumber(m.suggestedReceiptNumber); }}
-              placeholder={m.suggestedReceiptNumber || 'Automático'}
-              maxLength={30}
-              disabled={m.saving}
-              aria-label="Número del recibo"
-              className="mt-1 h-9 max-w-xs font-mono font-bold uppercase"
-            />
-          ) : <p className="mt-1 font-mono text-sm font-black">{m.suggestedReceiptNumber}</p>}
-          {m.canTypeReceiptNumber && <NumberAvailabilityFeedback check={m.receiptAvailability} />}
-          <p className="mt-1 text-[10px] font-normal text-muted-foreground">
-            Todas las facturas quedan en un solo recibo con este mismo número. {m.canTypeReceiptNumber ? 'Puede editarlo; se valida que no esté usado ni vetado.' : 'Se asigna automáticamente al registrar.'}
-          </p>
         </div>
       )}
       <div className="space-y-1 rounded-xl border border-primary/25 bg-primary/[0.04] p-3 text-xs">

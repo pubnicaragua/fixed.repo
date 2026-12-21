@@ -1040,17 +1040,20 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     });
   };
 
-  const closePaymentForm = () => { clearSalesEditorDraft(salesDraftStorageKey); localDocRef.current = null; setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setWithholding(emptyWithholding()); setPartialPaymentEnabled(false); };
+  const closePaymentForm = () => { setTypedReceiptNumber(''); clearSalesEditorDraft(salesDraftStorageKey); localDocRef.current = null; setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setWithholding(emptyWithholding()); setPartialPaymentEnabled(false); };
   // Pago a varias facturas dentro del mismo formulario: con una factura marcada rige el pago normal y con dos o más, el reparto de un solo recibo.
   const multiMembers = selectedSedeGroup && selectedSedeGroup.length > 1 ? selectedSedeGroup : customers.filter((customer) => customer.id === localDoc?.customerId);
   const multi = useMultiInvoicePayment({
-    enabled: Boolean(isCreating && localDoc?.paymentTarget === 'INVOICE'),
     invoices: customerInvoices,
     groupMembers: multiMembers,
     customerId: String(localDoc?.customerId || ''),
     customerName: multiMembers[0]?.name || '',
     date: localDoc?.date || new Date().toISOString().split('T')[0],
     accountingRequired: salesAccountingRequired,
+    receiptNumber: typedReceiptNumber,
+    suggestedReceiptNumber,
+    canTypeReceiptNumber,
+    numberBlocked: Boolean(receiptAvailability.active && !receiptAvailability.data?.available),
     onDone: (ok) => { onRefresh(); if (ok) closePaymentForm(); },
   });
   const multiActive = multi.selectedIds.length >= 2;
@@ -1271,7 +1274,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           <Card className="rounded-2xl border-border/50" data-tour="sales-form-data">
             <CardContent className="p-6 space-y-3">
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Información del Pago</p>
-              <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3 text-sm">
                 <div><p className="text-[10px] text-muted-foreground mb-1">Cliente</p>
                   <Combobox 
                     options={[...customerSedeGroups.entries()].flatMap(([key, members]) => members.length > 1
@@ -1283,13 +1286,13 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     placeholder="Seleccionar Cliente" 
                   /></div>
                 {reservedNumber && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[0.05] p-3 text-xs sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[0.05] p-3 text-xs col-span-full">
                     <p>Este pago usará el número reservado <strong className="font-mono">{reservedNumber.number}</strong>.</p>
                     <Button type="button" variant="ghost" size="sm" onClick={() => setReservedNumber(null)}>Quitar</Button>
                   </div>
                 )}
-                {!reservedNumber && canTypeReceiptNumber && paymentLines.length <= 1 && !multiActive && (
-                  <div className="sm:col-span-2">
+                {!reservedNumber && canTypeReceiptNumber && paymentLines.length <= 1 && (
+                  <div className="col-span-full">
                     <p className="text-[10px] text-muted-foreground mb-1">Número de recibo</p>
                     <Input
                       value={typedReceiptNumber}
@@ -1300,11 +1303,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       aria-label="Número del recibo"
                       className="h-9 font-mono font-bold uppercase"
                     />
-                    <NumberAvailabilityFeedback check={receiptAvailability} />
-                    <p className="mt-1 text-[10px] text-muted-foreground">
-                      {suggestedReceiptNumber ? <>Automático: <strong className="font-mono text-foreground">{suggestedReceiptNumber}</strong>. </> : 'Automático. '}
-                      Puede editarlo; se valida que no esté usado ni vetado en Configuración de ventas. Si lo deja vacío vuelve el siguiente de la serie.
-                    </p>
+                    <NumberAvailabilityFeedback check={receiptAvailability} hideAvailable />
+                    {suggestedReceiptNumber && <p className="mt-1 text-[10px] text-muted-foreground">Siguiente: <strong className="font-mono text-foreground">{suggestedReceiptNumber}</strong></p>}
                   </div>
                 )}
                 <div><p className="text-[10px] text-muted-foreground mb-1">Destino del pago</p>
@@ -1322,7 +1322,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     placeholder={localDoc.paymentTarget === 'LOAN' ? 'Selecciona un préstamo' : 'Selecciona una factura'}
                     disabled={!localDoc.customerId || paymentInvoicesQuery.isLoading}
                     emptyMessage={paymentInvoicesQuery.isError ? 'No se pudieron cargar los saldos pendientes.' : 'El cliente no tiene saldos pendientes de este tipo.'} /></div>}
-                {linkedLoanId && (linkedPaymentDocument as Invoice)?.customerLoan?.nextInstallment && <div className="rounded-xl border border-primary/15 bg-primary/[0.04] p-3 text-xs sm:col-span-2">
+                {linkedLoanId && (linkedPaymentDocument as Invoice)?.customerLoan?.nextInstallment && <div className="rounded-xl border border-primary/15 bg-primary/[0.04] p-3 text-xs col-span-full">
                   <p className="font-bold text-foreground">Próxima cuota sugerida: #{(linkedPaymentDocument as Invoice).customerLoan?.nextInstallment?.installmentNumber} · {formatConvertedAmount(Number((linkedPaymentDocument as Invoice).customerLoan?.nextInstallment?.remainingAmount || 0), (linkedPaymentDocument as any).currency, (linkedPaymentDocument as any).exchangeRate)}</p>
                   <p className="mt-1 text-muted-foreground">Vence el {(linkedPaymentDocument as Invoice).customerLoan?.nextInstallment?.dueDate}. El monto inicia con esta cuota y puedes cambiarlo. Saldo total pendiente: {formatConvertedAmount(Number((linkedPaymentDocument as any).balance || 0), (linkedPaymentDocument as any).currency, (linkedPaymentDocument as any).exchangeRate)}.</p>
                 </div>}
@@ -1334,7 +1334,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     value={localDoc.creditNoteId} onChange={(val) => setPaymentDocument('creditNote', val)} placeholder="Selecciona un crédito"
                     disabled={!localDoc.customerId || paymentCreditsQuery.isLoading}
                     emptyMessage={paymentCreditsQuery.isError ? 'No se pudieron cargar los créditos pendientes.' : 'El cliente no tiene créditos pendientes.'} /></div>}
-                {isGeneralBalancePayment && <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-3 sm:col-span-2">
+                {isGeneralBalancePayment && <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-3 col-span-full">
                   <p className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">Saldo general pendiente</p>
                   <p className="mt-1 text-sm font-black tabular-nums text-foreground">{formatConvertedAmount(paymentOpeningBalanceDue, baseCurrency)}</p>
                   <p className="mt-1 text-[10px] text-muted-foreground">Este abono se aplicará al saldo general importado y no a una factura ni a un crédito.</p>
@@ -1342,14 +1342,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 </div>}
                 <div><p className="text-[10px] text-muted-foreground mb-1">Fecha</p>
                   <Input type="date" value={localDoc.date} onChange={(e) => setLocalDoc({ ...localDoc, date: e.target.value })} className="h-8 text-xs" /></div>
-                <div className="rounded-xl border border-primary/15 bg-primary/[0.04] p-3 text-xs text-muted-foreground sm:col-span-2">
-                  Selecciona una o varias formas de pago. Cada línea puede llevar su propia moneda, banco y referencia.
-                </div>
-                {linkedPaymentDocument && <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-3 sm:col-span-2">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div><p className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">Liquidación del documento</p><p className="mt-1 text-xs text-muted-foreground">Puedes registrar solo una parte y completar el saldo después.</p></div>
-                  </div>
-                  {!linkedLoanId && partialPaymentEnabled && paymentRemainingBase > 0.01 && <div className="mt-3 max-w-lg"><CreditTermDateField
+                {linkedPaymentDocument && !linkedLoanId && partialPaymentEnabled && paymentRemainingBase > 0.01 && <div className="col-span-full rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-3">
+                  <div className="max-w-lg"><CreditTermDateField
                     issueDate={linkedInvoiceForTerm?.date}
                     creditDays={linkedInvoiceCustomer?.creditDays}
                     savedDeadline={(linkedInvoiceForTerm as any)?.creditTermDeadline}
@@ -1359,7 +1353,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     onOverrideConfirmedChange={setCreditTermOverrideConfirmed}
                     label="Fecha límite del saldo restante"
                     minDate={String(localDoc.date || new Date().toISOString()).split('T')[0]}
-                  /></div>}
+                  /></div>
                 </div>}
               </div>
             </CardContent>
@@ -1423,16 +1417,16 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   {linkedPaymentDocument && paymentRemainingBase > 0.01 && !paymentPartialCreditFits && !paymentHasActiveCredit && <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400">El saldo restante supera el crédito disponible del cliente. Reduce el monto del pago para habilitar Pago parcial.</p>}
                   {paymentLines.map((line, index) => (
                     <div key={`${index}-${line.method}`} className="rounded-xl border border-border/60 bg-background/70 p-3">
-                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(7rem,10rem)_minmax(7rem,10rem)_auto] sm:items-start">
-                        <div><p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Método</p><Select value={line.method} onValueChange={(nextMethod) => handlePaymentMethodChange(index, nextMethod as ReceivedPaymentLine['method'])}><SelectTrigger size="sm" className="h-9 w-full rounded-lg border-input bg-background px-2 text-xs font-bold uppercase"><SelectValue /></SelectTrigger><SelectContent>{methodOptions.filter((method) => method.value !== 'CUSTOMER_BALANCE' || (!linkedLoanId && !isGeneralBalancePayment && paymentCustomerFavorBase > 0.01 && Boolean(localDoc.invoiceId || localDoc.creditNoteId))).map((method) => <SelectItem key={method.value} value={method.value}>{method.label}</SelectItem>)}</SelectContent></Select></div>
-                        <CurrencySelector value={line.currency} baseCurrency={baseCurrency} exchangeRate={globalRate} label="Moneda" disabled={line.method === 'CUSTOMER_BALANCE'} onChange={(nextCurrency) => setPaymentLines((current) => current.map((item, itemIndex) => {
+                      <div className="flex flex-wrap items-start gap-2">
+                        <div className="min-w-[9rem] flex-[2_1_9rem]"><p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Método</p><Select value={line.method} onValueChange={(nextMethod) => handlePaymentMethodChange(index, nextMethod as ReceivedPaymentLine['method'])}><SelectTrigger size="sm" className="h-9 w-full rounded-lg border-input bg-background px-2 text-xs font-bold uppercase"><SelectValue /></SelectTrigger><SelectContent>{methodOptions.filter((method) => method.value !== 'CUSTOMER_BALANCE' || (!linkedLoanId && !isGeneralBalancePayment && paymentCustomerFavorBase > 0.01 && Boolean(localDoc.invoiceId || localDoc.creditNoteId))).map((method) => <SelectItem key={method.value} value={method.value}>{method.label}</SelectItem>)}</SelectContent></Select></div>
+                        <CurrencySelector className="min-w-[8rem] flex-[1_1_8rem]" value={line.currency} baseCurrency={baseCurrency} exchangeRate={globalRate} label="Moneda" disabled={line.method === 'CUSTOMER_BALANCE'} onChange={(nextCurrency) => setPaymentLines((current) => current.map((item, itemIndex) => {
                           if (itemIndex !== index) return item;
                           const previousRate = item.currency === baseCurrency ? 1 : Number(item.exchangeRate || globalRate);
                           const nextRate = paymentLineRate(nextCurrency);
                           return { ...item, amount: Number(convertBetweenCurrencies(Number(item.amount || 0), item.currency, nextCurrency, previousRate, nextRate).toFixed(getCurrencyDecimalPlaces())), currency: nextCurrency, exchangeRate: nextRate, bankAccountId: undefined, cardCommissionPercent: 0, cardCommissionAmount: 0, cardCommissionAccountId: undefined };
                         }))} />
-                        <div><p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto ({getCurrencySymbol(line.currency)})</p><Input type="number" min="0" step="0.01" value={(singleMoneyLineWithholding ? displayedLineAmount(line.amount, withholdingActive ? withholding : null, getCurrencyDecimalPlaces()) : line.amount) || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const typed = Number(event.target.value) || 0; const nextAmount = singleMoneyLineWithholding ? storedFromDisplayedAmount(typed, withholdingActive ? withholding : null, getCurrencyDecimalPlaces()) : typed; return { ...item, amount: nextAmount, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(nextAmount, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount }; }))} className="h-9 text-xs tabular-nums"  currencyPrecision/></div>
-                        <Button type="button" variant="ghost" size="icon" disabled={paymentLines.length === 1} onClick={() => setPaymentLines((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Eliminar medio de pago" className="size-9 shrink-0 text-muted-foreground hover:text-rose-500 sm:mt-[19px]"><Trash2 className="size-4" /></Button>
+                        <div className="min-w-[8rem] flex-[1_1_8rem]"><p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Monto ({getCurrencySymbol(line.currency)})</p><Input type="number" min="0" step="0.01" value={(singleMoneyLineWithholding ? displayedLineAmount(line.amount, withholdingActive ? withholding : null, getCurrencyDecimalPlaces()) : line.amount) || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const typed = Number(event.target.value) || 0; const nextAmount = singleMoneyLineWithholding ? storedFromDisplayedAmount(typed, withholdingActive ? withholding : null, getCurrencyDecimalPlaces()) : typed; return { ...item, amount: nextAmount, cardCommissionAmount: isCardPaymentMethod(item.method) ? calculateCardCommission(nextAmount, Number(item.cardCommissionPercent || 0)) : item.cardCommissionAmount }; }))} className="h-9 text-xs tabular-nums"  currencyPrecision/></div>
+                        <Button type="button" variant="ghost" size="icon" disabled={paymentLines.length === 1} onClick={() => setPaymentLines((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Eliminar medio de pago" className="mt-[19px] size-9 shrink-0 text-muted-foreground hover:text-rose-500"><Trash2 className="size-4" /></Button>
                       </div>
                       {linkedPaymentDocument && line.currency !== linkedDocumentCurrency && <p className="mt-1 text-[10px] font-bold text-muted-foreground">Equivalente pendiente: {formatExplicitAmount(convertBetweenCurrencies(paymentRemainingBase, baseCurrency, line.currency, 1, Number(line.exchangeRate || globalRate || 1)), line.currency)}</p>}
                       {line.method === 'CUSTOMER_BALANCE' && <p className="mt-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Disponible a favor: {formatConvertedAmount(paymentCustomerFavorBase, baseCurrency)}. Puedes aplicar solo una parte.</p>}

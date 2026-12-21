@@ -34,7 +34,7 @@ export function PaymentWithholdingFields({ value, onChange, entered, currency, d
   if (settingsQuery.data?.paymentWithholdingsEnabled !== true) return null;
   return (
     <div className="min-w-0 space-y-2 rounded-xl border border-border/60 bg-muted/10 p-3" data-testid={`${idPrefix}-fields`}>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_minmax(0,1fr)] sm:items-end">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
         <label className="min-w-0 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
           Retención
           <NativeSelect
