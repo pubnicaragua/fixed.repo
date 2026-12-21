@@ -230,8 +230,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [bankDraft, setBankDraft] = useState<{ method: string; bankAccountId: string; reason: string }>({ method: '', bankAccountId: '', reason: '' });
   const [savingBank, setSavingBank] = useState(false);
   const [advanceToApply, setAdvanceToApply] = useState<PaymentReceived | null>(null);
-  // Factura (distinta de la que se está cobrando) a la que se aplica el sobrante en vez de dejarlo como saldo a favor.
-  const [surplusTargetInvoiceId, setSurplusTargetInvoiceId] = useState('');
   const [paymentReceipt, setPaymentReceipt] = useState<PaymentReceived | null>(null);
   const [highlightedAlertId, setHighlightedAlertId] = useState<string | null>(null);
   const localDocRef = useRef<any>(null);
@@ -453,10 +451,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const paymentSurplusBase = favorSurplusEnabled && (linkedPaymentDocument || isGeneralBalancePayment) && localDoc?.customerId && !linkedLoanId && !withholdingActive
     ? splitFavorSurplus(paymentLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : linkedDocumentBalanceBase, getPaymentLineBase).surplusBase : 0;
   const paymentCashChangeBase = Math.max(0, paymentChangeBase - paymentSurplusBase);
-  const surplusTargetCandidates = paymentSurplusBase > 0.01 && localDoc?.invoiceId
-    ? invoices.filter((invoice: any) => invoice.id !== localDoc.invoiceId && Number(invoice.balance || 0) > 0.01 && invoice.paymentMethod !== 'CUSTOMER_LOAN')
-    : [];
-  const surplusTargetInvoice: any = surplusTargetCandidates.find((invoice: any) => invoice.id === surplusTargetInvoiceId);
   const paymentChangeUnsupported = paymentSurplusBase <= 0 && paymentChangeBase > 0.01 && !cashCoversPaymentChange(settlementLines, linkedDocumentBalanceBase, getPaymentLineBase);
   // Con retención lo aplicado no puede superar el saldo: no hay vuelto ni sobrante a favor que repartir entre cobro y retención.
   const withholdingExceedsBalance = withholdingActive && Boolean(linkedPaymentDocument) && paymentChangeBase > 0.01;
@@ -500,7 +494,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const paymentPartialActive = partialPaymentEnabled && paymentPartialCreditFits;
   const paymentSettlementLabel = paymentRemainingBase > 0.01
     ? 'Pendiente'
-    : paymentChangeBase > 0.01 ? 'Vuelto por dar' : linkedPaymentDocument ? 'Saldo cubierto' : isGeneralBalancePayment ? 'Saldo general' : 'Anticipo';
+    : paymentChangeBase > 0.01 ? (paymentSurplusBase > 0.01 && paymentCashChangeBase <= 0.01 ? 'Sobrante a saldo a favor / anticipo' : 'Vuelto por dar') : linkedPaymentDocument ? 'Saldo cubierto' : isGeneralBalancePayment ? 'Saldo general' : 'Anticipo';
   const handlePaymentMethodChange = (index: number, nextMethod: ReceivedPaymentLine['method']) => {
     setPaymentLines((current) => current.map((item, itemIndex) => {
       if (itemIndex !== index) return item;
@@ -812,28 +806,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         : (submittedLines.length > 1 || withholdingActive)
           ? await paymentsService.createMixed(submittedPayment)
           : await paymentsService.create(payload);
-      // Sobrante aplicado a otra factura: el sobrante ya quedó como saldo a favor; se usa de inmediato en la factura elegida.
-      const surplusTarget: any = split.favorSurplus.length ? surplusTargetCandidates.find((invoice: any) => invoice.id === surplusTargetInvoiceId) : undefined;
-      if (surplusTarget) {
-        const targetBalanceBase = toBaseAmount(Number(surplusTarget.balance || 0), surplusTarget.currency, Number(surplusTarget.exchangeRate || 1));
-        const applyBase = Number(Math.min(split.surplusBase, targetBalanceBase).toFixed(2));
-        try {
-          await paymentsService.create({
-            customerId: surplusTarget.customerId || localDoc.customerId,
-            invoiceId: surplusTarget.id,
-            date: payload.date,
-            amount: applyBase,
-            currency: baseCurrency as any,
-            exchangeRate: 1,
-            method: 'CUSTOMER_BALANCE' as any,
-            notes: `Sobrante del pago${savedPayment.number ? ` ${savedPayment.number}` : ''}`,
-          } as any);
-          toast.success(`Sobrante aplicado a la factura ${surplusTarget.number}`);
-        } catch (surplusError: any) {
-          toast.error(`El pago se registró, pero el sobrante quedó como saldo a favor: ${surplusError?.response?.data?.message || surplusError?.message || 'no se pudo aplicar a la factura'}. Aplícalo desde el anticipo.`);
-        }
-      }
-      setSurplusTargetInvoiceId('');
       setTypedReceiptNumber('');
       setReservedNumber(null);
       const savedRows = savedPayment.payments?.length
@@ -877,8 +849,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           ? remainingToApplyBase > 0.01 ? 'Pago parcial' : 'Pago completo'
           : isGeneralBalancePayment ? 'Abono al saldo general' : 'Anticipo',
         payments: savedRows,
-        // Sobrante que quedó a favor del cliente (si se aplicó a otra factura ya no es anticipo).
-        receiptAdvance: surplusTarget ? 0 : Number((sameCurrency
+        // Sobrante que quedó a favor del cliente.
+        receiptAdvance: Number((sameCurrency
           ? split.favorSurplus.reduce((sum, line) => sum + Number(line.amount || 0), 0)
           : split.surplusBase).toFixed(2)),
       } as PaymentReceived);
@@ -1474,19 +1446,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method), amount, currency, exchangeRate })}
                     surplusAllowed={favorSurplusEnabled && Boolean(localDoc.customerId)}
                   />}
-                  {surplusTargetCandidates.length > 0 && (
-                    <div className="rounded-xl border border-primary/25 bg-primary/[0.05] p-3">
-                      <Label htmlFor="received-payment-surplus-target" className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Aplicar el sobrante a otra factura</Label>
-                      <select id="received-payment-surplus-target" value={surplusTargetInvoiceId} onChange={(event) => setSurplusTargetInvoiceId(event.target.value)}
-                        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-semibold">
-                        <option value="">No, dejarlo como saldo a favor del cliente</option>
-                        {surplusTargetCandidates.map((invoice: any) => (
-                          <option key={invoice.id} value={invoice.id}>{invoice.number} · saldo {formatConvertedAmount(Number(invoice.balance || 0), invoice.currency, invoice.exchangeRate)}</option>
-                        ))}
-                      </select>
-                      {surplusTargetInvoice && <p className="mt-1 text-[10px] text-muted-foreground">Si el sobrante supera esa factura, el resto queda como saldo a favor.</p>}
-                    </div>
-                  )}
                   {withholdingAvailable && <PaymentWithholdingFields
                     value={withholding}
                     onChange={setWithholding}

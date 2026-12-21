@@ -84,7 +84,7 @@ export function CustomerFavorPanel<T extends Line>({ lines, onChange, availableB
       )}
       {surplus > 0 && (
         <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-          {formatCurrencyAmount(surplus, baseCurrency)} de sobrante irá al saldo a favor del cliente (no se da vuelto).
+          {formatCurrencyAmount(surplus, baseCurrency)} de sobrante irá al saldo a favor / anticipo del cliente (no se da vuelto).
         </p>
       )}
     </div>

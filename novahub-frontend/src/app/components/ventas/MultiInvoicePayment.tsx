@@ -281,7 +281,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
       const created = await paymentsService.createBatch(lines);
       const createdRows = (Array.isArray(created) ? created : []).filter(Boolean);
       if (createdRows.length) setPrintedReceipt({ rows: createdRows, customerName: customerName || createdRows[0]?.customer?.name || '' });
-      toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? '' : 's'}${advanceAmount > 0 ? ' y anticipo por el sobrante' : ''}.` : 'Anticipo registrado como saldo a favor del cliente.');
+      toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? '' : 's'}${advanceAmount > 0 ? ' y anticipo por el sobrante' : ''}.` : 'Saldo a favor / anticipo registrado para el cliente.');
       reset();
       onDone(true);
     } catch (error: any) {
@@ -393,11 +393,11 @@ export function MultiInvoiceReceiptPanel({ m }: { m: MultiInvoiceState }) {
         <div className="flex justify-between"><span>Aplicado a {count} factura{count === 1 ? '' : 's'}</span><b className="tabular-nums">{fmt(m.appliedTotal, m.payCurrency)}</b></div>
         {m.withholdingOn && m.withheldTotal > 0 && <div className="flex justify-between font-semibold text-amber-600 dark:text-amber-400"><span>Retención {m.withholdingPct}%</span><b className="tabular-nums">− {fmt(m.withheldTotal, m.payCurrency)}</b></div>}
         {m.surplus > 0.005 && m.method !== 'CUSTOMER_BALANCE'
-          ? <label className="flex flex-wrap items-center justify-between gap-2 font-semibold text-emerald-700 dark:text-emerald-300"><span className="flex items-center gap-2"><input type="checkbox" checked={m.keepSurplus} onChange={(event) => m.setKeepSurplus(event.target.checked)} /> Sobrante: dejar como anticipo del cliente</span><b className="tabular-nums">{fmt(m.surplus, m.payCurrency)}</b></label>
+          ? <label className="flex flex-wrap items-center justify-between gap-2 font-semibold text-emerald-700 dark:text-emerald-300"><span className="flex items-center gap-2"><input type="checkbox" checked={m.keepSurplus} onChange={(event) => m.setKeepSurplus(event.target.checked)} /> Sobrante: dejar como saldo a favor / anticipo del cliente</span><b className="tabular-nums">{fmt(m.surplus, m.payCurrency)}</b></label>
           : m.surplus < -0.01 ? <div className="flex justify-between font-semibold text-destructive"><span>Faltan por repartir</span><b className="tabular-nums">{fmt(Math.abs(m.surplus), m.payCurrency)}</b></div> : null}
       </div>
       <Button type="button" className="w-full rounded-xl font-black uppercase text-[10px] tracking-widest" onClick={() => void m.submit()} disabled={!m.canSubmit}>
-        {m.saving ? 'Registrando…' : (count ? `Registrar pago en ${count} factura${count === 1 ? '' : 's'}${m.advanceAmount > 0 ? ' + anticipo' : ''}` : 'Registrar como saldo a favor (anticipo)')}
+        {m.saving ? 'Registrando…' : (count ? `Registrar pago en ${count} factura${count === 1 ? '' : 's'}${m.advanceAmount > 0 ? ' + anticipo' : ''}` : 'Registrar como saldo a favor / anticipo')}
       </Button>
     </div>
   );

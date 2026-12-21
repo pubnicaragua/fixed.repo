@@ -142,7 +142,7 @@ function CustomerGeneralBalancePaymentForm({ target, open, onOpenChange, onPaid 
           </div>
           {(accountingRequired || financeEnabled) && isBankMethod && <BankAccountSelect currency={baseCurrency} allowUnlinked={!accountingRequired && financeEnabled} required={accountingRequired} endpoint="/bank-accounts/payment-options" value={bankAccountId} onChange={setBankAccountId} label={accountingRequired ? 'Banco global de destino' : 'Banco de destino (opcional)'} />}
           {hasReference && <div className="space-y-1.5"><Label htmlFor="force-sales-general-payment-reference" required>Referencia</Label><Input id="force-sales-general-payment-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Transferencia, voucher o cheque" /></div>}
-          {surplus > 0 && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{formatCurrencyAmount(surplus, baseCurrency)} de sobrante irá al saldo a favor del cliente (no se da vuelto).</p>}
+          {surplus > 0 && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{formatCurrencyAmount(surplus, baseCurrency)} de sobrante irá al saldo a favor / anticipo del cliente (no se da vuelto).</p>}
         </div>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
