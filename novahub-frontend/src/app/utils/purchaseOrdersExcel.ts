@@ -64,6 +64,12 @@ export function quantitiesByProduct(lines: Array<{ product: string; quantity: nu
 
 const formatQuantity = (value: number) => value.toLocaleString('es-NI', { maximumFractionDigits: 3 });
 
+/** «1,200 + 2,500 = 3,700» cuando hay más de un ítem; con uno solo, la cantidad. */
+export function quantitySum(quantities: number[]) {
+  const total = formatQuantity(quantities.reduce((sum, value) => sum + value, 0));
+  return quantities.length > 1 ? `${quantities.map(formatQuantity).join(' + ')} = ${total}` : total;
+}
+
 /** Filas de total al final de la tabla, una por moneda para no mezclar córdobas con dólares. */
 function addTotals(sheet: ExcelJS.Worksheet, columns: Column[], rows: Array<Array<string | number | Date>>, summed: string[]) {
   if (!rows.length) return;
@@ -113,7 +119,7 @@ export async function exportPurchaseOrdersExcel(orders: PurchaseOrderExcelRow[],
     { header: 'Pedido', width: 20 },
     { header: 'Proveedor', width: 34 },
     { header: 'Productos', width: 44 },
-    { header: 'Cantidad por producto', width: 22 },
+    { header: 'Suma de cantidades', width: 34 },
     { header: 'Ítems', width: 8 },
     { header: 'Cantidad de productos', width: 22, format: QUANTITY_FORMAT },
     ...(withProduct ? [{ header: 'Cantidad del producto filtrado', width: 30, format: QUANTITY_FORMAT }] : []),
@@ -122,11 +128,10 @@ export async function exportPurchaseOrdersExcel(orders: PurchaseOrderExcelRow[],
     { header: 'Estado', width: 14 },
   ];
   const mainRows = orders.map((order) => {
-    const products = quantitiesByProduct(order.lines);
     return [
       civilDate(order.date), order.number, order.supplierOrderCode, order.supplier,
-      products.map(([name]) => name).join('\n') || '—',
-      products.map(([, quantity]) => formatQuantity(quantity)).join('\n') || '—',
+      order.lines.map((line) => line.product).join('\n') || '—',
+      order.lines.length ? quantitySum(order.lines.map((line) => line.quantity)) : '—',
       order.itemCount, order.quantity,
       ...(withProduct ? [order.filteredQuantity ?? 0] : []),
       order.total, order.currency, order.status,

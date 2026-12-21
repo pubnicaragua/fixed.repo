@@ -65,7 +65,7 @@ import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/Prod
 import type { SimilarProductGroup, SimilarProductMatch } from '../../services/inventario.service';
 import { buildVariantDisplayName } from '../../types/variants';
 import { resolveStandardProductPriceLists } from '../../utils/product-price-lists';
-import { exportPurchaseOrdersExcel, quantitiesByProduct } from '../../utils/purchaseOrdersExcel';
+import { exportPurchaseOrdersExcel, quantitiesByProduct, quantitySum } from '../../utils/purchaseOrdersExcel';
 import { Combobox } from '../ui/Combobox';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { fetchAllReportPages } from '../../hooks/useTenantQuery';
@@ -2275,7 +2275,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
           { label: 'Fecha', value: (row) => row.date ? formatDateEs(row.date) : '—' },
           { label: 'Productos', value: (row) => orderProducts(row).map(([name, quantity]) => `${name}: ${formatProductQuantity(quantity)}`).join('\n') || '—' },
           { label: 'Ítems', align: 'center', value: (row) => String(row.items?.length || 0) },
-          { label: 'Cant.', align: 'center', value: (row) => orderQuantity(row).toLocaleString('es-NI', { maximumFractionDigits: 3 }) },
+          { label: 'Cant.', align: 'center', value: (row) => quantitySum((row.items || []).map((item: any) => Number(item.quantity || 0))) },
           { label: 'Total', align: 'right', value: (row) => formatConvertedAmount(Number(row.total || 0), row.currency, row.exchangeRate) },
           { label: 'Estado', align: 'center', value: (row) => getPurchaseOrderStatusOption(row.status).label },
         ],
@@ -2368,8 +2368,8 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
       render: (_val, row) => <span className="font-bold tabular-nums text-sm">{row.items?.length || 0}</span> },
     { key: 'productNames', header: 'Productos', width: '260px',
       render: (_v: any, row: any) => <div className="flex min-w-0 flex-col gap-0.5">{orderProducts(row).map(([name, quantity]) => <span key={name} className="whitespace-normal break-words text-xs">{name}: <b className="tabular-nums">{formatProductQuantity(quantity)}</b></span>)}</div> },
-    { key: 'quantityTotal', header: fuelTrace ? 'Galones' : 'Cant. productos', width: '120px',
-      render: (_v: any, row: any) => <span className="font-bold tabular-nums text-sm">{orderQuantity(row).toLocaleString('es-NI', { maximumFractionDigits: 3 })}</span> },
+    { key: 'quantityTotal', header: fuelTrace ? 'Galones' : 'Cant. productos', width: '180px',
+      render: (_v: any, row: any) => <span className="whitespace-normal font-bold tabular-nums text-sm">{quantitySum((row.items || []).map((item: any) => Number(item.quantity || 0)))}</span> },
     ...(productActive ? [{ key: 'productQuantity', header: 'Cant. filtrada', width: '120px',
       render: (_v: any, row: any) => <span className="font-bold tabular-nums text-sm text-primary">{orderQuantity(row, productFilter).toLocaleString('es-NI', { maximumFractionDigits: 3 })}</span> }] as ColumnDef<PurchaseOrder>[] : []),
     { key: 'total',    header: 'Total',     width: '130px',
