@@ -597,10 +597,13 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
 
   const saveMethodAndBank = async () => {
     if (!detailPayment || savingBank) return;
+    const wasBank = ['TRANSFER', 'CHECK', 'CARD'].includes(String(detailPayment.method || '').toUpperCase());
+    const toBank = ['TRANSFER', 'CHECK', 'CARD'].includes((bankDraft.method || String(detailPayment.method || '')).toUpperCase());
+    if (toBank && !wasBank && !bankDraft.bankAccountId) { toast.error('Elige la cuenta de banco que recibió el cobro.'); return; }
     if (!bankDraft.method && !bankDraft.bankAccountId) { toast.error('Elige el nuevo método o la nueva cuenta de banco.'); return; }
     setSavingBank(true);
     try {
-      await paymentsService.changeMethodAndBank(detailPayment.id, { method: bankDraft.method || undefined, bankAccountId: bankDraft.bankAccountId || undefined, reason: bankDraft.reason.trim() || undefined });
+      await paymentsService.changeMethodAndBank(detailPayment.id, { method: bankDraft.method || undefined, bankAccountId: toBank ? (bankDraft.bankAccountId || undefined) : undefined, reason: bankDraft.reason.trim() || undefined });
       setEditingBank(false);
       setBankDraft({ method: '', bankAccountId: '', reason: '' });
       toast.success('Método y banco del recibo actualizados.');
@@ -1781,18 +1784,20 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   <div><p className="text-[10px] text-muted-foreground">Cuenta contable</p><p className="mt-1 break-words font-semibold">{(detailPayment as any).account?.name || detailPayment.accountId || 'No especificada'}</p></div>
                   <div><p className="text-[10px] text-muted-foreground">Banco</p><p className="mt-1 break-words font-semibold">{detailPayment.bankAccount?.bankName || detailPayment.bankAccount?.accountNumber || detailPayment.bankAccountId || 'No especificado'}</p></div>
                 </div>
-                {canPerform('SALES_PAYMENTS', 'edit') && !isVoidedReceipt(detailPayment) && Number(detailPayment.amount) > 0 && ['TRANSFER', 'CHECK', 'CARD'].includes(String(detailPayment.method || '').toUpperCase()) && (
+                {canPerform('SALES_PAYMENTS', 'edit') && !isVoidedReceipt(detailPayment) && Number(detailPayment.amount) > 0 && ['CASH', 'TRANSFER', 'CHECK', 'CARD', 'QR', 'VOUCHER'].includes(String(detailPayment.method || '').toUpperCase()) && (
                   editingBank ? (
                     <form className="space-y-2 border-t border-border/50 pt-3" onSubmit={(event) => { event.preventDefault(); void saveMethodAndBank(); }}>
                       <Label>Método de pago</Label>
                       <Select value={bankDraft.method || String(detailPayment.method || '').toUpperCase()} onValueChange={(value) => setBankDraft((current) => ({ ...current, method: value }))}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent><SelectItem value="TRANSFER">Transferencia</SelectItem><SelectItem value="CHECK">Cheque</SelectItem><SelectItem value="CARD">Tarjeta</SelectItem></SelectContent>
+                        <SelectContent><SelectItem value="CASH">Efectivo</SelectItem><SelectItem value="CARD">Tarjeta</SelectItem><SelectItem value="TRANSFER">Transferencia</SelectItem><SelectItem value="CHECK">Cheque</SelectItem><SelectItem value="QR">Pago QR</SelectItem><SelectItem value="VOUCHER">Vale</SelectItem></SelectContent>
                       </Select>
-                      <BankAccountSelect currency={detailPayment.currency} required={false} allowUnlinked={false} endpoint="/bank-accounts/payment-options" value={bankDraft.bankAccountId} onChange={(bankAccountId) => setBankDraft((current) => ({ ...current, bankAccountId }))} label="Cuenta de banco correcta" />
+                      {['TRANSFER', 'CHECK', 'CARD'].includes(String(bankDraft.method || detailPayment.method || '').toUpperCase()) && (
+                        <BankAccountSelect currency={detailPayment.currency} required={false} allowUnlinked={false} endpoint="/bank-accounts/payment-options" value={bankDraft.bankAccountId} onChange={(bankAccountId) => setBankDraft((current) => ({ ...current, bankAccountId }))} label="Cuenta de banco correcta" />
+                      )}
                       <Label htmlFor="receipt-bank-reason">Motivo del cambio</Label>
                       <Input id="receipt-bank-reason" maxLength={300} value={bankDraft.reason} onChange={(event) => setBankDraft((current) => ({ ...current, reason: event.target.value }))} disabled={savingBank} placeholder="Ej.: se registró con el banco equivocado" />
-                      <p className="text-[10px] text-muted-foreground">El recibo conserva su número y sus facturas. Si tiene asientos contables, se registra un asiento de reclasificación entre los bancos. Con tarjeta se aplica la comisión configurada en el banco elegido.</p>
+                      <p className="text-[10px] text-muted-foreground">El recibo conserva su número y sus facturas. Si tiene asientos contables, se registra un asiento de reclasificación entre los bancos. La cuenta contable sigue al método: los bancarios usan la cuenta del banco elegido (con tarjeta se aplica su comisión) y efectivo, QR y vale usan la cuenta configurada de efectivo y dejan el recibo sin banco.</p>
                       <div className="flex flex-wrap gap-2">
                         <Button type="submit" size="sm" disabled={savingBank}>{savingBank ? 'Guardando…' : 'Guardar cambio'}</Button>
                         <Button type="button" size="sm" variant="outline" disabled={savingBank} onClick={() => { setEditingBank(false); setBankDraft({ method: '', bankAccountId: '', reason: '' }); }}>Cancelar</Button>
