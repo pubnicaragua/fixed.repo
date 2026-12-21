@@ -185,8 +185,9 @@ export function ConfiguracionesGeneralesVentasView() {
               <label htmlFor="sales-excess-payment-advance" className="cursor-pointer text-sm font-semibold">Enviar el excedente de un cobro como anticipo del cliente</label>
               <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
                 Si un cobro supera el saldo de la factura o del crédito, no se rechaza: se aplica el saldo pendiente y lo que sobra queda como anticipo
-                (saldo a favor) del cliente, con el mismo método, banco, referencia y número de recibo. Aplica a todos los cobros, incluidos los pagos a
-                varias facturas y los cobros mixtos. Activarlo habilita también los anticipos de clientes.
+                (saldo a favor) del cliente, con el mismo método, banco, referencia y número de recibo, y no se da vuelto aunque sea efectivo. Aplica a
+                todos los cobros de Ventas, incluidos los pagos a varias facturas y los cobros mixtos. Apagado, el efectivo da vuelto y un excedente en
+                tarjeta, transferencia o cheque no se acepta: se ajusta el monto al saldo. Activarlo habilita también los anticipos de clientes.
               </p>
             </div>
             <Switch id="sales-excess-payment-advance" className="shrink-0" checked={excessAsAdvance} disabled={saving || settingsQuery.isLoading} onCheckedChange={(value) => void save({ excessPaymentAsAdvance: value })} aria-label="Enviar el excedente de un cobro como anticipo del cliente" />

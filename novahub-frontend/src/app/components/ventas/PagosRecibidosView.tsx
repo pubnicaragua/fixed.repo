@@ -66,6 +66,7 @@ import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
 import { CustomerFavorPanel } from './CustomerFavorPanel';
 import { ApplyAdvanceDialog, getAdvanceAvailable } from './ApplyAdvanceDialog';
 import { splitFavorSurplus } from '../../utils/customerFavor';
+import { useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { InvoicePickList, MultiInvoiceReceiptPanel, MultiInvoiceReceiptPrint, useMultiInvoicePayment } from './MultiInvoicePayment';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
@@ -170,6 +171,7 @@ const paymentDocumentNumber = (payment: PaymentReceived) =>
 export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryError, loading, onRefresh, customers = [], credits = [], loansEnabled, paymentSource, onPaymentSourceChange, pagination, onSearchChange, dateFrom = '', dateTo = '', selectedBranchId, onDateRangeChange, salesAlert }: PagosRecibidosViewProps) {
   const guard = useSingleFlight();
   const customerAdvances = useEnabledTenantFeatures().has('SALES_CUSTOMER_ADVANCES');
+  const favorSurplusEnabled = useCustomerFavorSurplus();
   const allowCreditWithoutCustomerLimit = useSalesGeneralSettings().data?.allowCreditWithoutCustomerLimit === true;
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, convertBetweenCurrencies, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
@@ -448,7 +450,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     : 0;
   const paymentCashBase = getPaymentCashBase(paymentLines, getPaymentLineBase);
   const paymentGeneralBalanceExceededBase = Math.max(0, rawPaymentTotalBase - paymentOpeningBalanceDue);
-  const paymentSurplusBase = customerAdvances && (linkedPaymentDocument || isGeneralBalancePayment) && localDoc?.customerId && !linkedLoanId && !withholdingActive
+  const paymentSurplusBase = favorSurplusEnabled && (linkedPaymentDocument || isGeneralBalancePayment) && localDoc?.customerId && !linkedLoanId && !withholdingActive
     ? splitFavorSurplus(paymentLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : linkedDocumentBalanceBase, getPaymentLineBase).surplusBase : 0;
   const paymentCashChangeBase = Math.max(0, paymentChangeBase - paymentSurplusBase);
   const surplusTargetCandidates = paymentSurplusBase > 0.01 && localDoc?.invoiceId
@@ -680,7 +682,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     if (withholdingInvalid) { toast.error('Indica un porcentaje de retención válido: de 1 a 100 (en «Deducido», menor que 100).'); return; }
     if (withholdingActive && withholdingMixedCurrency) { toast.error('Con retención, todas las formas de pago deben estar en la misma moneda.'); return; }
     if (withholdingExceedsBalance) { toast.error('Con retención, lo aplicado (monto ingresado más la retención, según «Deducido» o «No deducido») no puede superar el saldo pendiente de la factura.'); return; }
-    const surplusAllowed = customerAdvances && Boolean((linkedDocument || isGeneralBalancePayment) && localDoc.customerId) && !linkedLoanId && !withholdingActive;
+    const surplusAllowed = favorSurplusEnabled && Boolean((linkedDocument || isGeneralBalancePayment) && localDoc.customerId) && !linkedLoanId && !withholdingActive;
     const split = surplusAllowed ? splitFavorSurplus(effectiveLines, isGeneralBalancePayment ? paymentOpeningBalanceDue : documentBalanceBase, getPaymentLineBase) : { lines: effectiveLines, favorSurplus: [], surplusBase: 0 };
     if (linkedDocument && !surplusAllowed && paymentChangeBase > 0.01 && !cashCoversPaymentChange(effectiveLines, documentBalanceBase, getPaymentLineBase)) {
       toast.error('No se puede dar vuelto de una tarjeta, transferencia o banco. Reduce ese excedente o agrega efectivo.');
@@ -1470,7 +1472,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     globalRate={globalRate}
                     getBaseAmount={getPaymentLineBase}
                     createLine={(method, amount, currency, exchangeRate) => ({ ...paymentLine(method), amount, currency, exchangeRate })}
-                    surplusAllowed={customerAdvances && Boolean(localDoc.customerId)}
+                    surplusAllowed={favorSurplusEnabled && Boolean(localDoc.customerId)}
                   />}
                   {surplusTargetCandidates.length > 0 && (
                     <div className="rounded-xl border border-primary/25 bg-primary/[0.05] p-3">

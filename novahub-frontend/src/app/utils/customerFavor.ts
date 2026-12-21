@@ -1,7 +1,7 @@
 import { getPaymentChangeBase, type PaymentSettlementLine } from './paymentSettlement';
 
-/** Medios que no dan vuelto: su excedente queda como saldo a favor del cliente. */
-const SURPLUS_METHODS = new Set(['TRANSFER', 'CARD', 'CHECK', 'QR', 'VOUCHER']);
+/** Con «Excedente de cobros como anticipo» activo, el excedente de cualquier medio (efectivo incluido) queda como saldo a favor. */
+const SURPLUS_METHODS = new Set(['CASH', 'TRANSFER', 'CARD', 'CHECK', 'QR', 'VOUCHER']);
 
 export interface FavorSurplusLine {
   method: string;
@@ -17,7 +17,7 @@ const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 1
 
 /**
  * Separa de las líneas de cobro lo que sobra del saldo en medios sin vuelto (empezando por la última).
- * El efectivo no se toca: su excedente sigue siendo vuelto.
+ * Solo se usa cuando la empresa activó «Excedente de cobros como anticipo»: no se da vuelto.
  */
 export function splitFavorSurplus<T extends PaymentSettlementLine & { method: string }>(
   lines: T[],
@@ -25,8 +25,7 @@ export function splitFavorSurplus<T extends PaymentSettlementLine & { method: st
   getBaseAmount: (line: T) => number,
 ): { lines: T[]; favorSurplus: FavorSurplusLine[]; surplusBase: number } {
   const excess = getPaymentChangeBase(lines, balanceBase, getBaseAmount);
-  const withoutCash = lines.filter((line) => line.method !== 'CASH');
-  let remaining = Math.min(excess, getPaymentChangeBase(withoutCash, balanceBase, getBaseAmount));
+  let remaining = excess;
   const result = [...lines];
   const favorSurplus: FavorSurplusLine[] = [];
   let surplusBase = 0;

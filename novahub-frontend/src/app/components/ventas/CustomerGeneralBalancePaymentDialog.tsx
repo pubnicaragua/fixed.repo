@@ -55,7 +55,7 @@ function CustomerGeneralBalancePaymentForm({ target, open, onOpenChange, onPaid 
   const surplusEnabled = useCustomerFavorSurplus();
   // En tarjeta, transferencia o cheque lo que excede el saldo no se devuelve: queda a favor del cliente.
   const typedAmount = Number(String(amount || '').replace(/,/g, '')) || 0;
-  const surplus = surplusEnabled && method !== 'CASH' ? Math.max(0, Math.round((typedAmount - balanceInBaseCurrency) * 100) / 100) : 0;
+  const surplus = surplusEnabled ? Math.max(0, Math.round((typedAmount - balanceInBaseCurrency) * 100) / 100) : 0;
   const appliedAmount = surplus > 0 ? Math.round((typedAmount - surplus) * 100) / 100 : typedAmount;
 
   const submit = async () => {
@@ -137,7 +137,7 @@ function CustomerGeneralBalancePaymentForm({ target, open, onOpenChange, onPaid 
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="force-sales-general-payment-amount">Monto ({getCurrencySymbol(baseCurrency)})</Label>
-              <Input id="force-sales-general-payment-amount" type="number" min="0.01" max={surplusEnabled && method !== 'CASH' ? undefined : balanceInBaseCurrency} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal"  currencyPrecision/>
+              <Input id="force-sales-general-payment-amount" type="number" min="0.01" max={surplusEnabled ? undefined : balanceInBaseCurrency} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal"  currencyPrecision/>
             </div>
           </div>
           {(accountingRequired || financeEnabled) && isBankMethod && <BankAccountSelect currency={baseCurrency} allowUnlinked={!accountingRequired && financeEnabled} required={accountingRequired} endpoint="/bank-accounts/payment-options" value={bankAccountId} onChange={setBankAccountId} label={accountingRequired ? 'Banco global de destino' : 'Banco de destino (opcional)'} />}

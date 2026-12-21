@@ -1,4 +1,3 @@
-import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { formatCurrencyAmount } from '../../utils/currency';
 import { splitFavorSurplus } from '../../utils/customerFavor';
@@ -6,11 +5,12 @@ import { Input } from '../ui/input';
 
 type Line = { method: string; amount: number; currency?: any; exchangeRate?: number };
 
-/** El excedente sin vuelto puede abonarse al cliente si la empresa usa anticipos o activó «Excedente de cobros como anticipo». */
+/**
+ * El excedente de un cobro (efectivo incluido) se abona al cliente solo si la empresa activó «Excedente de cobros como anticipo».
+ * Apagado, el efectivo da vuelto y el excedente de los demás medios se rechaza.
+ */
 export function useCustomerFavorSurplus() {
-  const hasAdvances = useEnabledTenantFeatures().has('SALES_CUSTOMER_ADVANCES');
-  const excessAsAdvance = useSalesGeneralSettings().data?.excessPaymentAsAdvance === true;
-  return hasAdvances || excessAsAdvance;
+  return useSalesGeneralSettings().data?.excessPaymentAsAdvance === true;
 }
 
 /**
