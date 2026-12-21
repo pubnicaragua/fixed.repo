@@ -15,6 +15,7 @@ import { formatCivilDateTime } from '../../utils/dateFormat';
 import { CurrencyRateDetails } from '../ui/CurrencyValuation';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { SalesActionTooltip, SalesActionTooltips } from './SalesActionTooltip';
+import { LinkedReconciliations } from './LinkedReconciliations';
 
 type InvoiceSourceBadge = {
   label: string;
@@ -201,6 +202,7 @@ export function InvoiceDetailSheet({
                   </ul>
                 </section>
               )}
+              <LinkedReconciliations invoiceId={invoice.id} formatAmount={formatAmount} formatDate={formatDateTime || formatDate} enabled={open} />
 
               <section className="rounded-2xl border border-border/50 p-4">
                 <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Información general</p>
@@ -312,6 +314,7 @@ export function InvoiceDetailSheet({
                   </div>
                 ) : <p className="mt-3 text-sm text-muted-foreground">Todavía no hay pagos recibidos para esta factura.</p>}
               </section>
+              <div className="mb-4"><LinkedReconciliations invoiceId={invoice.id} formatAmount={formatAmount} formatDate={formatDateTime || formatDate} enabled={open} /></div>
               <AuditHistoryModal
                 isOpen={activeTab === 'historial'}
                 onClose={() => setActiveTab('general')}

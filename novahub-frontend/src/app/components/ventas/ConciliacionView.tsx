@@ -94,6 +94,17 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
   const canExport = canPerform('SALES_PAYMENTS', 'export');
   const filterActive = Boolean(status || currency || dateFrom || dateTo || layoutMode !== 'table');
   const formatBase = (value: number) => formatExplicitAmount(value, baseCurrency as any);
+  // Datos de la factura a la que se aplicó y del anticipo o saldo del que salió, para seguir el flujo completo.
+  const invoiceSummary = (line: Reconciliation['lines'][number]) => [
+    line.invoiceDate ? String(line.invoiceDate).slice(0, 10) : null,
+    line.invoiceTotal != null ? `total ${formatExplicitAmount(line.invoiceTotal, (line.invoiceCurrency || baseCurrency) as any)}` : null,
+    line.invoiceBalance != null ? `saldo actual ${formatExplicitAmount(line.invoiceBalance, (line.invoiceCurrency || baseCurrency) as any)}` : null,
+  ].filter(Boolean).join(' · ');
+  const sourceSummary = (line: Reconciliation['lines'][number]) => [
+    line.sourceType === 'ADVANCE' ? 'Anticipo' : 'Devoluciones / apertura',
+    line.sourceDate ? String(line.sourceDate).slice(0, 10) : null,
+    line.sourceAmount != null ? `recibido ${formatExplicitAmount(line.sourceAmount, (line.sourceCurrency || line.currency) as any)}` : null,
+  ].filter(Boolean).join(' · ');
 
   const refreshAll = async () => { await queryClient.invalidateQueries({ queryKey: ['sales'] }); onChanged?.(); };
 
@@ -133,11 +144,36 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
     { key: 'number', header: 'N° Conciliación', width: '150px', render: (value) => <span className="font-mono text-[11px] font-black text-primary">{String(value)}</span> },
     { key: 'customer', header: 'Cliente', render: (_value, row) => <span className="text-xs font-semibold">{row.customer?.name || '—'}</span>, copyValue: (row) => row.customer?.name },
     { key: 'date', header: 'Fecha', width: '110px', render: (value) => <span className="whitespace-nowrap text-xs text-muted-foreground">{String(value || '').slice(0, 10)}</span> },
-    { key: 'invoiceNumbers', header: 'Facturas', render: (_value, row) => <span className="text-xs">{row.invoiceNumbers.join(', ') || '—'}</span>, copyValue: (row) => row.invoiceNumbers.join(', ') },
     {
-      key: 'lines', header: 'Origen', render: (_value, row) => {
-        const sources = [...new Set(row.lines.map((line) => line.sourceNumber || 'Notas de crédito / apertura'))];
-        return <span className="text-xs text-muted-foreground">{sources.join(', ') || '—'}</span>;
+      key: 'invoiceNumbers', header: 'Facturas', copyValue: (row) => row.invoiceNumbers.join(', '), render: (_value, row) => {
+        const invoices = [...new Map(row.lines.map((line) => [line.invoiceId, line])).values()];
+        if (!invoices.length) return <span className="text-xs">—</span>;
+        return (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            {invoices.map((line) => (
+              <div key={line.invoiceId} className="min-w-0">
+                <span className="font-mono text-xs font-bold">{line.invoiceNumber || '—'}</span>
+                <span className="block text-[10px] text-muted-foreground">{invoiceSummary(line)}</span>
+              </div>
+            ))}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'lines', header: 'Origen del saldo', copyValue: (row) => [...new Set(row.lines.map((line) => line.sourceNumber || 'Notas de crédito / apertura'))].join(', '), render: (_value, row) => {
+        const sources = [...new Map(row.lines.map((line) => [line.sourcePaymentId || `other-${line.sourceType}`, line])).values()];
+        if (!sources.length) return <span className="text-xs text-muted-foreground">—</span>;
+        return (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            {sources.map((line) => (
+              <div key={line.sourcePaymentId || `other-${line.sourceType}`} className="min-w-0">
+                <span className="font-mono text-xs font-bold">{line.sourceNumber || 'Notas de crédito / apertura'}</span>
+                <span className="block text-[10px] text-muted-foreground">{sourceSummary(line)}</span>
+              </div>
+            ))}
+          </div>
+        );
       },
     },
     {
@@ -269,15 +305,15 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
               {detail.notes && <p className="text-sm text-muted-foreground">Notas: {detail.notes}</p>}
               {detail.status === 'VOIDED' && <p className="text-sm text-destructive">Anulada{detail.voidReason ? `: ${detail.voidReason}` : ''}</p>}
               <div className="overflow-x-auto rounded-xl border border-border/60">
-                <table className="w-full min-w-[560px] text-xs">
+                <table className="w-full min-w-[640px] text-xs">
                   <thead className="bg-muted/40 text-left text-[10px] font-black uppercase tracking-widest text-muted-foreground">
                     <tr><th className="p-2">Origen</th><th className="p-2">Factura</th><th className="p-2">Aplicación</th><th className="p-2 text-right">Monto</th><th className="p-2 text-right">Tasa</th><th className="p-2">Cobro</th></tr>
                   </thead>
                   <tbody>
                     {detail.lines.map((line) => (
                       <tr key={line.id} className="border-t border-border/40">
-                        <td className="p-2 font-mono font-bold">{line.sourceNumber || 'Notas de crédito / apertura'}</td>
-                        <td className="p-2 font-mono">{line.invoiceNumber}</td>
+                        <td className="p-2"><span className="font-mono font-bold">{line.sourceNumber || 'Notas de crédito / apertura'}</span><span className="block text-[10px] text-muted-foreground">{sourceSummary(line)}</span></td>
+                        <td className="p-2"><span className="font-mono">{line.invoiceNumber}</span><span className="block text-[10px] text-muted-foreground">{invoiceSummary(line)}</span></td>
                         <td className="p-2">{reconciliationModeLabel(line.mode)}</td>
                         <td className="p-2 text-right tabular-nums">{formatExplicitAmount(line.amount, line.currency as any)}</td>
                         <td className="p-2 text-right tabular-nums text-muted-foreground">{line.currency === baseCurrency ? '—' : line.exchangeRate}</td>

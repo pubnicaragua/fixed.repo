@@ -403,9 +403,17 @@ export interface ReconciliationLine {
   sourceType: ReconciliationSourceType;
   sourcePaymentId: string | null;
   sourceNumber: string | null;
+  sourceDate?: string | null;
+  sourceAmount?: number | null;
+  sourceCurrency?: string | null;
+  sourceMethod?: string | null;
   invoiceId: string;
   invoiceNumber: string | null;
   invoiceCurrency: string | null;
+  invoiceDate?: string | null;
+  invoiceTotal?: number | null;
+  invoiceBalance?: number | null;
+  invoiceStatus?: string | null;
   paymentId: string | null;
   paymentNumber: string | null;
   amount: number;
