@@ -11,6 +11,7 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { getCurrencySymbol } from '../../utils/currency';
+import { favorTerms } from '../../utils/favorTerminology';
 
 type ImportRow = { code: string; name: string; amount: string | number | null; status: string; row: number };
 
@@ -55,7 +56,7 @@ const findImportColumns = (matrix: any[][]) => {
 const exclusionReasonLabel = (reason: string) => {
   const labels: Record<string, string> = {
     HAS_BALANCE_DUE: 'tiene deuda pendiente',
-    HAS_BALANCE_FAVOR: 'tiene saldo a favor',
+    HAS_BALANCE_FAVOR: 'tiene ' + favorTerms().term + '',
     OPEN_CUSTOMER_LOAN: 'tiene un préstamo activo',
   };
   return String(reason || '').split(',').map((code) => labels[code] || code.replaceAll('_', ' ').toLocaleLowerCase('es-NI')).join('; ');
@@ -203,7 +204,7 @@ export function CustomerBalanceImportDialog({ open, onOpenChange, customerIds, c
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-bold text-foreground">Elegibilidad y control</p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Solo se incluyen clientes sin deuda, sin saldo a favor y sin préstamos activos. El servidor revisa nuevamente el saldo al importar.</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Solo se incluyen clientes sin deuda, sin {favorTerms().term} y sin préstamos activos. El servidor revisa nuevamente el saldo al importar.</p>
               </div>
               {batch && <Badge variant="outline" className="shrink-0">{batch.currency}</Badge>}
             </div>

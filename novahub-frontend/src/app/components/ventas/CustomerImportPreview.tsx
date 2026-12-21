@@ -15,6 +15,7 @@ import { CustomerCountrySelect, CustomerIdentifierInput, CustomerPhoneInput } fr
 import type { CustomerCountryOption } from '../../utils/customer-data';
 import { formatCurrencyAmount, formatQuantityNumber } from '../../utils/currency';
 import type { CustomerHistoryImportSummary } from '../../utils/customer-history-import';
+import { favorTerms } from '../../utils/favorTerminology';
 
 export type CustomerImportRow = {
   name: string;
@@ -284,7 +285,7 @@ export function CustomerImportPreview({
             <span className="block">Fecha de corte de saldos pendientes <span className="text-destructive" aria-hidden="true">*</span></span>
             <Input type="date" value={openingBalanceDate} onChange={(event) => setOpeningBalanceDate(event.target.value)} disabled={importing} required className="h-9 w-full rounded-lg" />
           </label>
-          <p className="max-w-2xl text-xs text-muted-foreground">Esta fecha se usará para los asientos de apertura de los clientes con saldo pendiente. Los saldos a favor no se contabilizan en este proceso.</p>
+          <p className="max-w-2xl text-xs text-muted-foreground">Esta fecha se usará para los asientos de apertura de los clientes con saldo pendiente. Los {favorTerms().terms} no se contabilizan en este proceso.</p>
         </div>}
 
         {historyOnly && <div className="hidden min-h-0 min-w-0 max-w-full flex-1 overflow-auto rounded-2xl border bg-card sm:block">

@@ -514,7 +514,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     title: 'Nota de crédito',
     customerName: row.customer?.name || customers.find((customer) => customer.id === row.customerId)?.name || 'Cliente',
     status: String(row.status || ''),
-    sourceLabel: row.invoice?.number ? `Factura origen: ${row.invoice.number}` : isFavorCoupon(row) ? 'Cupón de ' + favorTerms().term : undefined,
+    sourceLabel: row.invoice?.number ? `Factura origen: ${row.invoice.number}` : isFavorCoupon(row) ? 'Cupón' : undefined,
     totalLabel: formatConvertedAmount(Number(row.total || 0), row.currency, row.exchangeRate),
     sourceCurrency: row.currency,
     sourceExchangeRate: row.exchangeRate,
@@ -641,7 +641,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             <Button variant="ghost" size="icon" onClick={closeEditor} className="rounded-full"><ChevronLeft className="size-5" /></Button>
             <div>
               <h2 className="nh-module-title">{isCreating ? 'Nueva Nota de Crédito' : `Nota ${localDoc?.number}`}</h2>
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">{isCoupon ? 'Cupón de ' + favorTerms().term + ', sin factura' : isCreating ? 'Aplicar ' + favorTerms().term + ' desde una factura' : 'Detalle de la nota de crédito'}</p>
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">{isCoupon ? 'Cupón, sin factura' : isCreating ? 'Aplicar ' + favorTerms().term + ' desde una factura' : 'Detalle de la nota de crédito'}</p>
             </div>
           </div>
           <SalesActionTooltips documentLabel="devolución"><div className="flex items-center gap-3" data-tour="sales-form-actions">

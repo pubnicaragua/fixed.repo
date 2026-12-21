@@ -495,7 +495,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const paymentPartialActive = partialPaymentEnabled && paymentPartialCreditFits;
   const paymentSettlementLabel = paymentRemainingBase > 0.01
     ? 'Pendiente'
-    : paymentChangeBase > 0.01 ? (paymentSurplusBase > 0.01 && paymentCashChangeBase <= 0.01 ? 'Sobrante a ' + favorTerms().term : 'Vuelto por dar') : linkedPaymentDocument ? 'Saldo cubierto' : isGeneralBalancePayment ? 'Saldo general' : favorTerms().Term;
+    : paymentChangeBase > 0.01 ? (paymentSurplusBase > 0.01 && paymentCashChangeBase <= 0.01 ? 'Sobrante como ' + favorTerms().term : 'Vuelto por dar') : linkedPaymentDocument ? 'Saldo cubierto' : isGeneralBalancePayment ? 'Saldo general' : favorTerms().Term;
   const handlePaymentMethodChange = (index: number, nextMethod: ReceivedPaymentLine['method']) => {
     setPaymentLines((current) => current.map((item, itemIndex) => {
       if (itemIndex !== index) return item;
@@ -1458,7 +1458,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   {withholdingExceedsBalance && <p role="alert" className="text-[10px] font-bold text-rose-600 dark:text-rose-400">Con retención, lo aplicado no puede superar el saldo pendiente de la factura. Reduce el monto.</p>}
                   {mixedPaymentEnabled && <Button type="button" variant="outline" className="w-full rounded-xl border-dashed text-[10px] font-black uppercase tracking-widest" onClick={() => setPaymentLines((current) => [...current, paymentLine('CASH')])}><Plus className="mr-2 size-4" /> Agregar pago mixto</Button>}
                   <div className="flex items-center justify-between border-t border-border/50 pt-3 text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Total aplicado (base)</span><span className="font-black text-primary">{formatConvertedAmount(paymentTotalBase, baseCurrency)}</span></div>
-                  {customerAdvances && !linkedPaymentDocument && !isGeneralBalancePayment && localDoc.customerId && <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] p-3 text-xs" data-testid="payment-advance-note">Este cobro no tiene factura: quedará como <strong>anticipo</strong> del cliente. En sus próximas ventas se aplica eligiendo «Saldo a favor».</p>}
+                  {customerAdvances && !linkedPaymentDocument && !isGeneralBalancePayment && localDoc.customerId && <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] p-3 text-xs" data-testid="payment-advance-note">Este cobro no tiene factura: quedará como <strong>{favorTerms().term}</strong> del cliente. En sus próximas ventas se aplica eligiendo «{favorTerms().Term}».</p>}
                   {isGeneralBalancePayment && paymentSurplusBase > 0 && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{formatConvertedAmount(paymentSurplusBase, baseCurrency)} de sobrante irá al {favorTerms().term} del cliente (no se da vuelto).</p>}
                   {isGeneralBalancePayment && <div className="flex items-center justify-between text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Pendiente general después del abono</span><span className={cn('font-black tabular-nums', paymentGeneralBalanceExceeded ? 'text-rose-600' : 'text-amber-600')}>{formatConvertedAmount(paymentGeneralBalanceRemainingBase, baseCurrency)}</span></div>}
                   {linkedPaymentDocument && <div className="flex items-center justify-between text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Aplicado en documento</span><span className="font-black text-primary">{formatExplicitAmount(paymentTotalInDocumentCurrency, linkedDocumentCurrency)}</span></div>}
@@ -1694,7 +1694,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       );
                     })}
                   </div>
-                  {Number(detailPayment.receiptAdvance || 0) > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{favorTerms().Term} a favor del cliente</span><span className="font-semibold">{formatConvertedAmount(Number(detailPayment.receiptAdvance), detailPayment.currency, detailPayment.exchangeRate)}</span></div>}
+                  {Number(detailPayment.receiptAdvance || 0) > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{favorTerms().Term} del cliente</span><span className="font-semibold">{formatConvertedAmount(Number(detailPayment.receiptAdvance), detailPayment.currency, detailPayment.exchangeRate)}</span></div>}
                   <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
                     <span className="font-black">Total del recibo</span>
                     {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0

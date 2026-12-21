@@ -145,7 +145,7 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
             </tbody>
             <tfoot className="font-black tabular-nums">
               <tr className="border-t border-foreground/70"><td colSpan={4} className="px-2 py-1 text-right">Facturas pendientes</td><td className="px-2 py-1 text-right">{money(closing.invoices, closing.currency)}</td></tr>
-              <tr><td colSpan={4} className="px-2 py-1 text-right">Menos {favorTerms().term} ({favorTerms().terms})</td><td className="px-2 py-1 text-right">{money(closing.advances, closing.currency)}</td></tr>
+              <tr><td colSpan={4} className="px-2 py-1 text-right">Menos {favorTerms().term}</td><td className="px-2 py-1 text-right">{money(closing.advances, closing.currency)}</td></tr>
               <tr><td colSpan={4} className="px-2 py-1 text-right">Saldo al cierre</td><td className="px-2 py-1 text-right">{money(closing.balance, closing.currency)}</td></tr>
             </tfoot>
           </Table>
