@@ -9,7 +9,6 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Badge } from '../ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { Combobox } from '../ui/Combobox';
 import { TaxDetail } from '../ui/TaxSelector';
 import { isTaxExempt } from '../../utils/taxUtils';
 import { purchaseOrdersService } from '../../services/compras.service';
@@ -66,7 +65,8 @@ import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/Prod
 import type { SimilarProductGroup, SimilarProductMatch } from '../../services/inventario.service';
 import { buildVariantDisplayName } from '../../types/variants';
 import { resolveStandardProductPriceLists } from '../../utils/product-price-lists';
-import { createReportWorkbook } from '../../utils/reportWorkbook';
+import { exportPurchaseOrdersExcel } from '../../utils/purchaseOrdersExcel';
+import { Combobox } from '../ui/Combobox';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { fetchAllReportPages } from '../../hooks/useTenantQuery';
 import { firstReadable } from '../../utils/displayText';
@@ -1073,6 +1073,28 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
   const annulledOrderIds = new Set((cancellationRows || []).filter((row) => row.status === 'APPROVED').map((row) => row.documentId));
   // Función por empresa: amarra la compra con las ventas mediante el código de pedido que da el proveedor.
   const fuelTrace = useEnabledTenantFeatures().has('SALES_FUEL_TRACE_REPORT');
+  // El filtro por producto revisa todas las órdenes, no solo la página visible.
+  const [productFilter, setProductFilter] = useState('ALL');
+  const productActive = productFilter !== 'ALL';
+  const productOrdersQuery = useQuery({
+    queryKey: ['purchases', 'orders', 'by-product', user?.tenantId, selectedBranchId],
+    queryFn: ({ signal }) => fetchAllPaginatedRows<PurchaseOrder>((page, pageSize) => purchaseOrdersService.getAll({
+      page, pageSize, report: true, export: true, branchId: selectedBranchId || undefined,
+    }, signal)),
+    enabled: productActive,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+  const ordersList = useMemo(() => (productActive ? productOrdersQuery.data || [] : data), [productActive, productOrdersQuery.data, data]);
+  const matchesProduct = (order: PurchaseOrder) => !productActive || (order.items || []).some((item: any) => String(item.productId) === productFilter);
+  const orderQuantity = (order: PurchaseOrder, productId?: string) => (order.items || [])
+    .filter((item: any) => !productId || String(item.productId) === productId)
+    .reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0);
+  const productOptions = useMemo(() => [
+    { value: 'ALL', label: 'Todos los productos' },
+    ...productCatalog.map((product: any) => ({ value: String(product.id), label: String(product.name || product.code || product.id), description: String(product.code || product.sku || '') })),
+  ], [productCatalog]);
+  const productLabel = productOptions.find((option) => option.value === productFilter)?.label || 'Todos los productos';
   const [savedCodeVersion, setSavedCodeVersion] = useState(0);
   const { exchangeRate: globalRate, displayCurrency, displayCurrencyLabel, displayMode, formatConvertedAmount, convertDisplayAmount, convertBetweenCurrencies } = useCurrency();
   const [searchTerm, setSearchTerm] = useState('');
@@ -1086,11 +1108,11 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
   }, [highlightedAlertId]);
 
   useEffect(() => {
-    if (!targetId || !data.some((order) => order.id === targetId)) return;
+    if (!targetId || !ordersList.some((order) => order.id === targetId)) return;
     setHighlightedAlertId(targetId);
     setEditingId(targetId);
     onClearTargetId?.();
-  }, [targetId, data, onClearTargetId]);
+  }, [targetId, ordersList, onClearTargetId]);
   const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
   const [pendingBulkCancelIds, setPendingBulkCancelIds] = useState<string[]>([]);
   const [previewOrder, setPreviewOrder] = useState<Partial<PurchaseOrder> | null>(null);
@@ -2025,7 +2047,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
           setLocalDoc(defaults as Partial<PurchaseOrder>);
         }
       } else {
-         const found = data.find(x => x.id === editingId);
+         const found = ordersList.find(x => x.id === editingId);
          if (found) {
            const cloned = JSON.parse(JSON.stringify(found));
            const orderCurrency = normalizePurchaseCurrency(cloned.currency || displayCurrency);
@@ -2041,7 +2063,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
       setLocalDoc(null);
       setEvidenceFiles([]);
     }
-  }, [editingId, data, displayCurrency, globalRate]);
+  }, [editingId, ordersList, displayCurrency, globalRate]);
 
   useEffect(() => {
     if (prefillDoc) {
@@ -2090,7 +2112,8 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
 
 
   const normalizedSearchTerm = searchTerm.trim().toLowerCase();
-  const filtered = data.filter(o => {
+  const filtered = ordersList.filter(o => {
+    if (!matchesProduct(o)) return false;
     const orderStatus = normalizePurchaseOrderStatus(o.status);
     if (statusFilter === 'TO_APPROVE') {
       if (!isPurchaseOrderInProcess(orderStatus)) return false;
@@ -2143,7 +2166,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
       summaryFilters: serializedSummaryFilters,
       branchId: selectedBranchId || undefined,
     }, signal),
-    enabled: !hasItemCountFilter,
+    enabled: !hasItemCountFilter && !productActive,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
@@ -2154,24 +2177,27 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
       { pageSize: 5000, report: true, branchId: selectedBranchId || undefined },
       signal,
     ),
-    enabled: hasItemCountFilter,
+    enabled: hasItemCountFilter && !productActive,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
-  const itemCountFallbackRows = (itemCountFallbackQuery.data || []).filter((order) => {
+  const itemCountFallbackRows = (productActive ? ordersList : itemCountFallbackQuery.data || []).filter((order) => {
+    if (!matchesProduct(order)) return false;
     if (!normalizedSearchTerm) return true;
     const haystack = [order.number, order.supplierOrderCode, ...(order.remisionNumbers || []), order.supplier?.name, order.address, order.requestedBy, order.notes, ...(order.items || []).flatMap((item: any) => [item.code, item.name, item.category, item.description])].filter(Boolean).join(' ').toLowerCase();
     return haystack.includes(normalizedSearchTerm);
   });
-  const summaryRowsWithItemCountFilter = hasItemCountFilter
+  const clientSummary = hasItemCountFilter || productActive;
+  const summaryRowsWithItemCountFilter = clientSummary
     ? colFilters.applyTo(itemCountFallbackRows, filterGetters)
     : undefined;
-  const summaryLoading = hasItemCountFilter
-    ? itemCountFallbackQuery.isPending || itemCountFallbackQuery.isFetching
+  const clientSummaryQuery = productActive ? productOrdersQuery : itemCountFallbackQuery;
+  const summaryLoading = clientSummary
+    ? clientSummaryQuery.isPending || clientSummaryQuery.isFetching
     : summaryQuery.isPending || summaryQuery.isFetching;
-  const summaryError = hasItemCountFilter ? itemCountFallbackQuery.isError : summaryQuery.isError;
-  const summaryReady = hasItemCountFilter
-    ? itemCountFallbackQuery.data !== undefined
+  const summaryError = clientSummary ? clientSummaryQuery.isError : summaryQuery.isError;
+  const summaryReady = clientSummary
+    ? clientSummaryQuery.data !== undefined
     : summaryQuery.data !== undefined;
 
   const statusOptionsForFilter = PURCHASE_ORDER_STATUS_OPTIONS.map((option) => ({
@@ -2196,13 +2222,13 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
           pageSize,
           report: true,
           export: true,
-          light: true,
           search: searchTerm.trim() || undefined,
           status: statusFilter !== 'ALL' && statusFilter !== 'TO_APPROVE' ? statusFilter : undefined,
           branchId: selectedBranchId || undefined,
         }))
-        : data;
+        : ordersList;
       const exportFiltered = allRows.filter((order) => {
+        if (!matchesProduct(order)) return false;
         const orderStatus = normalizePurchaseOrderStatus(order.status);
         if (exportFilter === 'approved' && orderStatus !== 'APPROVED') return false;
         if (statusFilter === 'TO_APPROVE') {
@@ -2234,18 +2260,19 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
       await generatePurchaseListPDF({
         title: 'Órdenes de compra',
         rows: exportRows,
-        subtitle: [`Búsqueda: ${searchTerm || 'Todas'}`, `Estado: ${statusFilter}`, selectedBranchId ? `Sucursal: ${selectedBranchId}` : '', exportFilter === 'approved' ? 'Solo aprobadas' : ''].filter(Boolean).join(' · '),
+        subtitle: [`Búsqueda: ${searchTerm || 'Todas'}`, `Estado: ${statusFilter}`, selectedBranchId ? `Sucursal: ${selectedBranchId}` : '', exportFilter === 'approved' ? 'Solo aprobadas' : '', productActive ? `Producto: ${productLabel}` : ''].filter(Boolean).join(' · '),
         tenantName: user?.tenantName || '',
         tenantLogo: user?.sessionBranding?.logo || null,
         format,
         targetKey: 'compras.purchase-order',
-        summary: { label: 'Total general', value: formatConvertedAmount(totalOrders, displayCurrency as any, globalRate), columnIndex: 4 },
+        summary: { label: 'Total general', value: formatConvertedAmount(totalOrders, displayCurrency as any, globalRate), columnIndex: 5 },
         summaryPlacement: 'footer',
         columns: [
           { label: 'N° Orden', value: (row) => row.number },
           { label: 'Proveedor', value: (row) => row.supplier?.name || 'Sin proveedor' },
           { label: 'Fecha', value: (row) => row.date ? formatDateEs(row.date) : '—' },
           { label: 'Ítems', align: 'center', value: (row) => String(row.items?.length || 0) },
+          { label: 'Cant.', align: 'center', value: (row) => orderQuantity(row).toLocaleString('es-NI', { maximumFractionDigits: 3 }) },
           { label: 'Total', align: 'right', value: (row) => formatConvertedAmount(Number(row.total || 0), row.currency, row.exchangeRate) },
           { label: 'Estado', align: 'center', value: (row) => getPurchaseOrderStatusOption(row.status).label },
         ],
@@ -2261,13 +2288,14 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     try {
       const allRows = scope === 'all'
         ? await fetchAllPaginatedRows<PurchaseOrder>((page, pageSize) => purchaseOrdersService.getAll({
-          page, pageSize, report: true, export: true, light: true,
+          page, pageSize, report: true, export: true,
           search: searchTerm.trim() || undefined,
           status: statusFilter !== 'ALL' && statusFilter !== 'TO_APPROVE' ? statusFilter : undefined,
           branchId: selectedBranchId || undefined,
         }))
-        : data;
+        : ordersList;
       const exportRows = colFilters.applyTo(allRows.filter((order) => {
+        if (!matchesProduct(order)) return false;
         const orderStatus = normalizePurchaseOrderStatus(order.status);
         if (exportFilter === 'approved' && orderStatus !== 'APPROVED') return false;
         if (statusFilter === 'TO_APPROVE' && !isPurchaseOrderInProcess(orderStatus)) return false;
@@ -2276,15 +2304,33 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
         const haystack = [order.number, order.supplierOrderCode, ...(order.remisionNumbers || []), order.supplier?.name, order.address, order.requestedBy, order.notes, ...(order.items || []).flatMap((item: any) => [item.code, item.name, item.category, item.description])].filter(Boolean).join(' ').toLowerCase();
         return haystack.includes(normalizedSearchTerm);
       }), filterGetters);
-      createReportWorkbook({
-        fileName: 'ordenes_de_compra.xlsx',
-        sheets: [
-          { name: 'Ordenes', rows: exportRows.map((order) => ({ Numero: order.number || '—', Proveedor: order.supplier?.name || 'Sin proveedor', Fecha: order.date || '—', Estado: getPurchaseOrderStatusOption(order.status).label, Moneda: displayMode === 'ORIGINAL' ? (order.currency || '—') : displayCurrency, Total: convertDisplayAmount(Number(order.total || 0), order.currency, order.exchangeRate), Items: order.items?.length || 0 })) },
-          { name: 'Detalle', rows: exportRows.flatMap((order) => (order.items || []).map((item: any) => ({ Orden: order.number || order.id, Codigo: item.code || item.sku || '—', Producto: item.name || item.description || '—', Cantidad: Number(item.quantity || 0), Precio: convertDisplayAmount(Number(item.unitPrice || item.price || 0), order.currency, order.exchangeRate), Total: convertDisplayAmount(Number(item.total || 0), order.currency, order.exchangeRate), Moneda: displayMode === 'ORIGINAL' ? (order.currency || '—') : displayCurrency }))) },
-        ],
-        filters: { Buscar: searchTerm, Estado: statusFilter, Alcance: scope === 'all' ? 'Todos los registros' : 'Página visible', Moneda: displayMode === 'ORIGINAL' ? 'Original por operación' : displayCurrencyLabel },
+      const statusText = statusFilter === 'ALL' ? 'Todos' : statusFilter === 'TO_APPROVE' ? 'Por aprobar' : getPurchaseOrderStatusOption(statusFilter).label;
+      await exportPurchaseOrdersExcel(exportRows.map((order) => ({
+        date: order.date,
+        number: order.number || '—',
+        supplierOrderCode: (order as any).supplierOrderCode || '—',
+        supplier: order.supplier?.name || 'Sin proveedor',
+        status: getPurchaseOrderStatusOption(order.status).label,
+        currency: displayMode === 'ORIGINAL' ? (order.currency || '—') : displayCurrency,
+        total: convertDisplayAmount(Number(order.total || 0), order.currency, order.exchangeRate),
+        itemCount: order.items?.length || 0,
+        quantity: orderQuantity(order),
+        filteredQuantity: productActive ? orderQuantity(order, productFilter) : undefined,
+        lines: (order.items || []).filter((item: any) => !productActive || String(item.productId) === productFilter).map((item: any) => ({
+          code: item.code || item.sku || '—',
+          product: item.name || item.description || '—',
+          quantity: Number(item.quantity || 0),
+          price: convertDisplayAmount(Number(item.unitPrice || item.price || 0), order.currency, order.exchangeRate),
+          total: convertDisplayAmount(Number(item.total || Number(item.quantity || 0) * Number(item.unitPrice || 0)), order.currency, order.exchangeRate),
+        })),
+      })), {
+        Buscar: searchTerm || 'Todas',
+        Producto: productLabel,
+        Estado: exportFilter === 'approved' ? 'Aprobada' : statusText,
+        Alcance: scope === 'all' ? 'Todos los registros' : 'Página visible',
+        Moneda: displayMode === 'ORIGINAL' ? 'Original por operación' : displayCurrencyLabel,
       });
-      toast.success('Excel de órdenes descargado', { id: exportToastId });
+      toast.success('Excel de órdenes listo: revísalo y descárgalo.', { id: exportToastId });
     } catch (error: any) {
       toast.error(error?.message || 'No se pudo generar el Excel', { id: exportToastId });
     }
@@ -2317,8 +2363,10 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     { key: 'itemCount', header: 'Ítems', width: '90px',
       headerExtra: <ColumnFilterMenu label="Ítems" options={itemCountOptions} selected={colFilters.state.itemCount?.values || []} onSelect={(values) => colFilters.setValues('itemCount', values)} sort={colFilters.state.itemCount?.sort || null} onSort={(sort) => colFilters.setSort('itemCount', sort)} sortType="number" />,
       render: (_val, row) => <span className="font-bold tabular-nums text-sm">{row.items?.length || 0}</span> },
-    ...(fuelTrace ? [{ key: 'quantityTotal', header: 'Galones', width: '120px',
-      render: (_v: any, row: any) => <span className="font-bold tabular-nums text-sm">{(row.items || []).reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0).toLocaleString('es-NI', { maximumFractionDigits: 3 })}</span> }] as ColumnDef<PurchaseOrder>[] : []),
+    { key: 'quantityTotal', header: fuelTrace ? 'Galones' : 'Cant. productos', width: '120px',
+      render: (_v: any, row: any) => <span className="font-bold tabular-nums text-sm">{orderQuantity(row).toLocaleString('es-NI', { maximumFractionDigits: 3 })}</span> },
+    ...(productActive ? [{ key: 'productQuantity', header: 'Cant. filtrada', width: '120px',
+      render: (_v: any, row: any) => <span className="font-bold tabular-nums text-sm text-primary">{orderQuantity(row, productFilter).toLocaleString('es-NI', { maximumFractionDigits: 3 })}</span> }] as ColumnDef<PurchaseOrder>[] : []),
     { key: 'total',    header: 'Total',     width: '130px',
       headerExtra: <ColumnFilterMenu label="Total" sort={colFilters.state.total?.sort || null} onSort={(sort) => colFilters.setSort('total', sort)} />,
       render: (val, row) => (
@@ -2339,7 +2387,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     if (!canPerform('PURCHASES_ORDERS', 'read') || !canPerform('PURCHASES_ORDERS', 'reject')) return;
     const requestedCancelIds = [...(pendingCancelId ? [pendingCancelId] : []), ...pendingBulkCancelIds];
     const cancelIds = requestedCancelIds.filter((id) => {
-      const status = String(data.find((order) => order.id === id)?.status || '').toUpperCase();
+      const status = String(ordersList.find((order) => order.id === id)?.status || '').toUpperCase();
       return isPurchaseOrderInProcess(status);
     });
     if (cancelIds.length === 0 || !cancelReason.trim()) return;
@@ -3574,11 +3622,11 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     );
   }
 
-  const countOrdersByStatus = (status: 'DRAFT' | 'IN_PROCESS' | 'APPROVED' | 'REJECTED') => hasItemCountFilter
+  const countOrdersByStatus = (status: 'DRAFT' | 'IN_PROCESS' | 'APPROVED' | 'REJECTED') => clientSummary
     ? (summaryRowsWithItemCountFilter || []).filter((order) => normalizePurchaseOrderStatus(order.status) === status).length
     : Number(summaryQuery.data?.statusCounts?.[status] || 0);
   const kpis = [
-    { title: 'Total órdenes', value: summaryReady ? (hasItemCountFilter ? summaryRowsWithItemCountFilter?.length || 0 : Number(summaryQuery.data?.total || 0)) : '—', icon: ClipboardList, color: 'text-primary', bg: 'bg-primary/10', filter: 'ALL' },
+    { title: 'Total órdenes', value: summaryReady ? (clientSummary ? summaryRowsWithItemCountFilter?.length || 0 : Number(summaryQuery.data?.total || 0)) : '—', icon: ClipboardList, color: 'text-primary', bg: 'bg-primary/10', filter: 'ALL' },
     { title: 'Borradores', value: summaryReady ? countOrdersByStatus('DRAFT') : '—', icon: FileText, color: 'text-primary', bg: 'bg-primary/10', filter: 'DRAFT' },
     { title: 'En proceso', value: summaryReady ? countOrdersByStatus('IN_PROCESS') : '—', icon: Clock, color: 'text-primary', bg: 'bg-primary/10', filter: 'IN_PROCESS' },
     { title: 'Aprobadas', value: summaryReady ? countOrdersByStatus('APPROVED') : '—', icon: CheckCircle2, color: 'text-primary', bg: 'bg-primary/10', filter: 'APPROVED' },
@@ -3596,7 +3644,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
           <PurchaseKpiCard key={i} title={k.title} value={k.value} icon={k.icon} color={k.color} bg={k.bg} kind="filter" active={statusFilter === k.filter} onClick={() => { const next = statusFilter === k.filter ? 'ALL' : k.filter; setStatusFilter(next); onStatusChange?.(next); }} />
         ))}
         </div>
-        {fuelTrace && !hasItemCountFilter && ((summaryQuery.data as any)?.gallonsBySupplier || []).length > 0 && (
+        {fuelTrace && !clientSummary && ((summaryQuery.data as any)?.gallonsBySupplier || []).length > 0 && (
           <div className="rounded-2xl border border-border bg-card p-4">
             <p className="mb-3 text-xs font-black uppercase tracking-wide text-muted-foreground">Galones comprados por proveedor</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -3625,7 +3673,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
           moreLabel="órdenes de compra"
           preferenceKey="purchases.orders"
           columnOptions={columns.map((column) => ({ key: String(column.key), label: typeof column.header === 'string' ? column.header : String(column.key) }))}
-          filterActive={statusFilter !== 'ALL' || layoutMode !== 'table'}
+          filterActive={statusFilter !== 'ALL' || productActive || layoutMode !== 'table'}
           filters={<>
             <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); onStatusChange?.(value); }}>
               <SelectTrigger className="h-10 min-w-0 rounded-xl text-xs"><SelectValue placeholder="Estado de la orden" /></SelectTrigger>
@@ -3635,12 +3683,13 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
                 {statusOptionsForFilter.filter((option) => option.value !== 'ALL').map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
               </SelectContent>
             </Select>
+            <Combobox options={productOptions} value={productFilter} onChange={(value) => setProductFilter(value || 'ALL')} placeholder="Todos los productos" searchPlaceholder="Buscar producto..." ariaLabel="Filtrar órdenes por producto" className="h-10 min-w-0 rounded-xl text-xs" />
             <ViewLayoutSelect preferenceKey="purchases.orders" value={layoutMode} onChange={(value) => setLayoutMode(value === 'kanban' ? 'table' : value)} ariaLabel="Elegir distribución de órdenes de compra" />
           </>}
           notificationAction={purchaseAlert && <PurchaseAlertsButton alert={purchaseAlert} onItemSelect={setHighlightedAlertId} showLabel buttonLabel="Novedades" />}
           moreOptions={canPerform('PURCHASES_ORDERS', 'export') && <PdfDownloadButton
             asSubmenu label="Exportar" includePageSizes includeRoll={false}
-            scopeSelector={{ pageCount: filteredData.length, totalCount: pagination?.total || filteredData.length }}
+            scopeSelector={{ pageCount: filteredData.length, totalCount: productActive ? filteredData.length : pagination?.total || filteredData.length }}
             filterSelector={{ label: 'Estado de órdenes', defaultValue: 'all', options: [
               { value: 'all', label: 'Todas las órdenes', description: 'Incluye todos los estados' },
               { value: 'approved', label: 'Solo aprobadas', description: 'Incluye únicamente órdenes aprobadas' },
@@ -3650,11 +3699,11 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
           />}
           createAction={canPerform('PURCHASES_ORDERS', 'create') && <Button onClick={() => setEditingId('NEW')} className="h-10 gap-2 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest"><Plus className="size-4" /> Nueva Orden</Button>}
         />
-        <EditableDataTable preferenceKey="purchases.orders" showColumnVisibility={false} applySavedColumnVisibility data={filteredData} columns={columns} onRowUpdate={handleUpdate} onRowClick={(row) => setPreviewOrder(row)} isLoading={loading} pagination={pagination} showSelection={canPerform('PURCHASES_ORDERS', 'reject')} layoutMode={layoutMode === 'cards' ? 'cards' : 'responsive'} highlightedRowId={highlightedAlertId} bulkAction="cancel" showHorizontalControls actionsWidth="w-56" fitContent
+        <EditableDataTable preferenceKey="purchases.orders" showColumnVisibility={false} applySavedColumnVisibility data={filteredData} columns={columns} onRowUpdate={handleUpdate} onRowClick={(row) => setPreviewOrder(row)} isLoading={loading || (productActive && productOrdersQuery.isFetching && !productOrdersQuery.data)} pagination={productActive ? undefined : pagination} showSelection={canPerform('PURCHASES_ORDERS', 'reject')} layoutMode={layoutMode === 'cards' ? 'cards' : 'responsive'} highlightedRowId={highlightedAlertId} bulkAction="cancel" showHorizontalControls actionsWidth="w-56" fitContent
           onBulkDelete={canPerform('PURCHASES_ORDERS', 'reject') ? async (ids) => {
             const validIds = ids.map(String).filter((id) => {
               if (id.startsWith('new-')) return false;
-              return isPurchaseOrderInProcess(data.find((order) => order.id === id)?.status);
+              return isPurchaseOrderInProcess(ordersList.find((order) => order.id === id)?.status);
             });
             if (validIds.length === 0) return;
             setPendingCancelId(null);
