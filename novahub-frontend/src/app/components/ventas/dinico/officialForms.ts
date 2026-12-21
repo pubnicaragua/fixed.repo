@@ -211,8 +211,8 @@ const METHOD_BOXES = [
   { key: 'CHECK', text: 'CK N°', x: 142 },
   { key: 'CARD', text: 'Tarjeta', x: 196 },
 ];
-/** Datos del recibo sin ajuste propio que siguen el de otro dato de su misma fila: el número de cheque va en la fila del método; el TC, en la de Banco/Número. */
-export const RECEIPT_PART_FOLLOWS: Record<string, string> = { checkNumber: 'method', rate: 'reference' };
+/** Datos del recibo sin ajuste propio que siguen el de otro dato de su misma fila: el TC va en la fila de Banco/Número. */
+export const RECEIPT_PART_FOLLOWS: Record<string, string> = { rate: 'reference' };
 export function methodGroup(method: string) {
   const code = String(method || '').toUpperCase();
   if (/CHECK|CHEQUE/.test(code)) return 'CHECK';
@@ -258,9 +258,10 @@ export function buildReceiptPages(data: ReceiptFormData, full: boolean, settings
     + part('words', value({ x: 48, y: 66, w: 174, size: 10 }, amountInWords(data.amount, data.currency).toLocaleUpperCase('es')))
     + part('concept', at(bigger(full, { x: 50, y: 76, w: 172, h: 15, size: 10, wrap: true }, 11), escapeHtml(data.concept) + (data.withholdingNote ? `<br>${escapeHtml(data.withholdingNote)}` : ''), 'overflow:hidden;'))
     + part('method', METHOD_BOXES.filter((box) => groups.has(box.key)).map((box) => at({ x: box.x, y: 93.8, w: 4.2, size: 11, bold: true, align: 'center' }, 'X')).join(''))
-    + part('checkNumber', value(bigger(full, { x: 161, y: 94, w: 33, size: 10 }, 11), data.checkNumber || ''))
+    // El número de cheque es la referencia del pago: sale en el campo «Número» (junto a la de una transferencia, si el recibo mezcla ambas), no en «CK N°».
+    + part('checkNumber', value(bigger(full, { x: 161, y: 94, w: 33, size: 10 }, 11), ''))
     + part('bank', value(bigger(full, { x: 38, y: 105, w: 68, size: 10 }, 11), data.bankName))
-    + part('reference', value(bigger(full, { x: 38, y: 115, w: 68, size: 10 }, 11), data.reference))
+    + part('reference', value(bigger(full, { x: 38, y: 115, w: 68, size: 10 }, 11), [data.reference, data.checkNumber].filter(Boolean).join(' / ')))
     + part('rate', value(bigger(full, { x: 112, y: 114, w: 18, size: 10 }, 11), data.exchangeRate ? data.exchangeRate.toFixed(4) : ''))];
 }
 
