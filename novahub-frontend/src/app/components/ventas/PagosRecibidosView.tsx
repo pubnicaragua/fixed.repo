@@ -1061,9 +1061,17 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [isCreating, localDoc?.paymentTarget, localDoc?.customerGroupKey, localDoc?.customerId]);
   const togglePickedInvoice = (invoice: Invoice, checked: boolean) => {
+    const firstLine = paymentLines[0];
+    const lineAmount = Number(firstLine?.amount || 0);
     if (multiActive) {
       const remaining = multi.selectedIds.filter((id) => id !== invoice.id);
-      if (!checked && remaining.length === 1) { multi.reset(); setPaymentDocument('invoice', remaining[0]); return; }
+      if (!checked && remaining.length === 1) {
+        // Al volver a una sola factura se conserva el total que el usuario había escrito.
+        const keep = multi.totalTyped && Number(multi.total) > 0 ? { amount: Number(multi.total), currency: (String(multi.payCurrency).toUpperCase() === 'USD' ? 'USD' : 'NIO') as 'USD' | 'NIO' } : null;
+        multi.reset(); setPaymentDocument('invoice', remaining[0]);
+        if (keep) setPaymentLines((current) => current.map((line, index) => index === 0 ? { ...line, amount: keep.amount, currency: keep.currency, exchangeRate: paymentLineRate(keep.currency) } : line));
+        return;
+      }
       multi.toggle(invoice, checked);
       return;
     }
@@ -1071,9 +1079,18 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     if (!checked) { setPaymentDocument('invoice', ''); return; }
     if (current && current !== invoice.id) {
       const first = customerInvoices.find((item) => item.id === current);
-      if (first) { multi.start([first, invoice]); setPaymentDocument('invoice', ''); return; }
+      if (first) {
+        // Un monto distinto al que se propuso solo (saldo de la factura) es un monto escrito por el usuario: no se reemplaza.
+        const typedNow = lineAmount > 0 && Math.abs(lineAmount - Number(localDoc?.amount || 0)) > 0.005;
+        multi.start([first, invoice], typedNow ? { amount: lineAmount, currency: String(firstLine?.currency || ''), method: String(firstLine?.method || ''), reference: String(firstLine?.reference || '') } : undefined);
+        setPaymentDocument('invoice', '');
+        return;
+      }
     }
+    // Sin factura marcada todavía, un monto ya escrito se respeta al elegir la primera.
+    const typedFirst = !current && lineAmount > 0 ? lineAmount : 0;
     setPaymentDocument('invoice', invoice.id);
+    if (typedFirst > 0) setPaymentLines((lines) => lines.map((line, index) => index === 0 ? { ...line, amount: typedFirst } : line));
   };
 
   /** Pide la anulación de todos los cobros del recibo único; cada uno se anula cuando Contabilidad lo aprueba. */

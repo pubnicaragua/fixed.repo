@@ -174,17 +174,38 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
     if (!totalTyped) setTotal(String(totalFromApplied(round(Object.values(next).reduce((sum, value) => sum + (Number(value) || 0), 0)))));
   };
 
-  /** Pasa de una factura al reparto: las facturas dadas quedan marcadas con todo su saldo, en la moneda de la primera. */
-  const start = (first: Invoice[]) => {
+  /**
+   * Pasa de una factura al reparto: las facturas dadas quedan marcadas en la moneda de la primera.
+   * Si quien cobra ya había escrito un monto, ese monto se conserva como total recibido y se reparte de la más antigua
+   * a la más nueva; sin monto escrito, cada factura toma todo su saldo.
+   */
+  const start = (first: Invoice[], typed?: { amount: number; currency: string; method?: string; reference?: string }) => {
     if (!first.length) return;
-    const nextCurrency = String(first[0].currency);
+    const nextCurrency = typed?.currency ? String(typed.currency) : String(first[0].currency);
+    const tenantRateNum = Number(tenantRate) > 0 ? Number(tenantRate) : 0;
     const next: Record<string, string> = {};
     const nextModes: Record<string, Mode> = {};
-    for (const invoice of first) { next[invoice.id] = String(balanceIn(invoice, nextCurrency, Number(tenantRate) > 0 ? Number(tenantRate) : 0)); nextModes[invoice.id] = 'FULL'; }
-    setCurrency(nextCurrency); setPayCurrencyChoice(''); setRate('');
+    let used = 0;
+    for (const invoice of first) {
+      const balance = balanceIn(invoice, nextCurrency, tenantRateNum);
+      const remaining = typed ? round(typed.amount - used) : balance;
+      // Sin nada por repartir la factura queda marcada con su saldo completo y se avisa cuánto falta, como al marcarla a mano.
+      const value = Math.max(0, Math.min(balance, remaining > 0 ? remaining : balance));
+      next[invoice.id] = String(value);
+      nextModes[invoice.id] = value >= balance - 0.01 ? 'FULL' : 'PARTIAL';
+      used = round(used + value);
+    }
+    setCurrency(String(first[0].currency)); setPayCurrencyChoice(typed ? nextCurrency : ''); setRate('');
     setAmounts(next); setModes(nextModes); setManual({});
-    setTotalTyped(false);
-    setTotal(String(totalFromApplied(round(Object.values(next).reduce((sum, value) => sum + (Number(value) || 0), 0)))));
+    if (typed) {
+      if (typed.method && ['CASH', 'TRANSFER', 'CHECK', 'CARD', 'CUSTOMER_BALANCE'].includes(typed.method)) setMethod(typed.method);
+      if (typed.reference) setReference(typed.reference);
+      setTotalTyped(true);
+      setTotal(String(typed.amount));
+    } else {
+      setTotalTyped(false);
+      setTotal(String(totalFromApplied(round(Object.values(next).reduce((sum, value) => sum + (Number(value) || 0), 0)))));
+    }
   };
 
   const reset = () => {
