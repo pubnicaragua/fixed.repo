@@ -211,6 +211,8 @@ const METHOD_BOXES = [
   { key: 'CHECK', text: 'CK N°', x: 142 },
   { key: 'CARD', text: 'Tarjeta', x: 196 },
 ];
+/** Datos del recibo sin ajuste propio que siguen el de otro dato de su misma fila: el número de cheque va en la fila del método; el TC, en la de Banco/Número. */
+export const RECEIPT_PART_FOLLOWS: Record<string, string> = { checkNumber: 'method', rate: 'reference' };
 export function methodGroup(method: string) {
   const code = String(method || '').toUpperCase();
   if (/CHECK|CHEQUE/.test(code)) return 'CHECK';
@@ -244,7 +246,7 @@ export function buildReceiptPages(data: ReceiptFormData, full: boolean, settings
   }
   /** Marca el dato para arrastrarlo y le aplica lo que se haya movido (solo sobre el formulario preimpreso). */
   const part = (key: string, html: string) => {
-    const move = full ? undefined : settings.receiptAdjust?.[key];
+    const move = full ? undefined : (settings.receiptAdjust?.[key] ?? settings.receiptAdjust?.[RECEIPT_PART_FOLLOWS[key]]);
     return html.replace(/<div style="left:(-?[\d.]+)mm;top:(-?[\d.]+)mm;/g, (_match, x, y) => `<div data-part="${key}" style="left:${Number(x) + (Number(move?.x) || 0)}mm;top:${Number(y) + (Number(move?.y) || 0)}mm;`);
   };
   return [(full ? '' : INVOICE_INK) + fixed

@@ -11,7 +11,7 @@ import { useEnabledTenantFeatures } from '../../../hooks/useEnabledTenantFeature
 import logoUrl from './dinico-logo.png';
 import { CheckDragEditor } from '../../compras/dinico/CheckDragEditor';
 import {
-  DEFAULT_FORM_SETTINGS, DINICO_INVOICE_ADJUST, DINICO_RECEIPT_OFFSET_Y_MM, INVOICE_PARTS, buildInvoicePages, buildNotePages, buildPrintDocument, buildReceiptPages, buildTestSheet, methodGroup,
+  DEFAULT_FORM_SETTINGS, DINICO_INVOICE_ADJUST, DINICO_RECEIPT_OFFSET_Y_MM, INVOICE_PARTS, buildInvoicePages, buildNotePages, buildPrintDocument, buildReceiptPages, buildTestSheet, methodGroup, RECEIPT_PART_FOLLOWS,
   type FormSettings, type InvoiceFormData, type InvoicePart, type NoteFormData, type ReceiptFormData,
 } from './officialForms';
 
@@ -304,7 +304,8 @@ export function DinicoFormButton(props: Props) {
   const dragPart = (part: string, dx: number, dy: number) => { setDrags((n) => n + 1); setSettings((current) => {
     const field = props.kind === 'receipt' ? 'receiptAdjust' as const : props.kind === 'note' ? 'noteAdjust' as const : 'adjust' as const;
     const moved = (current[field] || {}) as Record<string, { x?: number; y?: number }>;
-    const before = moved[part];
+    // Un dato sin ajuste propio parte del que hereda de su fila, para que no salte al moverlo.
+    const before = moved[part] ?? (props.kind === 'receipt' ? moved[RECEIPT_PART_FOLLOWS[part]] : undefined);
     const round = (mm: number) => Math.round(mm * 10) / 10;
     const next: FormSettings = { ...current, [field]: { ...moved, [part]: { x: round((before?.x || 0) + dx), y: round((before?.y || 0) + dy) } } };
     persistSettings(props.kind, next);
