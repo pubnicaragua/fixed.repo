@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
@@ -196,7 +197,7 @@ export function BalanceGeneralView() {
       ['Total pasivo y patrimonio', toReportAmount(totalPasivoPatrimonio)],
       ['Estado', isBalanced ? 'Balanceado' : 'No balanceado'],
     ]), 'Resumen');
-    XLSX.writeFile(workbook, buildDateFilteredDownloadFileName(['balance_general'], 'xlsx', dateFrom, date));
+    void previewWorkbook(workbook, buildDateFilteredDownloadFileName(['balance_general'], 'xlsx', dateFrom, date));
     toast.success(`Balance general exportado con ${rows.length} fila(s)`);
   };
 

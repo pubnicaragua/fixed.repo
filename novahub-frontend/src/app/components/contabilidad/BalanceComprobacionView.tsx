@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -613,7 +614,7 @@ export function BalanceComprobacionView() {
       ['Diferencia', toReportAmount(difference)],
       ['Estado', isBalanced ? 'Balanceado' : 'No balanceado'],
     ]), 'Resumen');
-    XLSX.writeFile(workbook, buildDateFilteredDownloadFileName(['balance_comprobacion'], 'xlsx', dateFrom, dateTo));
+    void previewWorkbook(workbook, buildDateFilteredDownloadFileName(['balance_comprobacion'], 'xlsx', dateFrom, dateTo));
     toast.success(`Balance exportado con ${rows.length} cuenta(s)`);
   };
 

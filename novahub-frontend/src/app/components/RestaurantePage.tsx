@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../utils/filePreview';
 import { FormattedNumericInput } from './ui/FormattedNumericInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -603,7 +604,7 @@ export function RestaurantePage({ activeSubModule, onSubModuleChange, isSidebarC
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), 'Resumen');
         XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(topItems.length ? topItems : [{ Platillo: 'Sin datos', Moneda: reportCurrency, Total: 0 }]), 'Platillos');
-        XLSX.writeFile(workbook, buildDatedDownloadFileName(['reporte_restaurante'], 'xlsx'));
+        void previewWorkbook(workbook, buildDatedDownloadFileName(['reporte_restaurante'], 'xlsx'));
       } else {
         await generateConfiguredReportSectionsPDF({
           targetKey: 'restaurante.reports', title: `Reporte operativo de restaurante · ${displayMode === 'ORIGINAL' ? `detalle por moneda; resumen por moneda de origen` : reportCurrency}`, tenantName: user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '',

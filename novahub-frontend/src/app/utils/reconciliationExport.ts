@@ -1,3 +1,4 @@
+import { previewExcelFile } from './filePreview';
 import ExcelJS from 'exceljs';
 import { exportToCsv } from './exportUtils';
 import { buildDownloadFileName } from './exportFileNames';
@@ -43,14 +44,7 @@ export async function exportReconciliationsXlsx(items: Reconciliation[]) {
   sheet.columns.forEach((column, index) => { column.width = [16, 12, 30, 12, 24, 16, 12, 14, 9, 10, 16, 16, 30][index] || 14; });
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
   const buffer = await workbook.xlsx.writeBuffer();
-  const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = buildDownloadFileName(['conciliaciones'], 'xlsx', true);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  await previewExcelFile(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), buildDownloadFileName(['conciliaciones'], 'xlsx', true));
 }
 
 const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] as string));

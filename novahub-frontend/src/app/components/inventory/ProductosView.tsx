@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { memo, startTransition, useEffect, useMemo, useState, useRef, useCallback, type ComponentProps } from 'react';
 import { CatalogOptionsDialog, MeasureUnitItems, useProductCatalogOptions, visibleUnitsFor } from './ProductCatalogOptions';
 import { Search, Plus, Ban, X, Check, CheckCircle2, Package, Upload, FileSpreadsheet, AlertTriangle, Download, RefreshCw, Pencil, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Square, SquareCheckBig, Minus, Image as ImageIcon, ImageOff, CircleHelp, Loader2, Send, PackageSearch, Warehouse as WarehouseIcon, Store, Barcode, Tag, Tags, Columns, Filter } from 'lucide-react';
@@ -3313,7 +3314,7 @@ export function ProductosView({ products, summaryProducts, summaryProductsLoaded
       ]);
       guide['!cols'] = [{ wch: 28 }, { wch: 120 }];
       XLSX.utils.book_append_sheet(workbook, guide, 'Guía de llenado');
-      XLSX.writeFile(workbook, 'productos_registrados_seleccionados.xlsx');
+      void previewWorkbook(workbook, 'productos_registrados_seleccionados.xlsx');
       toast.success(`Excel descargado con ${catalogProducts.length} producto(s)`);
     } catch (error: any) {
       toast.error(error?.message || 'No se pudo generar el Excel de productos seleccionados');

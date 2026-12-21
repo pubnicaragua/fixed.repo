@@ -88,6 +88,11 @@ export function closePdfBrowserPreview(session: PdfBrowserPreviewSession | null)
   if (!session.window.closed) session.window.close();
 }
 
+/** Cierra la ventana "Preparando…" cuando el reporte se muestra dentro de la app. */
+export function closePendingPdfBrowserPreview() {
+  closePdfBrowserPreview(pendingPreview);
+}
+
 export function showPdfBrowserPreviewFailure(session: PdfBrowserPreviewSession | null) {
   if (!session || pendingPreview !== session) return;
   pendingPreview = null;

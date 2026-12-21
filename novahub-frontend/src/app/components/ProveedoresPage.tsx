@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../utils/filePreview';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Search, Edit, Star, Phone, Mail, Building2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -94,7 +95,7 @@ export function ProveedoresPage() {
       if (format === 'xlsx') {
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), 'Proveedores');
-        XLSX.writeFile(workbook, buildDatedDownloadFileName(['reporte_proveedores'], 'xlsx'));
+        void previewWorkbook(workbook, buildDatedDownloadFileName(['reporte_proveedores'], 'xlsx'));
       } else {
         await generateConfiguredReportSectionsPDF({
           targetKey: 'compras.supplier', title: 'Listado de proveedores', tenantName: user?.tenantName || '', tenantLogo: user?.sessionBranding?.logo || '',

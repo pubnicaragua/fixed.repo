@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useState } from 'react';
 import * as XLSX from 'xlsx';
 import { History, ArrowUpRight, ArrowDownLeft, RefreshCcw, Search, Download, CircleHelp, Package, X, ArrowRightLeft, CalendarDays, UserRound, Warehouse, Loader2, FileText, FileSpreadsheet } from 'lucide-react';
@@ -322,7 +323,7 @@ export function MovimientosView({ movements, warehouses, pagination, onExportDat
     if (worksheet['!ref']) worksheet['!autofilter'] = { ref: worksheet['!ref'] };
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Movimientos');
-    XLSX.writeFile(workbook, buildDateFilteredDownloadFileName(['reporte_movimientos_inventario'], 'xlsx', dateFrom, dateTo));
+    void previewWorkbook(workbook, buildDateFilteredDownloadFileName(['reporte_movimientos_inventario'], 'xlsx', dateFrom, dateTo));
     return orderedRows.length;
   };
 

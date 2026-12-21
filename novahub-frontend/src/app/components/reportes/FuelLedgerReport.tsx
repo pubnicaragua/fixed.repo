@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useMemo, useState } from 'react';
 import { Download, Fuel, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -79,7 +80,7 @@ export function FuelLedgerReport() {
       'Entrada (gal)': row.quantityIn, ...(data.showMoney ? { 'Costo entrada': row.costIn } : {}), 'Salida (gal)': row.quantityOut, ...(data.showMoney ? { 'Costo salida': row.costOut, 'Venta a precio': row.saleAmount } : {}),
       'Saldo (gal)': row.balanceQuantity, ...(data.showMoney ? { 'Costo promedio': row.averageCost, [`Saldo ${getCurrencySymbol(baseCurrency)}`]: row.balanceCost } : {}),
     }))), 'Movimientos');
-    XLSX.writeFile(book, `galonaje_${String(data.product || 'combustible').toLowerCase()}_${from || data.rows[0]?.date || ''}_${to || data.rows[data.rows.length - 1]?.date || ''}.xlsx`);
+    void previewWorkbook(book, `galonaje_${String(data.product || 'combustible').toLowerCase()}_${from || data.rows[0]?.date || ''}_${to || data.rows[data.rows.length - 1]?.date || ''}.xlsx`);
   };
 
   const tile = (label: string, value: string, detail?: string) => (

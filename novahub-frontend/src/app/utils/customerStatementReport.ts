@@ -1,3 +1,4 @@
+import { previewExcelFile } from './filePreview';
 import { ledgerReceiptLabel } from './receiptNumber';
 import ExcelJS from 'exceljs';
 import { toast } from '@/app/services/toast';
@@ -122,11 +123,7 @@ export async function downloadStatementExcel(customerName: string, customerDoc: 
     });
     sheet.columns = [{ width: 12 }, { width: 18 }, { width: 10 }, { width: 8 }, { width: 14 }, { width: 16 }, { width: 14 }, { width: 16 }, { width: 8 }];
     const buffer = await workbook.xlsx.writeBuffer();
-    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    const link = document.createElement('a');
-    link.href = url; link.download = `Estado de cuenta - ${customerName.replace(/[\\/:*?"<>|]/g, ' ').trim()}.xlsx`;
-    document.body.appendChild(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await previewExcelFile(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Estado de cuenta - ${customerName.replace(/[\\/:*?"<>|]/g, ' ').trim()}.xlsx`);
   } catch { toast.error('No se pudo generar el Excel.'); }
 }
 
@@ -182,8 +179,8 @@ const totalsText = (rows: BillingRow[], key: 'total' | 'paid' | 'balance') => {
 
 /** PDF profesional: por cliente, lo facturado, lo pagado y lo pendiente con su factura y remisión. */
 export async function downloadReceivablesPdf(input: { customers: ReceivablesCustomer[]; tenantName: string; tenantLogo?: string | null; onProgress?: (done: number, total: number) => void }) {
-  const [{ generateConfiguredReportSectionsPDF }, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
-    import('./pdfGenerator'), import('./pdfBrowserPreview'), import('./exportFileNames'),
+  const [{ generateConfiguredReportSectionsPDF }, { previewPdfFile }, { buildDatedDownloadFileName }] = await Promise.all([
+    import('./pdfGenerator'), import('./filePreview'), import('./exportFileNames'),
   ]);
   const loaded: Array<{ customer: ReceivablesCustomer; rows: BillingRow[] }> = [];
   for (const customer of input.customers) {
@@ -227,7 +224,7 @@ export async function downloadReceivablesPdf(input: { customers: ReceivablesCust
     useVectorTables: everything.length > 400,
     save: false,
   });
-  downloadPdfBlob(report.output('blob'), fileName);
+  previewPdfFile(report.output('blob'), fileName);
   return true;
 }
 
@@ -303,11 +300,7 @@ export async function downloadLedgerExcel(customerName: string, customerDoc: str
       for (let r = first; r <= totals + 2; r += 1) [4, 5, 6].forEach((c) => { sheet.getRow(r).getCell(c).numFmt = '#,##0.00'; });
     });
     sheet.columns = [{ width: 12 }, { width: 18 }, { width: 46 }, { width: 16 }, { width: 16 }, { width: 16 }];
-    const url = URL.createObjectURL(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    const link = document.createElement('a');
-    link.href = url; link.download = `Historial - ${customerName.replace(/[\\/:*?"<>|]/g, ' ').trim()}.xlsx`;
-    document.body.appendChild(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Historial - ${customerName.replace(/[\\/:*?"<>|]/g, ' ').trim()}.xlsx`);
   } catch { toast.error('No se pudo generar el Excel.'); }
 }
 

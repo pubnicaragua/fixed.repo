@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -307,7 +308,7 @@ export function LibroMayorView() {
       summarySheet['!cols'] = [{ wch: 20 }, { wch: 30 }];
       XLSX.utils.book_append_sheet(workbook, summarySheet, 'Resumen');
 
-      XLSX.writeFile(workbook, buildDateFilteredDownloadFileName(['libro_mayor'], 'xlsx', filterDateFrom, filterDateTo));
+      void previewWorkbook(workbook, buildDateFilteredDownloadFileName(['libro_mayor'], 'xlsx', filterDateFrom, filterDateTo));
       toast.success(`Excel exportado con ${orderedExportEntries.length} movimiento(s)`);
     } catch (error: unknown) {
       toast.error((error as { message?: string })?.message || 'Error al exportar a Excel');

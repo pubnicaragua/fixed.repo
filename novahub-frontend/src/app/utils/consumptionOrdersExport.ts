@@ -1,3 +1,4 @@
+import { previewExcelFile } from './filePreview';
 import logoUrl from '../components/ventas/dinico/dinico-logo.png';
 
 export interface ConsumptionExportRow {
@@ -54,14 +55,12 @@ export async function exportConsumptionOrdersExcel(rows: ConsumptionExportRow[])
   total.font = { name: 'Arial', size: 10, bold: true }; total.getCell(7).numFmt = '#,##0.000'; total.getCell(7).alignment = { horizontal: 'right' };
   for (let col = 1; col <= 9; col += 1) total.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: `FF${YELLOW}` } };
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  const url = URL.createObjectURL(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const link = document.createElement('a'); link.href = url; link.download = `ordenes_de_consumo_dinico_${fileDate()}.xlsx`; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `ordenes_de_consumo_dinico_${fileDate()}.xlsx`);
 }
 
 /** Órdenes de consumo en PDF horizontal con el logo y los colores de DINICO. */
 export async function exportConsumptionOrdersPdf(rows: ConsumptionExportRow[]) {
-  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }] = await Promise.all([import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview')]);
+  const [{ jsPDF }, autoTableModule, { previewPdfFile }] = await Promise.all([import('jspdf'), import('jspdf-autotable'), import('./filePreview')]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth(); const H = doc.internal.pageSize.getHeight(); const M = 10;
@@ -92,5 +91,5 @@ export async function exportConsumptionOrdersPdf(rows: ConsumptionExportRow[]) {
   });
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page += 1) { doc.setPage(page); doc.setFontSize(7.5); doc.setTextColor(110, 110, 110); doc.text(`Página ${page} de ${pages}`, W - M, H - 5, { align: 'right' }); }
-  downloadPdfBlob(doc.output('blob'), `ordenes_de_consumo_dinico_${fileDate()}.pdf`);
+  previewPdfFile(doc.output('blob'), `ordenes_de_consumo_dinico_${fileDate()}.pdf`);
 }

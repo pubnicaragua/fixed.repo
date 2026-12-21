@@ -1010,7 +1010,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
         download: true,
       });
       if (!report) throw new Error('No se pudo generar el plan de abonos.');
-      toast.success('Se descargó el plan de abonos en PDF.', { id: toastId });
+      toast.success('Plan de abonos listo: revísalo y descárgalo.', { id: toastId });
     } catch (error: any) {
       toast.error(error?.response?.data?.message || error?.message || 'No se pudo preparar el plan de abonos.', { id: toastId });
     }

@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { formatQuantityNumber } from '../../utils/currency';
 import { useState, useMemo, type ReactNode } from 'react';
 import { keepPreviousData } from '@tanstack/react-query';
@@ -972,7 +973,7 @@ export function PlanCuentasView({ isSidebarCollapsed = true, helpTrigger, onOpen
     sheet['!freeze'] = { xSplit: 0, ySplit: 6 } as any;
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, sheet, 'Saldos');
-    XLSX.writeFile(book, `saldos_cuentas_${periodActive ? `${periodFrom || 'inicio'}_${periodTo || 'hoy'}` : 'actual'}.xlsx`);
+    void previewWorkbook(book, `saldos_cuentas_${periodActive ? `${periodFrom || 'inicio'}_${periodTo || 'hoy'}` : 'actual'}.xlsx`);
     toast.success(`Excel generado con ${chosen.length} cuenta(s)`);
   };
 

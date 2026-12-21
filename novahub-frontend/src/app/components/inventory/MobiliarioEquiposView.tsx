@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useState, useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent } from '../ui/card';
@@ -658,7 +659,7 @@ export function MobiliarioEquiposView({ externalBranchId }: { externalBranchId?:
       if (format === 'xlsx') {
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), 'Mobiliario y equipos');
-        XLSX.writeFile(workbook, buildDatedDownloadFileName(['reporte_mobiliario_equipos'], 'xlsx'));
+        void previewWorkbook(workbook, buildDatedDownloadFileName(['reporte_mobiliario_equipos'], 'xlsx'));
       } else {
         await generateConfiguredReportSectionsPDF({
           targetKey: 'inventario.assets',

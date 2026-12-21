@@ -1,3 +1,4 @@
+import { previewExcelFile } from './filePreview';
 import ExcelJS from 'exceljs';
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import { buildPendingRows, currencyName, groupStatementByCurrency, shortDate, statementMoney, type StatementRow } from './customerStatementReport';
@@ -53,8 +54,8 @@ export async function downloadAllStatementsPdf(input: AllStatementsInput) {
   const customers = await loadCustomers(input);
   if (!customers.length) return false;
   input.onProgress?.('Armando el PDF…');
-  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'),
+  const [{ jsPDF }, autoTableModule, { previewPdfFile }, { buildDatedDownloadFileName }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('./filePreview'), import('./exportFileNames'),
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   const W = 216; const H = 279; const M = 12; const TOP = 30;
@@ -112,7 +113,7 @@ export async function downloadAllStatementsPdf(input: AllStatementsInput) {
     doc.setPage(page); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100, 116, 139);
     doc.text(stamp(input.userName), M, H - 8); doc.text(`Página ${page} de ${pages}`, W - M, H - 8, { align: 'right' });
   }
-  downloadPdfBlob(doc.output('blob'), buildDatedDownloadFileName(['estados_de_cuenta', 'todos_los_clientes'], 'pdf'));
+  previewPdfFile(doc.output('blob'), buildDatedDownloadFileName(['estados_de_cuenta', 'todos_los_clientes'], 'pdf'));
   return true;
 }
 
@@ -146,8 +147,6 @@ export async function downloadAllStatementsExcel(input: AllStatementsInput) {
       for (let r = first; r <= totals.number; r += 1) [6, 7, 8].forEach((c) => { sheet.getRow(r).getCell(c).numFmt = '#,##0.00'; });
     });
   });
-  const url = URL.createObjectURL(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const link = document.createElement('a'); link.href = url; link.download = `estados_de_cuenta_${today()}.xlsx`; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `estados_de_cuenta_${today()}.xlsx`);
   return true;
 }

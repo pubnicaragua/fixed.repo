@@ -1,7 +1,7 @@
 import { formatCurrencyAmount } from './currency';
 import { formatDateEs } from './dateFormat';
 import { buildDownloadFileName } from './exportFileNames';
-import { downloadPdfBlob } from './pdfBrowserPreview';
+import { previewPdfFile } from './filePreview';
 import type { CustomerCreditScheduleRow } from '../components/ventas/CustomerCreditInstallmentSchedule';
 import { generateConfiguredReportTemplate } from './pdfGenerator';
 
@@ -72,6 +72,6 @@ export async function generateCustomerCreditInstallmentReport(input: CustomerCre
     fileName,
     format: 'configured',
   });
-  if (input.download && report?.output) downloadPdfBlob(report.output('blob'), fileName);
+  if (input.download && report?.output) previewPdfFile(report.output('blob'), fileName);
   return report;
 }

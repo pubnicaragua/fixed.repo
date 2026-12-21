@@ -40,8 +40,8 @@ type Group = { name: string; doc: string; lines: Line[] };
  * lo abonado, el saldo y los recibos que se le aplicaron.
  */
 export async function downloadAllReceivablesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void; customerFilter?: (row: any) => boolean }) {
-  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'),
+  const [{ jsPDF }, autoTableModule, { previewPdfFile }, { buildDatedDownloadFileName }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('./filePreview'), import('./exportFileNames'),
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
@@ -144,7 +144,7 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; ten
     doc.text('Generado con NovaHub', M, H - 5);
   }
   const fileName = buildDatedDownloadFileName(['cuentas_por_cobrar', 'todos_los_clientes'], 'pdf');
-  downloadPdfBlob(doc.output('blob'), fileName);
+  previewPdfFile(doc.output('blob'), fileName);
   return true;
 }
 
@@ -153,8 +153,8 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; ten
  * (corriente, 1-5, 6-10, 11-15 y más de 15), el porcentaje de participación y el total vencido. Una sección por moneda.
  */
 export async function downloadAgingBalancesPdf(input: { tenantName: string; tenantLogo?: string | null; onProgress?: (message: string) => void; customerFilter?: (row: any) => boolean }) {
-  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }, { buildDatedDownloadFileName }] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview'), import('./exportFileNames'),
+  const [{ jsPDF }, autoTableModule, { previewPdfFile }, { buildDatedDownloadFileName }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('./filePreview'), import('./exportFileNames'),
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
@@ -234,6 +234,6 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; tena
     doc.text(`Página ${page} de ${pages}`, W - M, H - 5, { align: 'right' });
     doc.text('Atraso medido contra la fecha de vencimiento de cada factura · Generado con NovaHub', M, H - 5);
   }
-  downloadPdfBlob(doc.output('blob'), buildDatedDownloadFileName(['antiguedad_de_saldos', 'todos_los_clientes'], 'pdf'));
+  previewPdfFile(doc.output('blob'), buildDatedDownloadFileName(['antiguedad_de_saldos', 'todos_los_clientes'], 'pdf'));
   return true;
 }

@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../utils/filePreview';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
@@ -705,7 +706,7 @@ export function InventarioPage({ activeSubModule, onSubModuleChange, isSidebarCo
         ['Variantes', 'Incluye el SKU, nombre, atributos y costo de cada variante disponible.'],
         ['Alcance', selectedBranchId ? 'Se exportaron los registros disponibles para la sucursal seleccionada.' : 'Se exportaron los registros disponibles para el alcance actual del usuario.'],
       ]);
-       XLSX.writeFile(workbook, buildDateFilteredDownloadFileName([kind === 'service' ? 'reporte_inventario_servicios' : 'reporte_inventario_productos_registrados'], 'xlsx'));
+       void previewWorkbook(workbook, buildDateFilteredDownloadFileName([kind === 'service' ? 'reporte_inventario_servicios' : 'reporte_inventario_productos_registrados'], 'xlsx'));
        toast.success(`Archivo Excel descargado con ${productsToExport.length} ${kind === 'service' ? 'servicio(s)' : 'producto(s)'}`);
     } catch {
       toast.error('Error al exportar datos');

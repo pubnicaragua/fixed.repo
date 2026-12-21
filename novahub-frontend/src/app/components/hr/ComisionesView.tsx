@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -312,7 +313,7 @@ export function ComisionesView() {
       XLSX.utils.book_append_sheet(workbook, recentSheet, 'Recientes');
       const outputCurrencyDescription = displayMode === 'ORIGINAL' ? 'Original por operación; resumen agregado en ' + baseCurrency : reportCurrency;
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['Moneda de salida', outputCurrencyDescription]]), 'Moneda');
-      XLSX.writeFile(workbook, buildDateFilteredDownloadFileName(['reporte_comisiones'], 'xlsx', from, to));
+      void previewWorkbook(workbook, buildDateFilteredDownloadFileName(['reporte_comisiones'], 'xlsx', from, to));
       toast.success('Reporte de comisiones descargado (' + items.length + ' registro(s))');
     } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo preparar el reporte de comisiones'); }
     finally { setExporting(false); }

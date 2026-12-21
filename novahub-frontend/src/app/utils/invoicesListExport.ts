@@ -1,3 +1,4 @@
+import { previewExcelFile } from './filePreview';
 import type { Invoice } from '../types';
 
 export interface InvoiceExportRow {
@@ -141,16 +142,11 @@ export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: Inv
   }
 
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  const url = URL.createObjectURL(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `facturas_${fileStamp()}.xlsx`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `facturas_${fileStamp()}.xlsx`);
 }
 
 export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: InvoiceExportOptions = {}) {
-  const [{ jsPDF }, autoTableModule, { downloadPdfBlob }] = await Promise.all([import('jspdf'), import('jspdf-autotable'), import('./pdfBrowserPreview')]);
+  const [{ jsPDF }, autoTableModule, { previewPdfFile }] = await Promise.all([import('jspdf'), import('jspdf-autotable'), import('./filePreview')]);
   const autoTable = ((autoTableModule as { default?: unknown }).default || autoTableModule) as (doc: unknown, config: unknown) => void;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const width = doc.internal.pageSize.getWidth();
@@ -183,5 +179,5 @@ export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: Invoi
     doc.setPage(page); doc.setFontSize(7.5); doc.setTextColor(110, 110, 110);
     doc.text(`Página ${page} de ${pages}`, width - margin, height - 5, { align: 'right' });
   }
-  downloadPdfBlob(doc.output('blob'), `facturas_${fileStamp()}.pdf`);
+  previewPdfFile(doc.output('blob'), `facturas_${fileStamp()}.pdf`);
 }

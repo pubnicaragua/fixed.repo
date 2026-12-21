@@ -1,3 +1,4 @@
+import { previewExcelFile } from './filePreview';
 import { getReadableForeground } from './color-contrast';
 import { storageService } from '../services/storage.service';
 
@@ -332,12 +333,7 @@ export async function downloadExcelWorkbook(wb: import('exceljs').Workbook, file
     },
   });
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await previewExcelFile(blob, filename);
 }
 
 function getReportColumnFormat(header: string) {

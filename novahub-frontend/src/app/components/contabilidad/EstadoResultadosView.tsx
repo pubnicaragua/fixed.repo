@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -148,7 +149,7 @@ export function EstadoResultadosView() {
       ['Total gastos', toReportAmount(data.totalGastos)],
       ['Resultado neto', toReportAmount(netIncome)],
     ]), 'Resumen');
-    XLSX.writeFile(workbook, buildDateFilteredDownloadFileName(['estado_resultados'], 'xlsx', dateFrom, dateTo));
+    void previewWorkbook(workbook, buildDateFilteredDownloadFileName(['estado_resultados'], 'xlsx', dateFrom, dateTo));
     toast.success(`Estado de resultados exportado con ${rows.length} fila(s)`);
   };
 

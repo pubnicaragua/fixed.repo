@@ -1,3 +1,4 @@
+import { previewWorkbook } from '../../utils/filePreview';
 import { useState, useMemo, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { FileText, Pencil, Send, Ban, Search, RotateCcw, X, ArrowDownLeft, ArrowUpRight, Upload, Download, CalendarRange, FileSpreadsheet, CheckCircle2, AlertTriangle, Trash2 } from 'lucide-react';
@@ -345,7 +346,7 @@ export function DiarioView() {
       summarySheet['!cols'] = [{ wch: 20 }, { wch: 25 }];
       XLSX.utils.book_append_sheet(workbook, summarySheet, 'Resumen');
 
-      XLSX.writeFile(workbook, buildDateFilteredDownloadFileName(['libro_diario'], 'xlsx', filterDateFrom, filterDateTo));
+      void previewWorkbook(workbook, buildDateFilteredDownloadFileName(['libro_diario'], 'xlsx', filterDateFrom, filterDateTo));
       toast.success(`Excel exportado con ${exportJournals.length} asiento(s)`);
     } catch (error: any) {
       toast.error(error?.message || 'Error al exportar a Excel');

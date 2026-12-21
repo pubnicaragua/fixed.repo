@@ -21,7 +21,7 @@ import { CustomerCountrySelect, CustomerIdentifierInput, CustomerPhoneInput, use
 import { countryCodeFromLegacy, customerRucRequired, formatCustomerPhoneForDisplay, isCustomerIdentifierValid, isCustomerPhoneValid } from '../utils/customer-data';
 import { normalizeNicaraguanRuc } from '../utils/nicaraguan-ruc';
 import { generateConfiguredReportSectionsPDF } from '../utils/pdfGenerator';
-import { downloadPdfBlob } from '../utils/pdfBrowserPreview';
+import { previewPdfFile } from '../utils/filePreview';
 import type { PdfPaperFormat } from '../utils/pdfDownloadFormats';
 import { ExportMenu } from './ui/ExportMenu';
 import { buildDatedDownloadFileName } from '../utils/exportFileNames';
@@ -121,7 +121,7 @@ export function ClientesPage() {
           format: paperFormat,
           useVectorTables: rows.length > 500,
         });
-        downloadPdfBlob(report.output('blob'), fileName);
+        previewPdfFile(report.output('blob'), fileName);
       }
       toast.success(`Reporte de clientes exportado en ${format === 'xlsx' ? 'Excel' : 'PDF'}.`);
     } catch (error: unknown) {

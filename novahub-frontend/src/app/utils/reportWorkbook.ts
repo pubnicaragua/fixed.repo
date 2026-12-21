@@ -1,3 +1,4 @@
+import { previewWorkbook } from './filePreview';
 import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import { applyDashboardExcelTableStyle, downloadExcelWorkbook } from './reportExportUtils';
@@ -210,7 +211,7 @@ export function createReportWorkbook(options: ReportWorkbookOptions): void {
       const filterRows = Object.entries(options.filters).map(([Filtro, Valor]) => ({ Filtro, Valor: Valor == null || Valor === '' ? '—' : String(Valor) }));
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(filterRows), 'Filtros');
     }
-    XLSX.writeFile(workbook, options.fileName);
+    void previewWorkbook(workbook, options.fileName);
     return;
   }
 
