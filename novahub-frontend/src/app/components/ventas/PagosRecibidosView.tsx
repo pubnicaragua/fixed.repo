@@ -151,6 +151,15 @@ const voidedOriginalAmount = (row: PaymentReceived) => isVoidedReceipt(row)
   ? (row.payments?.length ? row.payments : [row]).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0)
   : 0;
 
+/** Motivo de anulación guardado en la nota ("Anulado: <motivo>"); vacío si no hay. */
+const voidedReason = (row: PaymentReceived): string => {
+  const reasons = (row.payments?.length ? row.payments : [row])
+    .map((part) => String(part.notes || '').split('\n').find((line) => line.includes('Anulado:')) || '')
+    .map((line) => line.slice(line.indexOf('Anulado:') + 'Anulado:'.length).trim())
+    .filter(Boolean);
+  return Array.from(new Set(reasons)).join(' · ');
+};
+
 type PaymentTarget = 'ADVANCE' | 'GENERAL_BALANCE' | 'INVOICE' | 'CREDIT' | 'LOAN';
 const paymentSources: Array<{ value: PaymentSourceFilter; label: string }> = [
   { value: 'ALL', label: 'Todos los pagos' }, { value: 'DOCUMENT', label: 'Con documento' },
@@ -1578,6 +1587,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   {detailPayment.receiptInvoices?.length ? <Badge variant="outline" className="border-primary/30 text-primary">{detailPayment.receiptInvoices.filter((item) => item.concept === 'CANCELA').length} de {detailPayment.receiptInvoices.length} documentos cancelados</Badge> : detailDocumentStatus && <Badge variant="outline" className="border-primary/30 text-primary">Estado {detailDocumentLabel}: {formatPaymentStatus(detailDocumentStatus)}</Badge>}
                   <span>Moneda: {currencyLabels[String(detailPayment.currency || baseCurrency).toUpperCase()] || 'No especificada'}</span>
                 </div>
+                {isVoidedReceipt(detailPayment) && voidedReason(detailPayment) && (
+                  <div className="mt-3 rounded-xl border border-rose-200 bg-rose-500/5 px-3 py-2">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-rose-700">Motivo de anulación</p>
+                    <p className="mt-0.5 whitespace-pre-wrap break-words text-sm font-semibold text-foreground">{voidedReason(detailPayment)}</p>
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {(detailPayment as any).receiptInvoices && !isVoidedReceipt(detailPayment) && canPerform('SALES_PAYMENTS', 'cancel') && (
                     <Button type="button" variant="outline" size="sm" className="rounded-xl border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-50" onClick={() => { setReceiptCancelReason('Facturas incorrectas'); setReleaseReceiptNumber(false); setReceiptToCancel(detailPayment); }}>
