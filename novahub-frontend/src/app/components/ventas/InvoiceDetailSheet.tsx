@@ -97,6 +97,28 @@ export function InvoiceDetailSheet({
 
   if (!invoice) return null;
 
+  // La retención no es un pago aparte: se muestra dentro del recibo del cobro al que acompaña (mismo número).
+  const isWithholding = (payment: PaymentReceived) => String(payment.method || '').toUpperCase() === 'WITHHOLDING';
+  const withheldByReceipt = new Map<string, PaymentReceived[]>();
+  const receiptPayments = (invoice.payments || []).filter((payment) => {
+    if (!isWithholding(payment) || isVoidedPayment(payment)) return true;
+    const host = (invoice.payments || []).find((other) => other.id !== payment.id && other.number === payment.number && !isWithholding(other) && !isVoidedPayment(other));
+    if (!host) return true;
+    withheldByReceipt.set(host.id, [...(withheldByReceipt.get(host.id) || []), payment]);
+    return false;
+  });
+  const withholdingNote = (payment: PaymentReceived) => {
+    const rows = withheldByReceipt.get(payment.id);
+    if (!rows?.length) return null;
+    const withheld = rows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+    const tag = rows.map((row) => `${String(row.withholdingKind || '').toUpperCase() === 'IMI' ? 'IMI' : 'DGI'}${Number(row.withholdingPercent || 0) > 0 ? ` ${Number(row.withholdingPercent)}%` : ''}`).join(' + ');
+    return (
+      <p className="mt-0.5 break-words text-[11px] text-muted-foreground">
+        Retención {tag}: <strong className="text-foreground">{formatAmount(withheld, payment.currency, payment.exchangeRate)}</strong> · Total con retención: <strong className="text-foreground">{formatAmount(Number(payment.amount || 0) + withheld, payment.currency, payment.exchangeRate)}</strong>
+      </p>
+    );
+  };
+
   const rawStatus = String(invoice.status || '').toUpperCase();
   const inCashQueue = ['PENDING', 'CLAIMED'].includes(String(invoice.cashQueue?.status || '').toUpperCase());
   const hasCancellationRequest = invoice.cancellationRequests?.some((request) => ['PENDING', 'PROCESSING', 'FAILED'].includes(String(request.status || '').toUpperCase()));
@@ -181,10 +203,10 @@ export function InvoiceDetailSheet({
                 <section className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-4" aria-label="Pagos recibidos vinculados">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Pagos recibidos</p>
-                    <span className="text-[10px] font-black text-primary">{invoice.payments.length} registro{invoice.payments.length === 1 ? '' : 's'}</span>
+                    <span className="text-[10px] font-black text-primary">{receiptPayments.length} registro{receiptPayments.length === 1 ? '' : 's'}</span>
                   </div>
                   <ul className="mt-2 divide-y divide-border/50">
-                    {invoice.payments.map((payment) => (
+                    {receiptPayments.map((payment) => (
                       <li key={payment.id} className="flex min-w-0 items-center justify-between gap-3 py-2 last:pb-0">
                         <div className="min-w-0">
                           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
@@ -192,6 +214,7 @@ export function InvoiceDetailSheet({
                             {isVoidedPayment(payment) && <Badge className="border-none bg-rose-500/10 px-1.5 py-0 text-[9px] font-black uppercase text-rose-700 dark:text-rose-300">Anulado</Badge>}
                           </p>
                           <p className="mt-0.5 break-words text-[11px] text-muted-foreground">{(formatDateTime || formatDate)(payment.date)} · {paymentMethodLabels[String(payment.method || '').toUpperCase()] || 'Sin especificar'}{payment.reference ? ` · Ref. ${payment.reference}` : ''}</p>
+                          {withholdingNote(payment)}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           <span className={`text-sm font-black tabular-nums ${isVoidedPayment(payment) ? 'text-muted-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>{formatAmount(Number(payment.amount || 0), payment.currency, payment.exchangeRate)}</span>
@@ -273,11 +296,11 @@ export function InvoiceDetailSheet({
               <section className="mb-4 rounded-2xl border border-primary/20 bg-primary/[0.04] p-4">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Pagos recibidos</p>
-                  <span className="text-[10px] font-black text-primary">{invoice.payments?.length || 0} registro{invoice.payments?.length === 1 ? '' : 's'}</span>
+                  <span className="text-[10px] font-black text-primary">{receiptPayments.length} registro{receiptPayments.length === 1 ? '' : 's'}</span>
                 </div>
                 {invoice.payments?.length ? (
                   <div className="mt-3 space-y-2">
-                    {invoice.payments.map((payment) => {
+                    {receiptPayments.map((payment) => {
                       const remainingAfterPayment = getPaymentRemaining(payment, invoice);
                       const paidAfterPayment = Math.max(0, Number((Number(invoice.total || 0) - remainingAfterPayment).toFixed(getCurrencyDecimalPlaces())));
                       const isCreditPayment = Boolean(payment.creditNoteId || payment.creditNote || (payment as any).creditNoteNumber);
@@ -297,6 +320,7 @@ export function InvoiceDetailSheet({
                               <span className="font-black tabular-nums text-emerald-600 dark:text-emerald-400">{formatAmount(Number(payment.amount || 0), payment.currency, payment.exchangeRate)}</span>
                             </div>
                             <p className="mt-1 break-words text-[10px] text-muted-foreground">{(formatDateTime || formatDate)(payment.date)} · {paymentMethodLabels[String(payment.method || '').toUpperCase()] || 'Sin especificar'}{payment.reference ? ` · Ref. ${payment.reference}` : ''}</p>
+                            {withholdingNote(payment)}
                             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted-foreground">
                               <span>Abonado acumulado: <strong className="text-foreground">{formatAmount(paidAfterPayment, invoice.currency, invoice.exchangeRate)}</strong></span>
                               <span>Saldo después: <strong className={remainingAfterPayment > 0.01 ? 'text-orange-500' : 'text-emerald-600 dark:text-emerald-400'}>{formatAmount(remainingAfterPayment, invoice.currency, invoice.exchangeRate)}</strong></span>
