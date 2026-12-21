@@ -67,8 +67,8 @@ export function shortInvoiceNumber(value?: string | null) {
   return /(\d+)$/.exec(text)?.[1] || text;
 }
 
-/** Orden de un cobro: por fecha y, el mismo día, por número de recibo. */
-const receiptOrder = (row: PaymentReceived) => `${dateOnly(row.date)}|${String(Number(String(row.number || '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0).padStart(12, '0')}`;
+/** Orden de un cobro: por momento de registro (lo que dejó la factura en cero es lo último registrado) y, sin él, por fecha y número de recibo. */
+const receiptOrder = (row: PaymentReceived) => `${row.createdAt ? new Date(row.createdAt).toISOString() : dateOnly(row.date)}|${String(Number(String(row.number || '').replace(/-\d{1,2}$/, '').replace(/\D/g, '')) || 0).padStart(12, '0')}`;
 const invoiceIdOf = (row: PaymentReceived) => receiptInvoiceId(row) || row.creditNoteId;
 
 /**

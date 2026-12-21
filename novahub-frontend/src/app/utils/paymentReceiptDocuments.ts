@@ -65,8 +65,10 @@ export function groupReceivedPayments(
     const target = targetOf(row);
     if (!target || Number(row.amount) <= 0 || !receiptDocumentSettled(row)) return;
     const current = rows.find((item) => item.id === settlingPaymentOf.get(target));
-    const later = !current || new Date(row.date).getTime() > new Date(current.date).getTime()
-      || (new Date(row.date).getTime() === new Date(current.date).getTime() && String(row.number) > String(current.number));
+    // Orden de registro: cancela el cobro que dejó la factura en cero, aunque su fecha de pago sea anterior a la de otros.
+    const at = (item: PaymentReceived) => new Date(item.createdAt || item.date).getTime();
+    const later = !current || at(row) > at(current)
+      || (at(row) === at(current) && String(row.number) > String(current.number));
     if (later) settlingPaymentOf.set(target, row.id);
   });
   // El servidor decide «cancela» con todos los cobros de la factura; con una búsqueda o página parcial, la lista local no basta.
