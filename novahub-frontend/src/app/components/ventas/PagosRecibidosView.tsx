@@ -70,9 +70,7 @@ import { useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { InvoicePickList, MultiInvoiceReceiptPanel, MultiInvoiceReceiptPrint, useMultiInvoicePayment } from './MultiInvoicePayment';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
-import { CreditTermDateField } from './CreditTermDateField';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
-import { getCreditTermDeadline } from '../../utils/creditTerms';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
 import { WITHHOLDING_METHOD, displayedLineAmount, storedFromDisplayedAmount, computeWithholding, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
@@ -199,7 +197,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const [mixedPaymentEnabled, setMixedPaymentEnabled] = useState(false);
   const [withholding, setWithholding] = useState<WithholdingConfig>(emptyWithholding);
   const [partialPaymentEnabled, setPartialPaymentEnabled] = useState(false);
-  const [creditTermOverrideConfirmed, setCreditTermOverrideConfirmed] = useState(false);
   const [cashRegisters, setCashRegisters] = useState<CashRegister[]>([]);
   const [cashRegisterId, setCashRegisterId] = useState('');
   // Número del recibo: automático, o escrito por quien puede cambiar números (igual que en facturas).
@@ -411,17 +408,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const linkedLoanId = localDoc?.paymentTarget === 'LOAN'
     ? invoices.find((invoice) => invoice.id === localDoc.invoiceId)?.customerLoan?.id
     : undefined;
-  const linkedInvoiceForTerm = localDoc?.invoiceId
-    ? invoices.find((invoice) => invoice.id === localDoc.invoiceId)
-    : localDoc?.creditNoteId
-      ? (() => {
-        const credit = paymentCredits.find((item) => item.id === localDoc.creditNoteId) as any || (localDoc as any).creditNote;
-        return invoices.find((invoice) => invoice.id === credit?.invoiceId) || credit?.invoice;
-      })()
-      : undefined;
-  const linkedInvoiceCustomer = linkedInvoiceForTerm
-    ? customers.find((customer) => customer.id === linkedInvoiceForTerm.customerId) || linkedInvoiceForTerm.customer
-    : undefined;
   const linkedDocumentBalanceBase = linkedPaymentDocument
     ? toBaseAmount(
       Number((linkedPaymentDocument as any).balance ?? (linkedPaymentDocument as any).total ?? 0),
@@ -461,7 +447,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     ? convertBetweenCurrencies(paymentRemainingBase, baseCurrency, linkedDocumentCurrency, 1, linkedDocumentRate)
     : 0;
   // Pasar el plazo pactado ya no pide confirmación: el cobro siempre continúa.
-  const paymentTermOverrideRequired = false;
   const paymentChangeInDocumentCurrency = linkedPaymentDocument
     ? convertBetweenCurrencies(paymentChangeBase, baseCurrency, linkedDocumentCurrency, 1, linkedDocumentRate)
     : 0;
@@ -637,7 +622,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     setPaymentLines([initialLine]);
     setMixedPaymentEnabled(false); setWithholding(emptyWithholding());
     setPartialPaymentEnabled(false);
-    setCreditTermOverrideConfirmed(false);
     commitLocalDoc({
       customerId: '',
       paymentTarget: 'ADVANCE',
@@ -645,7 +629,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       creditNoteId: '',
       balanceApplicationType: '',
       date: new Date().toISOString().split('T')[0],
-      dueDate: '',
       amount: 0,
       currency: initialLine.currency,
       exchangeRate: initialLine.exchangeRate,
@@ -735,10 +718,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       toast.error('El saldo restante supera el crédito disponible del cliente. Reduce el monto del pago para habilitar Pago parcial.');
       return;
     }
-    if (linkedDocument && !linkedLoanId && remainingToApplyBase > 0.01 && !localDoc.dueDate) {
-      toast.error('Indica la fecha límite para el saldo restante.');
-      return;
-    }
     const customerFavorAppliedBase = submittedLines
       .filter((line) => line.method === 'CUSTOMER_BALANCE')
       .reduce((sum, line) => sum + toBaseAmount(
@@ -773,8 +752,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         bankAccountId: (salesAccountingRequired || salesFinanceEnabled) && isBankPaymentMethod(firstLine.method, true) ? firstLine.bankAccountId : undefined,
         reference: hasPaymentReferenceField(firstLine.method) ? firstLine.reference : undefined,
         notes: localDoc.notes || undefined,
-        dueDate: !linkedLoanId && remainingToApplyBase > 0.01 ? new Date(`${localDoc.dueDate}T12:00:00`).toISOString() : undefined,
-        creditTermOverrideConfirmed: remainingToApplyBase > 0.01 ? true : undefined,
         number: reservedNumber?.number ?? (canTypeReceiptNumber && !linkedLoanId && submittedMoneyLineCount === 1 && typedReceiptNumber.trim() ? typedReceiptNumber.trim().toUpperCase() : undefined),
         numberReservationId: reservedNumber?.id,
         cashRegisterId: cashRegisterId || undefined,
@@ -952,25 +929,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       ? paymentLines.map((line, index) => index === 0 ? { ...line, amount } : line)
       : [{ ...currentLine, amount }];
     const credit = kind === 'creditNote' ? document as any : null;
-    const invoiceForTerm = kind === 'invoice'
-      ? document as Invoice | undefined
-      : invoices.find((invoice) => invoice.id === credit?.invoiceId) || credit?.invoice;
-    const customerForTerm = invoiceForTerm
-      ? customers.find((customer) => customer.id === invoiceForTerm.customerId) || invoiceForTerm.customer
-      : undefined;
-    const today = new Date().toISOString().split('T')[0];
-    const existingDueDate = String((document as any)?.dueDate || '').split('T')[0];
-    const termDeadline = invoiceForTerm && String((invoiceForTerm as any).paymentMethod || '').toUpperCase() !== 'CUSTOMER_LOAN'
-      ? getCreditTermDeadline(invoiceForTerm.date, customerForTerm?.creditDays, (invoiceForTerm as any).creditTermDeadline)
-      : null;
-    const dueDate = termDeadline && termDeadline >= today
-      ? termDeadline
-      : existingDueDate && existingDueDate >= today
-        ? existingDueDate
-        : today;
     setPaymentLines(nextLines);
     setPartialPaymentEnabled(Boolean(isLoanPayment && isCustomerLoanPartialPayment(documentBalance, sourceAmount)));
-    setCreditTermOverrideConfirmed(false);
     setLocalDoc({
       ...localDoc,
       paymentTarget: kind === 'creditNote' ? 'CREDIT' : localDoc.paymentTarget === 'LOAN' ? 'LOAN' : 'INVOICE',
@@ -981,7 +941,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       amount,
       currency: currentLine.currency,
       exchangeRate: currentLine.exchangeRate,
-      dueDate: id ? dueDate : '',
     });
   };
 
@@ -1006,14 +965,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     setPaymentLines([nextLine]);
     setMixedPaymentEnabled(false); setWithholding(emptyWithholding());
     setPartialPaymentEnabled(false);
-    setCreditTermOverrideConfirmed(false);
     setLocalDoc({
       ...localDoc,
       paymentTarget: target,
       balanceApplicationType: nextIsGeneral ? 'GENERAL_BALANCE' : '',
       invoiceId: '',
       creditNoteId: '',
-      dueDate: '',
       amount: targetAmount,
     });
   };
@@ -1257,7 +1214,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           <SalesActionTooltips documentLabel="pago recibido"><div className="flex items-center gap-3" data-tour="sales-form-actions">
             <SalesViewTutorial view="payments" context="form" />
             {canPerform('SALES_PAYMENTS', 'pay') && !multiActive && (
-            <Button className="rounded-xl bg-primary shadow-xl shadow-primary/20 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-6" onClick={handleSave} disabled={withholdingBlocked || paymentCustomerFavorExceeded || (paymentGeneralBalanceExceeded && !(paymentSurplusBase > 0 && paymentGeneralBalanceExceededBase <= paymentSurplusBase + 0.01)) || paymentChangeUnsupported || Boolean(cashRegisterId && (cashLoading || !cashSession)) || (paymentTermOverrideRequired && !creditTermOverrideConfirmed) || (Boolean(linkedPaymentDocument) && paymentRemainingBase > 0.01 && (!partialPaymentEnabled || !paymentPartialCreditFits || (!linkedLoanId && !localDoc.dueDate))) || !paymentLines.some((line) => Number(line.amount || 0) > 0) || paymentLines.some((line) => requiresPaymentReference(line.method) && !String(line.reference || '').trim()) || (salesAccountingRequired && paymentLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))}>
+            <Button className="rounded-xl bg-primary shadow-xl shadow-primary/20 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-6" onClick={handleSave} disabled={withholdingBlocked || paymentCustomerFavorExceeded || (paymentGeneralBalanceExceeded && !(paymentSurplusBase > 0 && paymentGeneralBalanceExceededBase <= paymentSurplusBase + 0.01)) || paymentChangeUnsupported || Boolean(cashRegisterId && (cashLoading || !cashSession)) || (Boolean(linkedPaymentDocument) && paymentRemainingBase > 0.01 && (!partialPaymentEnabled || !paymentPartialCreditFits)) || !paymentLines.some((line) => Number(line.amount || 0) > 0) || paymentLines.some((line) => requiresPaymentReference(line.method) && !String(line.reference || '').trim()) || (salesAccountingRequired && paymentLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))}>
               Confirmar Pago
             </Button>
             )}
@@ -1337,19 +1294,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 </div>}
                 <div><p className="text-[10px] text-muted-foreground mb-1">Fecha</p>
                   <Input type="date" value={localDoc.date} onChange={(e) => setLocalDoc({ ...localDoc, date: e.target.value })} className="h-8 text-xs" /></div>
-                {linkedPaymentDocument && !linkedLoanId && partialPaymentEnabled && paymentRemainingBase > 0.01 && <div className="col-span-full rounded-xl border border-amber-500/20 bg-amber-500/[0.05] p-3">
-                  <div className="max-w-lg"><CreditTermDateField
-                    issueDate={linkedInvoiceForTerm?.date}
-                    creditDays={linkedInvoiceCustomer?.creditDays}
-                    savedDeadline={(linkedInvoiceForTerm as any)?.creditTermDeadline}
-                    value={localDoc.dueDate || ''}
-                    onChange={(dueDate) => setLocalDoc((current: any) => ({ ...current, dueDate }))}
-                    overrideConfirmed={creditTermOverrideConfirmed}
-                    onOverrideConfirmedChange={setCreditTermOverrideConfirmed}
-                    label="Fecha límite del saldo restante"
-                    minDate={String(localDoc.date || new Date().toISOString()).split('T')[0]}
-                  /></div>
-                </div>}
               </div>
             </CardContent>
           </Card>
