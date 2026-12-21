@@ -133,7 +133,7 @@ export async function previewExcelFile(blob: Blob, fileName: string) {
       rows.slice(0, MAX_PREVIEW_ROWS).forEach((row) => {
         const tr = element('tr');
         for (let column = 0; column < columns; column += 1) {
-          tr.appendChild(element('td', { border: '1px solid var(--border)', padding: '4px 8px', whiteSpace: 'nowrap' }, String(row[column] ?? '')));
+          tr.appendChild(element('td', { border: '1px solid var(--border)', padding: '4px 8px', whiteSpace: 'pre', verticalAlign: 'top' }, String(row[column] ?? '')));
         }
         tbody.appendChild(tr);
       });

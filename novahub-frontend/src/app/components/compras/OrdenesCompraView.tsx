@@ -65,7 +65,7 @@ import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/Prod
 import type { SimilarProductGroup, SimilarProductMatch } from '../../services/inventario.service';
 import { buildVariantDisplayName } from '../../types/variants';
 import { resolveStandardProductPriceLists } from '../../utils/product-price-lists';
-import { exportPurchaseOrdersExcel } from '../../utils/purchaseOrdersExcel';
+import { exportPurchaseOrdersExcel, quantitiesByProduct } from '../../utils/purchaseOrdersExcel';
 import { Combobox } from '../ui/Combobox';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { fetchAllReportPages } from '../../hooks/useTenantQuery';
@@ -1090,6 +1090,8 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
   const orderQuantity = (order: PurchaseOrder, productId?: string) => (order.items || [])
     .filter((item: any) => !productId || String(item.productId) === productId)
     .reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0);
+  const orderProducts = (order: PurchaseOrder) => quantitiesByProduct((order.items || []).map((item: any) => ({ product: String(item.name || item.description || '—'), quantity: Number(item.quantity || 0) })));
+  const formatProductQuantity = (value: number) => value.toLocaleString('es-NI', { maximumFractionDigits: 3 });
   const productOptions = useMemo(() => [
     { value: 'ALL', label: 'Todos los productos' },
     ...productCatalog.map((product: any) => ({ value: String(product.id), label: String(product.name || product.code || product.id), description: String(product.code || product.sku || '') })),
@@ -2265,12 +2267,13 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
         tenantLogo: user?.sessionBranding?.logo || null,
         format,
         targetKey: 'compras.purchase-order',
-        summary: { label: 'Total general', value: formatConvertedAmount(totalOrders, displayCurrency as any, globalRate), columnIndex: 5 },
+        summary: { label: `Total general · Cantidad: ${formatProductQuantity(exportRows.reduce((sum, order) => sum + orderQuantity(order), 0))}`, value: formatConvertedAmount(totalOrders, displayCurrency as any, globalRate), columnIndex: 6 },
         summaryPlacement: 'footer',
         columns: [
           { label: 'N° Orden', value: (row) => row.number },
           { label: 'Proveedor', value: (row) => row.supplier?.name || 'Sin proveedor' },
           { label: 'Fecha', value: (row) => row.date ? formatDateEs(row.date) : '—' },
+          { label: 'Productos', value: (row) => orderProducts(row).map(([name, quantity]) => `${name}: ${formatProductQuantity(quantity)}`).join('\n') || '—' },
           { label: 'Ítems', align: 'center', value: (row) => String(row.items?.length || 0) },
           { label: 'Cant.', align: 'center', value: (row) => orderQuantity(row).toLocaleString('es-NI', { maximumFractionDigits: 3 }) },
           { label: 'Total', align: 'right', value: (row) => formatConvertedAmount(Number(row.total || 0), row.currency, row.exchangeRate) },
@@ -2363,6 +2366,8 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
     { key: 'itemCount', header: 'Ítems', width: '90px',
       headerExtra: <ColumnFilterMenu label="Ítems" options={itemCountOptions} selected={colFilters.state.itemCount?.values || []} onSelect={(values) => colFilters.setValues('itemCount', values)} sort={colFilters.state.itemCount?.sort || null} onSort={(sort) => colFilters.setSort('itemCount', sort)} sortType="number" />,
       render: (_val, row) => <span className="font-bold tabular-nums text-sm">{row.items?.length || 0}</span> },
+    { key: 'productNames', header: 'Productos', width: '260px',
+      render: (_v: any, row: any) => <div className="flex min-w-0 flex-col gap-0.5">{orderProducts(row).map(([name, quantity]) => <span key={name} className="whitespace-normal break-words text-xs">{name}: <b className="tabular-nums">{formatProductQuantity(quantity)}</b></span>)}</div> },
     { key: 'quantityTotal', header: fuelTrace ? 'Galones' : 'Cant. productos', width: '120px',
       render: (_v: any, row: any) => <span className="font-bold tabular-nums text-sm">{orderQuantity(row).toLocaleString('es-NI', { maximumFractionDigits: 3 })}</span> },
     ...(productActive ? [{ key: 'productQuantity', header: 'Cant. filtrada', width: '120px',

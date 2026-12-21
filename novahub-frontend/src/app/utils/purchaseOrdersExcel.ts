@@ -29,7 +29,7 @@ type Column = { header: string; width: number; format?: string };
 
 const DATE_FORMAT = 'dd/mm/yyyy';
 const MONEY_FORMAT = '#,##0.00';
-const QUANTITY_FORMAT = '#,##0.###';
+const QUANTITY_FORMAT = '#,##0.00#';
 
 /** Mismo día que se ve en pantalla, como fecha real de Excel (sin hora). */
 function civilDate(value?: string | null): Date | string {
@@ -45,10 +45,53 @@ function addTable(sheet: ExcelJS.Worksheet, columns: Column[], rows: Array<Array
   });
   rows.forEach((values) => {
     const row = sheet.addRow(values);
-    columns.forEach((column, index) => { if (column.format) row.getCell(index + 1).numFmt = column.format; });
+    columns.forEach((column, index) => {
+      const cell = row.getCell(index + 1);
+      if (column.format) cell.numFmt = column.format;
+      cell.alignment = { vertical: 'top', wrapText: true };
+    });
   });
   if (!rows.length) sheet.addRow(['Sin registros para el alcance seleccionado']);
   columns.forEach((column, index) => { sheet.getColumn(index + 1).width = column.width; });
+}
+
+/** Un renglón por producto: si la orden repite uno, se suman sus cantidades. */
+export function quantitiesByProduct(lines: Array<{ product: string; quantity: number }>): Array<[string, number]> {
+  const totals = new Map<string, number>();
+  lines.forEach((line) => totals.set(line.product, (totals.get(line.product) || 0) + line.quantity));
+  return [...totals];
+}
+
+const formatQuantity = (value: number) => value.toLocaleString('es-NI', { maximumFractionDigits: 3 });
+
+/** Filas de total al final de la tabla, una por moneda para no mezclar córdobas con dólares. */
+function addTotals(sheet: ExcelJS.Worksheet, columns: Column[], rows: Array<Array<string | number | Date>>, summed: string[]) {
+  if (!rows.length) return;
+  const currencyIndex = columns.findIndex((column) => column.header === 'Moneda');
+  const last = sheet.rowCount;
+  const first = last - rows.length + 1;
+  const currencies = [...new Set(rows.map((row) => String(row[currencyIndex])))];
+  const currencyLetter = sheet.getColumn(currencyIndex + 1).letter;
+  currencies.forEach((currency) => {
+    const total = sheet.addRow([currencies.length > 1 ? `TOTAL ${currency}` : 'TOTAL']);
+    columns.forEach((column, index) => {
+      const cell = total.getCell(index + 1);
+      if (summed.includes(column.header)) {
+        const letter = sheet.getColumn(index + 1).letter;
+        const range = `${letter}${first}:${letter}${last}`;
+        const result = rows.filter((row) => String(row[currencyIndex]) === currency).reduce((sum, row) => sum + Number(row[index] || 0), 0);
+        cell.value = {
+          formula: currencies.length > 1 ? `SUMIF(${currencyLetter}${first}:${currencyLetter}${last},"${currency}",${range})` : `SUM(${range})`,
+          result,
+        };
+        if (column.format) cell.numFmt = column.format;
+      }
+      if (index === currencyIndex) cell.value = currency;
+      cell.font = { bold: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF5F1' } };
+      cell.border = { top: { style: 'thin' } };
+    });
+  });
 }
 
 function addTitle(sheet: ExcelJS.Worksheet, title: string) {
@@ -64,25 +107,36 @@ export async function exportPurchaseOrdersExcel(orders: PurchaseOrderExcelRow[],
   addTitle(main, 'Órdenes de compra');
   Object.entries(filters).forEach(([label, value]) => { main.addRow([label, value || '—']).getCell(1).font = { bold: true }; });
   main.addRow([]);
-  addTable(main, [
+  const mainColumns: Column[] = [
     { header: 'Fecha', width: 14, format: DATE_FORMAT },
     { header: 'Número de orden', width: 20 },
     { header: 'Pedido', width: 20 },
     { header: 'Proveedor', width: 34 },
+    { header: 'Productos', width: 44 },
+    { header: 'Cantidad por producto', width: 22 },
     { header: 'Ítems', width: 8 },
     { header: 'Cantidad de productos', width: 22, format: QUANTITY_FORMAT },
     ...(withProduct ? [{ header: 'Cantidad del producto filtrado', width: 30, format: QUANTITY_FORMAT }] : []),
     { header: 'Total', width: 18, format: MONEY_FORMAT },
     { header: 'Moneda', width: 10 },
     { header: 'Estado', width: 14 },
-  ], orders.map((order) => [
-    civilDate(order.date), order.number, order.supplierOrderCode, order.supplier, order.itemCount, order.quantity,
-    ...(withProduct ? [order.filteredQuantity ?? 0] : []),
-    order.total, order.currency, order.status,
-  ]));
+  ];
+  const mainRows = orders.map((order) => {
+    const products = quantitiesByProduct(order.lines);
+    return [
+      civilDate(order.date), order.number, order.supplierOrderCode, order.supplier,
+      products.map(([name]) => name).join('\n') || '—',
+      products.map(([, quantity]) => formatQuantity(quantity)).join('\n') || '—',
+      order.itemCount, order.quantity,
+      ...(withProduct ? [order.filteredQuantity ?? 0] : []),
+      order.total, order.currency, order.status,
+    ];
+  });
+  addTable(main, mainColumns, mainRows);
+  addTotals(main, mainColumns, mainRows, ['Ítems', 'Cantidad de productos', 'Cantidad del producto filtrado', 'Total']);
 
   const detail = workbook.addWorksheet('Detalle', { views: [{ state: 'frozen', ySplit: 1 }], pageSetup: { fitToPage: true, fitToWidth: 1, fitToHeight: 0, orientation: 'landscape' } });
-  addTable(detail, [
+  const detailColumns: Column[] = [
     { header: 'Fecha', width: 14, format: DATE_FORMAT },
     { header: 'Número de orden', width: 20 },
     { header: 'Pedido', width: 20 },
@@ -94,10 +148,32 @@ export async function exportPurchaseOrdersExcel(orders: PurchaseOrderExcelRow[],
     { header: 'Total', width: 18, format: MONEY_FORMAT },
     { header: 'Moneda', width: 10 },
     { header: 'Estado', width: 14 },
-  ], orders.flatMap((order) => order.lines.map((line) => [
+  ];
+  const detailRows = orders.flatMap((order) => order.lines.map((line) => [
     civilDate(order.date), order.number, order.supplierOrderCode, order.supplier,
     line.code, line.product, line.quantity, line.price, line.total, order.currency, order.status,
-  ])));
+  ]));
+  addTable(detail, detailColumns, detailRows);
+  addTotals(detail, detailColumns, detailRows, ['Cantidad', 'Total']);
+
+  const byProduct = new Map<string, { product: string; currency: string; quantity: number; total: number }>();
+  orders.forEach((order) => order.lines.forEach((line) => {
+    const key = JSON.stringify([line.product, order.currency]);
+    const entry = byProduct.get(key) || { product: line.product, currency: order.currency, quantity: 0, total: 0 };
+    entry.quantity += line.quantity;
+    entry.total += line.total;
+    byProduct.set(key, entry);
+  }));
+  if (byProduct.size) {
+    detail.addRow([]);
+    detail.addRow(['Totales por producto']).font = { bold: true, size: 12, color: { argb: 'FF173B63' } };
+    detail.addRow(['', '', '', '', '', 'Producto', 'Cantidad', '', 'Total', 'Moneda']).font = { bold: true };
+    [...byProduct.values()].sort((a, b) => a.product.localeCompare(b.product, 'es')).forEach((entry) => {
+      const row = detail.addRow(['', '', '', '', '', entry.product, entry.quantity, '', entry.total, entry.currency]);
+      row.getCell(7).numFmt = QUANTITY_FORMAT;
+      row.getCell(9).numFmt = MONEY_FORMAT;
+    });
+  }
 
   await downloadExcelWorkbook(workbook, fileName);
 }
