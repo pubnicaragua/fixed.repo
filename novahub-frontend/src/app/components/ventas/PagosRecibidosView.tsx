@@ -66,7 +66,7 @@ import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
 import { CustomerFavorPanel } from './CustomerFavorPanel';
 import { ApplyAdvanceDialog, getAdvanceAvailable } from './ApplyAdvanceDialog';
 import { splitFavorSurplus } from '../../utils/customerFavor';
-import { MultiInvoicePaymentDialog } from './MultiInvoicePaymentDialog';
+import { InvoicePickList, MultiInvoiceReceiptPanel, MultiInvoiceReceiptPrint, useMultiInvoicePayment } from './MultiInvoicePayment';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
 import { CreditTermDateField } from './CreditTermDateField';
@@ -176,7 +176,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const queryClient = useQueryClient();
   // Anulación de varios recibos a la vez: cada uno viaja como solicitud a Contabilidad, igual que en Facturas.
   const cancellations = useOrderCancellations('PAYMENT_RECEIVED');
-  const [multiInvoiceOpen, setMultiInvoiceOpen] = useState(false);
   const [bulkCancelIds, setBulkCancelIds] = useState<string[] | null>(null);
   const [bulkCancelReason, setBulkCancelReason] = useState('');
   const [bulkCancelAttempted, setBulkCancelAttempted] = useState(false);
@@ -1041,6 +1040,39 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     });
   };
 
+  const closePaymentForm = () => { clearSalesEditorDraft(salesDraftStorageKey); localDocRef.current = null; setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setWithholding(emptyWithholding()); setPartialPaymentEnabled(false); };
+  // Pago a varias facturas dentro del mismo formulario: con una factura marcada rige el pago normal y con dos o más, el reparto de un solo recibo.
+  const multiMembers = selectedSedeGroup && selectedSedeGroup.length > 1 ? selectedSedeGroup : customers.filter((customer) => customer.id === localDoc?.customerId);
+  const multi = useMultiInvoicePayment({
+    enabled: Boolean(isCreating && localDoc?.paymentTarget === 'INVOICE'),
+    invoices: customerInvoices,
+    groupMembers: multiMembers,
+    customerId: String(localDoc?.customerId || ''),
+    customerName: multiMembers[0]?.name || '',
+    date: localDoc?.date || new Date().toISOString().split('T')[0],
+    accountingRequired: salesAccountingRequired,
+    onDone: (ok) => { onRefresh(); if (ok) closePaymentForm(); },
+  });
+  const multiActive = multi.selectedIds.length >= 2;
+  useEffect(() => { multi.reset(); },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [isCreating, localDoc?.paymentTarget, localDoc?.customerGroupKey, localDoc?.customerId]);
+  const togglePickedInvoice = (invoice: Invoice, checked: boolean) => {
+    if (multiActive) {
+      const remaining = multi.selectedIds.filter((id) => id !== invoice.id);
+      if (!checked && remaining.length === 1) { multi.reset(); setPaymentDocument('invoice', remaining[0]); return; }
+      multi.toggle(invoice, checked);
+      return;
+    }
+    const current = String(localDoc?.invoiceId || '');
+    if (!checked) { setPaymentDocument('invoice', ''); return; }
+    if (current && current !== invoice.id) {
+      const first = customerInvoices.find((item) => item.id === current);
+      if (first) { multi.start([first, invoice]); setPaymentDocument('invoice', ''); return; }
+    }
+    setPaymentDocument('invoice', invoice.id);
+  };
+
   /** Pide la anulación de todos los cobros del recibo único; cada uno se anula cuando Contabilidad lo aprueba. */
   const [receiptToCancel, setReceiptToCancel] = useState<PaymentReceived | null>(null);
   const [receiptCancelReason, setReceiptCancelReason] = useState('Facturas incorrectas');
@@ -1218,7 +1250,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       <div className="space-y-6 animate-in slide-in-from-right duration-300" data-tour="sales-form-title">
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon" onClick={() => { clearSalesEditorDraft(salesDraftStorageKey); localDocRef.current = null; setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setWithholding(emptyWithholding()); setPartialPaymentEnabled(false); }} className="rounded-full"><ChevronLeft className="size-5" /></Button>
+            <Button variant="ghost" size="icon" onClick={closePaymentForm} className="rounded-full"><ChevronLeft className="size-5" /></Button>
             <div>
               <h2 className="nh-module-title">Registrar Pago</h2>
               <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">Completar datos del pago recibido</p>
@@ -1226,7 +1258,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           </div>
           <SalesActionTooltips documentLabel="pago recibido"><div className="flex items-center gap-3" data-tour="sales-form-actions">
             <SalesViewTutorial view="payments" context="form" />
-            {canPerform('SALES_PAYMENTS', 'pay') && (
+            {canPerform('SALES_PAYMENTS', 'pay') && !multiActive && (
             <Button className="rounded-xl bg-primary shadow-xl shadow-primary/20 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-6" onClick={handleSave} disabled={withholdingBlocked || paymentCustomerFavorExceeded || (paymentGeneralBalanceExceeded && !(paymentSurplusBase > 0 && paymentGeneralBalanceExceededBase <= paymentSurplusBase + 0.01)) || paymentChangeUnsupported || Boolean(cashRegisterId && (cashLoading || !cashSession)) || (paymentTermOverrideRequired && !creditTermOverrideConfirmed) || (Boolean(linkedPaymentDocument) && paymentRemainingBase > 0.01 && (!partialPaymentEnabled || !paymentPartialCreditFits || (!linkedLoanId && !localDoc.dueDate))) || !paymentLines.some((line) => Number(line.amount || 0) > 0) || paymentLines.some((line) => requiresPaymentReference(line.method) && !String(line.reference || '').trim()) || (salesAccountingRequired && paymentLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) || (salesAccountingRequired && paymentLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId))}>
               Confirmar Pago
             </Button>
@@ -1235,6 +1267,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         </div>
 
         <div className="grid md:grid-cols-2 gap-4">
+          <div className="min-w-0 space-y-4">
           <Card className="rounded-2xl border-border/50" data-tour="sales-form-data">
             <CardContent className="p-6 space-y-3">
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Información del Pago</p>
@@ -1255,7 +1288,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     <Button type="button" variant="ghost" size="sm" onClick={() => setReservedNumber(null)}>Quitar</Button>
                   </div>
                 )}
-                {!reservedNumber && canTypeReceiptNumber && paymentLines.length <= 1 && (
+                {!reservedNumber && canTypeReceiptNumber && paymentLines.length <= 1 && !multiActive && (
                   <div className="sm:col-span-2">
                     <p className="text-[10px] text-muted-foreground mb-1">Número de recibo</p>
                     <Input
@@ -1280,7 +1313,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     <SelectContent><SelectItem value="ADVANCE">Anticipo del cliente</SelectItem><SelectItem value="GENERAL_BALANCE">Abono al saldo general</SelectItem><SelectItem value="INVOICE">Factura</SelectItem><SelectItem value="CREDIT">Crédito</SelectItem>{canCollectLoans && <SelectItem value="LOAN">Préstamo</SelectItem>}</SelectContent>
                   </Select>
                 </div>
-                {(localDoc.paymentTarget === 'INVOICE' || localDoc.paymentTarget === 'LOAN') && <div><p className="text-[10px] text-muted-foreground mb-1">{localDoc.paymentTarget === 'LOAN' ? 'Préstamo pendiente' : 'Factura pendiente'}</p>
+                {localDoc.paymentTarget === 'LOAN' && <div><p className="text-[10px] text-muted-foreground mb-1">{localDoc.paymentTarget === 'LOAN' ? 'Préstamo pendiente' : 'Factura pendiente'}</p>
                   <Combobox options={(localDoc.paymentTarget === 'LOAN' && canCollectLoans ? customerLoans : localDoc.paymentTarget === 'INVOICE' ? customerInvoices : []).map(i => ({
                     label: `${i.customerLoan?.number || i.number}${selectedSedeGroup ? ` · ${(customers.find((customer) => customer.id === i.customerId)?.companyName) || ''}` : ''} — ${formatConvertedAmount(Number(i.balance || 0), i.currency, i.exchangeRate)} pend.`,
                     value: i.id,
@@ -1331,7 +1364,31 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               </div>
             </CardContent>
           </Card>
+          {localDoc.paymentTarget === 'INVOICE' && localDoc.customerId && (
+            <Card className="rounded-2xl border-border/50" data-tour="sales-form-invoices">
+              <CardContent className="space-y-3 p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Facturas pendientes</p>
+                  <Badge variant="outline" className="text-[10px] font-black uppercase tracking-widest">{multiActive ? `${multi.selectedIds.length} marcadas · un solo recibo` : localDoc.invoiceId ? '1 marcada' : 'Sin marcar'}</Badge>
+                </div>
+                {paymentInvoicesQuery.isLoading
+                  ? <p className="text-xs text-muted-foreground">Buscando facturas pendientes…</p>
+                  : paymentInvoicesQuery.isError
+                    ? <p role="alert" className="text-xs text-destructive">No se pudieron cargar los saldos pendientes.</p>
+                    : <InvoicePickList m={multi} invoices={customerInvoices} singleId={String(localDoc.invoiceId || '')} onToggle={togglePickedInvoice} showSede={Boolean(selectedSedeGroup && selectedSedeGroup.length > 1)} />}
+              </CardContent>
+            </Card>
+          )}
+          </div>
 
+          {multiActive ? (
+            <Card className="rounded-2xl border-primary/30" data-tour="sales-form-summary">
+              <CardContent className="space-y-3 p-6">
+                <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Recibo</p>
+                <MultiInvoiceReceiptPanel m={multi} />
+              </CardContent>
+            </Card>
+          ) : (
           <Card className="rounded-2xl border-border/50" data-tour="sales-form-summary">
             <CardContent className="p-6 space-y-3">
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Monto</p>
@@ -1450,6 +1507,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               </div>
             </CardContent>
           </Card>
+          )}
         </div>
 
 
@@ -1533,7 +1591,6 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             </label>
           </>}
           createAction={canPerform('SALES_PAYMENTS', 'pay') && (<div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" onClick={() => setMultiInvoiceOpen(true)} className="h-10 gap-2 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest"><Layers className="size-4" /> Pago a varias facturas</Button>
               {(user?.isTenantAdmin || canPerform('SALES_INVOICES', 'editNumber')) && <Button type="button" variant="outline" onClick={() => setUnifyOpen(true)} className="h-10 gap-2 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest"><Layers className="size-4" /> Unificar recibos</Button>}
               <Button onClick={startNew} data-toolbar-role="primary" className="bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-4 h-10 rounded-xl gap-2 shadow-xl shadow-primary/20 border border-primary/20">
                 <Plus className="size-4" /> Registrar Pago</Button></div>
@@ -1834,7 +1891,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         <RequiredReasonField id="payment-bulk-cancellation-reason" label="Motivo de anulación" value={bulkCancelReason} onChange={setBulkCancelReason} attempted={bulkCancelAttempted} disabled={bulkCancelLoading} placeholder="Ej.: pago registrado por error, banco equivocado…" />
         <ReleaseNumberCheckbox id="bulk-receipt-release-number" checked={releaseReceiptNumber} onChange={setReleaseReceiptNumber} disabled={bulkCancelLoading} />
       </ConfirmDialog>
-      <MultiInvoicePaymentDialog open={multiInvoiceOpen} onOpenChange={setMultiInvoiceOpen} customers={customers} accountingRequired={salesAccountingRequired} onDone={onRefresh} />
+      <MultiInvoiceReceiptPrint m={multi} />
     </div>
   );
 }
