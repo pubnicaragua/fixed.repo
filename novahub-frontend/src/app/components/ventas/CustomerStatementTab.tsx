@@ -5,6 +5,7 @@ import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row, loadCustomerLedger, downloadLedgerExcel, printLedgerPdf, ledgerPeriod } from '../../utils/customerStatementReport';
 import { closingDetail, filterLedger, filterLedgerDocs, filterLedgerProduct, type LedgerDocKind, type LedgerGroup, type LedgerProduct, LEDGER_PRODUCT_LABEL } from '../../utils/customerLedger';
+import { favorTerms } from '../../utils/favorTerminology';
 
 /** Hasta esta fecha el saldo viene de la carga de saldos del sistema anterior; después, de facturas registradas en el ERP. */
 const BALANCE_LOAD_CUTOFF = '2026-11-30';
@@ -144,7 +145,7 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
             </tbody>
             <tfoot className="font-black tabular-nums">
               <tr className="border-t border-foreground/70"><td colSpan={4} className="px-2 py-1 text-right">Facturas pendientes</td><td className="px-2 py-1 text-right">{money(closing.invoices, closing.currency)}</td></tr>
-              <tr><td colSpan={4} className="px-2 py-1 text-right">Menos saldo a favor (anticipos)</td><td className="px-2 py-1 text-right">{money(closing.advances, closing.currency)}</td></tr>
+              <tr><td colSpan={4} className="px-2 py-1 text-right">Menos {favorTerms().term} ({favorTerms().terms})</td><td className="px-2 py-1 text-right">{money(closing.advances, closing.currency)}</td></tr>
               <tr><td colSpan={4} className="px-2 py-1 text-right">Saldo al cierre</td><td className="px-2 py-1 text-right">{money(closing.balance, closing.currency)}</td></tr>
             </tfoot>
           </Table>

@@ -14,6 +14,7 @@ import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { receiptFormData } from './dinico/formData';
 import { formatCurrencyAmount } from '../../utils/currency';
+import { favorTerms } from '../../utils/favorTerminology';
 
 interface SalesPaymentReceiptDialogProps {
   payment: PaymentReceived | null;
@@ -62,7 +63,7 @@ export function SalesPaymentReceiptDialog({
         ? 'Crédito'
         : payment.balanceApplicationType === 'GENERAL_BALANCE'
           ? 'Saldo general del cliente'
-          : 'Anticipo';
+          : favorTerms().Term;
   // Lo que sobró del pago queda a favor del cliente: se imprime en el concepto y suma al monto recibido.
   const advance = Number((payment as any).receiptAdvance) || 0;
   const officialReceipt = receiptFormData(payment, payment.customer?.name || payment.invoice?.customer?.name || '', baseCurrency);

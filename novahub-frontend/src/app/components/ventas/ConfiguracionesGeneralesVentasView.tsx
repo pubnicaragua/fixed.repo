@@ -13,12 +13,16 @@ import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { DINICO_FORMS_FEATURE } from './dinico/DinicoFormButton';
 import { useNotificationVoicePreference } from '../../hooks/useNotificationVoicePreference';
 import type { NotificationVoiceMode } from '../../utils/notificationVoice';
+import { NativeSelect } from '../organizacion/OrgBits';
+import { useFavorTerm } from '../../hooks/useFavorTerm';
+import { FAVOR_TERMINOLOGY_OPTIONS, type FavorTerminology } from '../../utils/favorTerminology';
 
 export function ConfiguracionesGeneralesVentasView() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const tenantId = user?.clientTenantId || user?.tenantId;
   const settingsQuery = useSalesGeneralSettings();
+  const { term, Term } = useFavorTerm();
   const [saving, setSaving] = useState(false);
   const enabled = settingsQuery.data?.allowCreditWithoutCustomerLimit === true;
   const withholdingsEnabled = settingsQuery.data?.paymentWithholdingsEnabled === true;
@@ -182,15 +186,36 @@ export function ConfiguracionesGeneralesVentasView() {
         {settingsQuery.data && (
           <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <label htmlFor="sales-excess-payment-advance" className="cursor-pointer text-sm font-semibold">Enviar el excedente de un cobro como anticipo del cliente</label>
+              <label htmlFor="sales-excess-payment-advance" className="cursor-pointer text-sm font-semibold">Enviar el excedente de un cobro como {term} del cliente</label>
               <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-                Si un cobro supera el saldo de la factura o del crédito, no se rechaza: se aplica el saldo pendiente y lo que sobra queda como saldo a favor / anticipo
+                Si un cobro supera el saldo de la factura o del crédito, no se rechaza: se aplica el saldo pendiente y lo que sobra queda como {term}
                 del cliente, con el mismo método, banco, referencia y número de recibo, y no se da vuelto aunque sea efectivo. Aplica a
                 todos los cobros de Ventas, incluidos los pagos a varias facturas y los cobros mixtos. Apagado, el efectivo da vuelto y un excedente en
-                tarjeta, transferencia o cheque no se acepta: se ajusta el monto al saldo. Activarlo habilita también los anticipos de clientes.
+                tarjeta, transferencia o cheque no se acepta: se ajusta el monto al saldo. Activarlo habilita también los saldos a favor / anticipos de clientes.
               </p>
             </div>
-            <Switch id="sales-excess-payment-advance" className="shrink-0" checked={excessAsAdvance} disabled={saving || settingsQuery.isLoading} onCheckedChange={(value) => void save({ excessPaymentAsAdvance: value })} aria-label="Enviar el excedente de un cobro como anticipo del cliente" />
+            <Switch id="sales-excess-payment-advance" className="shrink-0" checked={excessAsAdvance} disabled={saving || settingsQuery.isLoading} onCheckedChange={(value) => void save({ excessPaymentAsAdvance: value })} aria-label={`Enviar el excedente de un cobro como ${term} del cliente`} />
+          </div>
+        )}
+        {settingsQuery.data && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <label htmlFor="sales-favor-terminology" className="cursor-pointer text-sm font-semibold">Cómo se nombra el saldo del cliente</label>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                Elige si en Ventas se escribe «saldo a favor», «anticipo» o ambos («saldo a favor / anticipo»). Cambia solo los textos de las pantallas; los
+                recibos ya registrados conservan lo que se guardó. Hoy: {Term}.
+              </p>
+            </div>
+            <NativeSelect
+              id="sales-favor-terminology"
+              className="h-9 w-full shrink-0 sm:w-56"
+              value={settingsQuery.data.favorTerminology || 'BOTH'}
+              disabled={saving || settingsQuery.isLoading}
+              onChange={(event) => void save({ favorTerminology: event.target.value as FavorTerminology })}
+              aria-label="Cómo se nombra el saldo del cliente"
+            >
+              {FAVOR_TERMINOLOGY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </NativeSelect>
           </div>
         )}
         {settingsQuery.data && hasPrintForms && (

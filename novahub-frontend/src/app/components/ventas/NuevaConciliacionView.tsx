@@ -16,6 +16,7 @@ import { useBranchScope } from '../../hooks/useBranchScope';
 import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { getApiErrorMessage } from '../../services/api';
 import { reconciliationsService, type CreateReconciliationPayload, type Reconciliation, type ReconciliationMode } from '../../services/ventas.service';
+import { favorTerms } from '../../utils/favorTerminology';
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -72,7 +73,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     for (const advance of data.advances) {
       if (advances[advance.id] === undefined) continue;
       const use = Number(advances[advance.id]);
-      if (!(use > 0) || use > advance.available + 0.005) problems.push(`Monto inválido en el anticipo ${advance.number}.`);
+      if (!(use > 0) || use > advance.available + 0.005) problems.push(`Monto inválido en el ${favorTerms().term} ${advance.number}.`);
       else { originsBase += toBase(use, advance.currency, advance.exchangeRate); originCurrencies.add(advance.currency); }
     }
     if (otherUse !== null) {
@@ -91,7 +92,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     }
     const maxRate = Math.max(1, ...data.advances.map((advance) => advance.exchangeRate), ...data.invoices.map((invoice) => invoice.exchangeRate));
     const tolerance = 0.01 + 0.005 * maxRate;
-    if (!originCurrencies.size) problems.push('Selecciona al menos un saldo a favor.');
+    if (!originCurrencies.size) problems.push('Selecciona al menos un ' + favorTerms().term + '.');
     if (!targetCurrencies.size) problems.push('Selecciona al menos una factura.');
     if (originsBase + tolerance < targetsBase) problems.push('Los saldos seleccionados no cubren el monto a aplicar.');
     if (!allowCross && new Set([...originCurrencies, ...targetCurrencies]).size > 1) problems.push('La empresa no permite conciliar entre monedas distintas.');
@@ -137,7 +138,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
           <Button variant="ghost" size="icon" onClick={onCancel} disabled={saving} className="rounded-full" aria-label="Volver a conciliaciones"><ChevronLeft className="size-5" /></Button>
           <div>
             <h2 className="nh-module-title">Nueva Conciliación</h2>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">Aplicar anticipos y saldos a favor a facturas pendientes</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">Aplicar {favorTerms().terms} a facturas pendientes</p>
           </div>
         </div>
         <Button type="button" onClick={() => void submit()} disabled={!data || !summary.valid || saving} data-toolbar-role="primary" className="rounded-xl bg-primary px-6 text-[10px] font-black uppercase tracking-widest text-primary-foreground shadow-xl shadow-primary/20">
@@ -189,27 +190,27 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
         </Card>
       </div>
 
-      {!customerId && <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Elige un cliente para ver sus saldos a favor y facturas pendientes.</p>}
+      {!customerId && <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Elige un cliente para ver sus {favorTerms().terms} y facturas pendientes.</p>}
       {customerId && candidates.isPending && <div className="space-y-2"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>}
       {customerId && candidates.isError && <p role="alert" className="text-sm text-destructive">{getApiErrorMessage(candidates.error, 'No se pudo cargar la información del cliente.')} <button type="button" className="underline" onClick={() => void candidates.refetch()}>Reintentar</button></p>}
 
       {data && (
         <div className="grid gap-4 lg:grid-cols-2">
-              <Card className="rounded-2xl border-border/50"><CardContent className="space-y-2 p-6"><section aria-label="Saldos a favor" className="space-y-2">
-                <h3 className="text-xs font-black uppercase tracking-widest">1 · Saldos a favor</h3>
-                {!data.advances.length && data.otherFavor.availableBase <= 0.01 && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene saldos a favor disponibles.</p>}
+              <Card className="rounded-2xl border-border/50"><CardContent className="space-y-2 p-6"><section aria-label={`${favorTerms().Terms}`} className="space-y-2">
+                <h3 className="text-xs font-black uppercase tracking-widest">1 · {favorTerms().Terms}</h3>
+                {!data.advances.length && data.otherFavor.availableBase <= 0.01 && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene {favorTerms().terms} disponibles.</p>}
                 {data.advances.map((advance) => {
                   const checked = advances[advance.id] !== undefined;
                   return (
                     <div key={advance.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${checked ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
-                      <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; return next; })} aria-label={`Usar anticipo ${advance.number}`} />
+                      <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">Anticipo</Badge></p>
+                        <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">{favorTerms().Term}</Badge></p>
                         <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data.baseCurrency && ` · tasa ${advance.exchangeRate}`}</p>
                       </div>
                       {checked && (
                         <label className="flex items-center gap-2 text-xs font-bold">Usar
-                          <Input type="number" min="0" step="0.01" value={advances[advance.id]} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} className="h-9 w-32 text-right tabular-nums" aria-label={`Monto a usar del anticipo ${advance.number}`} />
+                          <Input type="number" min="0" step="0.01" value={advances[advance.id]} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} className="h-9 w-32 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
                           <span className="text-muted-foreground">{advance.currency}</span>
                         </label>
                       )}

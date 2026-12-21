@@ -52,6 +52,7 @@ import { FacturasRecurrentesView } from './ventas/FacturasRecurrentesView';
 import { PagosRecibidosView } from './ventas/PagosRecibidosView';
 import { ConciliacionView } from './ventas/ConciliacionView';
 import { useSalesGeneralSettings } from '../hooks/useSalesGeneralSettings';
+import { useFavorTerm } from '../hooks/useFavorTerm';
 import { DevolucionesView } from './ventas/DevolucionesView';
 import { NotasCreditoView } from './ventas/NotasCreditoView';
 import { CustomerLoansView } from './ventas/CustomerLoansView';
@@ -100,6 +101,8 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
   const customerLoansCapability = useTenantQuery<{ enabled: boolean }>(['sales', 'customer-loans-config', selectedBranchId || 'active-branch'], (signal) => customerLoansService.getConfig(signal), { staleTime: 60_000, retry: 0, enabled: canPerform('SALES_CUSTOMER_LOANS', 'view') || canPerform('SALES_PAYMENTS', 'read') });
   const customerLoansEnabled = Boolean(customerLoansCapability.data?.enabled);
   const salesGeneralSettings = useSalesGeneralSettings();
+  // Fija la terminología del saldo del cliente (saldo a favor / anticipo) para todas las vistas de Ventas.
+  useFavorTerm();
   const reconciliationsEnabled = salesGeneralSettings.data?.reconciliationsEnabled === true;
   const [paymentSource, setPaymentSource] = useState<PaymentSourceFilter>('ALL');
   const activePaymentSource = paymentSource === 'LOAN' && !customerLoansEnabled ? 'ALL' : paymentSource;

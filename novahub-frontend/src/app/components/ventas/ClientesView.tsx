@@ -57,6 +57,7 @@ import { beginPdfBrowserPreview, closePdfBrowserPreview, showPdfInBrowserPreview
 import { buildDatedDownloadFileName } from '../../utils/exportFileNames';
 import { createReportWorkbook } from '../../utils/reportWorkbook';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/dropdown-menu';
+import { favorTerms } from '../../utils/favorTerminology';
 
 interface ClientesViewProps {
   data: Customer[];
@@ -1180,7 +1181,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       const run = format === 'pdf' ? tools.downloadAllStatementsPdf : tools.downloadAllStatementsExcel;
       const customerFilter = await buildCustomerReportFilter();
       const done = await run({ customerFilter, tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', userName: user?.name, onProgress: (message) => toast.loading(message, { id: toastId }) });
-      if (!done) toast.info('No hay facturas con saldo pendiente ni saldo a favor.');
+      if (!done) toast.info('No hay facturas con saldo pendiente ni ' + favorTerms().term + '.');
     } catch (error: any) {
       console.error('Estados de cuenta de todos', error);
       toast.error(`No se pudieron generar los estados de cuenta. ${error?.response?.data?.message || error?.message || ''}`.trim());

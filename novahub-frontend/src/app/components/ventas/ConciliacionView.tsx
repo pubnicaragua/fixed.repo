@@ -21,6 +21,7 @@ import { getApiErrorMessage } from '../../services/api';
 import { paymentsService, reconciliationsService, type Reconciliation } from '../../services/ventas.service';
 import { exportReconciliationsCsv, exportReconciliationsXlsx, printReconciliation, reconciliationModeLabel, reconciliationStatusLabel } from '../../utils/reconciliationExport';
 import type { SalesPageSize } from '../../types';
+import { favorTerms } from '../../utils/favorTerminology';
 
 const PREFERENCE_KEY = 'sales.reconciliations';
 const STATUS_OPTIONS = [['', 'Todas'], ['ACTIVE', 'Vigentes'], ['VOIDED', 'Anuladas']] as const;
@@ -101,7 +102,7 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
     line.invoiceBalance != null ? `saldo actual ${formatExplicitAmount(line.invoiceBalance, (line.invoiceCurrency || baseCurrency) as any)}` : null,
   ].filter(Boolean).join(' · ');
   const sourceSummary = (line: Reconciliation['lines'][number]) => [
-    line.sourceType === 'ADVANCE' ? 'Anticipo' : 'Devoluciones / apertura',
+    line.sourceType === 'ADVANCE' ? favorTerms().Term : 'Devoluciones / apertura',
     line.sourceDate ? String(line.sourceDate).slice(0, 10) : null,
     line.sourceAmount != null ? `recibido ${formatExplicitAmount(line.sourceAmount, (line.sourceCurrency || line.currency) as any)}` : null,
   ].filter(Boolean).join(' · ');
@@ -216,15 +217,15 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
             active={status === 'ACTIVE'} onClick={() => { setStatus(status === 'ACTIVE' ? '' : 'ACTIVE'); setPage(1); }} />
           <SalesKpiCard title={`Total conciliado (${baseCurrency})`} value={summary ? formatBase(summary.reconciledBase) : '—'}
             sub={summary?.reconciledByCurrency.filter((item) => item.currency !== baseCurrency).map((item) => formatExplicitAmount(item.amount, item.currency as any)).join(' · ') || undefined} icon={Receipt} />
-          <SalesKpiCard title="Saldos a favor" value={summary ? formatBase(summary.favor.totalBase) : '—'} sub={summary ? `${summary.favor.customers} cliente${summary.favor.customers === 1 ? '' : 's'} · ver detalle` : undefined} icon={HandCoins}
-            hint="Ver los clientes con saldo a favor" onClick={() => setFavorOpen(true)} active={favorOpen} tone={summary && summary.favor.totalBase > 0 ? 'good' : 'default'} />
+          <SalesKpiCard title={`${favorTerms().Terms}`} value={summary ? formatBase(summary.favor.totalBase) : '—'} sub={summary ? `${summary.favor.customers} cliente${summary.favor.customers === 1 ? '' : 's'} · ver detalle` : undefined} icon={HandCoins}
+            hint={`Ver los clientes con ${favorTerms().term}`} onClick={() => setFavorOpen(true)} active={favorOpen} tone={summary && summary.favor.totalBase > 0 ? 'good' : 'default'} />
           <SalesKpiCard title="Facturas pendientes" value={summary ? summary.pendingInvoices : '—'} sub="con saldo por cobrar" icon={FileText} />
         </div>
       </div>
 
       <div className="flex flex-col gap-4">
         <SalesListToolbar
-          searchPlaceholder="Buscar por N°, cliente, factura o anticipo…"
+          searchPlaceholder={`Buscar por N°, cliente, factura o ${favorTerms().term}…`}
           searchValue={search}
           onSearchChange={setSearch}
           moreLabel="Conciliación"
@@ -337,7 +338,7 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Anular conciliación {voidTarget?.number}</DialogTitle>
-            <DialogDescription>Se revierten los cobros generados: el saldo vuelve a cada anticipo con su tasa original y las facturas recuperan su saldo.</DialogDescription>
+            <DialogDescription>Se revierten los cobros generados: el saldo vuelve a cada {favorTerms().term} con su tasa original y las facturas recuperan su saldo.</DialogDescription>
           </DialogHeader>
           <label className="space-y-1.5">
             <span className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Motivo de la anulación</span>

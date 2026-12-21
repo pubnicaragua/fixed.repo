@@ -387,6 +387,8 @@ export interface SalesGeneralSettings {
   autoVoidReplacementDraft: boolean;
   /** Un cobro que supera el saldo del documento deja el excedente como anticipo (saldo a favor) del cliente. Apagado por defecto. */
   excessPaymentAsAdvance: boolean;
+  /** Cómo se nombra el saldo del cliente en los textos de Ventas. */
+  favorTerminology: 'FAVOR' | 'ADVANCE' | 'BOTH';
 }
 
 export const salesGeneralSettingsService = {

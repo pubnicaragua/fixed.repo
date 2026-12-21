@@ -9,6 +9,7 @@ import { getApiErrorMessage } from '../../services/api';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { useAuth } from '../../contexts/AuthContext';
 import type { PaymentReceived } from '../../types';
+import { favorTerms } from '../../utils/favorTerminology';
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -85,12 +86,12 @@ export function ApplyAdvanceDialog({ payment, open, onClose, onApplied }: {
         advancePaymentId: payment.id,
         notes: `Aplicación del anticipo ${payment.number}`,
       } as any);
-      toast.success(`Saldo del anticipo ${payment.number} aplicado a la factura ${selected.number}`);
+      toast.success(`Saldo del ${favorTerms().term} ${payment.number} aplicado a la factura ${selected.number}`);
       await queryClient.invalidateQueries({ queryKey: ['sales'] });
       onApplied?.();
       onClose();
     } catch (error) {
-      toast.error(getApiErrorMessage(error, 'No se pudo aplicar el saldo a favor'));
+      toast.error(getApiErrorMessage(error, 'No se pudo aplicar el ' + favorTerms().term));
     } finally {
       setSaving(false);
     }
@@ -100,9 +101,9 @@ export function ApplyAdvanceDialog({ payment, open, onClose, onApplied }: {
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Aplicar saldo a favor a una factura</DialogTitle>
+          <DialogTitle>Aplicar {favorTerms().term} a una factura</DialogTitle>
           <DialogDescription>
-            Anticipo {payment?.number} · disponible {formatConvertedAmount(available, currency, rate)}
+            {favorTerms().Term} {payment?.number} · disponible {formatConvertedAmount(available, currency, rate)}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">

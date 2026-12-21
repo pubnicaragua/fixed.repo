@@ -45,6 +45,7 @@ import { normalizeCurrency, roundCurrencyNumber, summarizeAmountsByCurrency, typ
 import { normalizeSalesExtraCharges } from '../../utils/salesCharges';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { favorTerms } from '../../utils/favorTerminology';
 
 const toNonNegativeQuantity = (value: string | number, max?: number) => {
   const parsed = Number(value);
@@ -513,7 +514,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     title: 'Nota de crédito',
     customerName: row.customer?.name || customers.find((customer) => customer.id === row.customerId)?.name || 'Cliente',
     status: String(row.status || ''),
-    sourceLabel: row.invoice?.number ? `Factura origen: ${row.invoice.number}` : isFavorCoupon(row) ? 'Cupón de saldo a favor' : undefined,
+    sourceLabel: row.invoice?.number ? `Factura origen: ${row.invoice.number}` : isFavorCoupon(row) ? 'Cupón de ' + favorTerms().term : undefined,
     totalLabel: formatConvertedAmount(Number(row.total || 0), row.currency, row.exchangeRate),
     sourceCurrency: row.currency,
     sourceExchangeRate: row.exchangeRate,
@@ -640,7 +641,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             <Button variant="ghost" size="icon" onClick={closeEditor} className="rounded-full"><ChevronLeft className="size-5" /></Button>
             <div>
               <h2 className="nh-module-title">{isCreating ? 'Nueva Nota de Crédito' : `Nota ${localDoc?.number}`}</h2>
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">{isCoupon ? 'Cupón de saldo a favor, sin factura' : isCreating ? 'Aplicar saldo a favor desde una factura' : 'Detalle de la nota de crédito'}</p>
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">{isCoupon ? 'Cupón de ' + favorTerms().term + ', sin factura' : isCreating ? 'Aplicar ' + favorTerms().term + ' desde una factura' : 'Detalle de la nota de crédito'}</p>
             </div>
           </div>
           <SalesActionTooltips documentLabel="devolución"><div className="flex items-center gap-3" data-tour="sales-form-actions">
@@ -738,7 +739,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             <CardContent className="p-6 space-y-3">
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Resumen</p>
               <div className="flex justify-between items-center text-base border-b pb-3 border-border/50">
-                <span className="font-black">Saldo a favor</span>
+                <span className="font-black">{favorTerms().Term}</span>
                 <span className="text-rose-500 font-black text-lg">{formatConvertedAmount(editorTotals.total, editorCurrency, localDoc?.exchangeRate)}</span>
               </div>
               {!isCoupon && <div className="grid grid-cols-2 gap-2 text-[10px]">
@@ -750,7 +751,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                 <p className="font-black uppercase tracking-widest text-primary">Cargos seleccionados</p>
                 {selectedCharges.map((charge, index) => <div key={`${charge.kind}-${charge.sourceIndex}-${index}`} className="mt-1 flex justify-between gap-3 text-muted-foreground"><span>{charge.description || (charge.kind === 'DELIVERY' ? 'Delivery' : `Coste extra ${index + 1}`)}</span><span className="shrink-0 font-black text-foreground">{formatConvertedAmount(Number(charge.amount || 0), editorCurrency, localDoc?.exchangeRate)}</span></div>)}
               </div>}
-              <p className="text-[10px] text-muted-foreground italic">{isCoupon ? 'Al aprobar y aplicar, queda como saldo a favor del cliente. Se usa al cobrar una factura eligiendo «Saldo a favor». No mueve inventario.' : 'Al aplicar esta nota, el sistema actualiza la factura, el inventario y el saldo del cliente.'}</p>
+              <p className="text-[10px] text-muted-foreground italic">{isCoupon ? 'Al aprobar y aplicar, queda como ' + favorTerms().term + ' del cliente. Se usa al cobrar una factura eligiendo «' + favorTerms().Term + '». No mueve inventario.' : 'Al aplicar esta nota, el sistema actualiza la factura, el inventario y el saldo del cliente.'}</p>
             </CardContent>
           </Card>
         </div>
@@ -775,7 +776,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                 <div><p className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">Se descarta</p><div className="flex h-9 items-center rounded-md border border-input bg-background px-3 text-xs font-black text-amber-500">{discarded}</div></div>
                 <div><p className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">Precio U.</p><div className="rounded-md border border-input bg-muted/20 px-3 py-1.5 text-right"><p className="text-xs font-bold">{formatConvertedAmount(Number(item.unitPrice || 0), localDoc?.currency || displayCurrency, localDoc?.exchangeRate)}</p><p className="mt-0.5 text-[9px] font-medium text-muted-foreground">Desc. -{formatConvertedAmount(lineDiscountAmount, localDoc?.currency || displayCurrency, localDoc?.exchangeRate)} · IVA {formatConvertedAmount(lineTaxAmount, localDoc?.currency || displayCurrency, localDoc?.exchangeRate)}</p></div></div>
                 <div><p className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">Motivo de descarte {discarded > 0 ? '*' : ''}</p><Input value={item.discardReason || ''} disabled={itemType === 'SERVICE'} onChange={(event) => { const items = [...localDoc.items]; items[idx] = { ...items[idx], discardReason: event.target.value }; setLocalDoc({ ...localDoc, items }); }} placeholder={itemType === 'SERVICE' ? 'Servicio no inventariable' : 'Ej. Dañado, vencido...'} /></div>
-                <div className="text-right"><p className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">Saldo a favor</p><p className="text-lg font-black text-rose-500">{formatConvertedAmount(Number(item.total || 0), localDoc?.currency || displayCurrency, localDoc?.exchangeRate)}</p></div>
+                <div className="text-right"><p className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">{favorTerms().Term}</p><p className="text-lg font-black text-rose-500">{formatConvertedAmount(Number(item.total || 0), localDoc?.currency || displayCurrency, localDoc?.exchangeRate)}</p></div>
               </div>;
             })}{(!localDoc.items || localDoc.items.length === 0) && <div className="rounded-xl border border-dashed border-border/50 py-8 text-center text-xs text-muted-foreground">Selecciona una factura para cargar sus productos y servicios.</div>}</div>
             {selectedInvoice && <div className="mt-6 rounded-xl border border-border/50 bg-muted/5 p-4">
@@ -803,10 +804,10 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
         <KpiSummaryNotice loading={isKpiSummaryLoading} error={isKpiSummaryError} />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {!summaryAvailable
-          ? <SalesKpiCard title="Saldo a favor generado" value="—" icon={FileOutput} color="text-primary" bg="bg-primary/10" />
+          ? <SalesKpiCard title={`${favorTerms().Term} generado`} value="—" icon={FileOutput} color="text-primary" bg="bg-primary/10" />
           : displayMode === 'ORIGINAL'
-          ? originalReturnedAmounts.map((summary) => <SalesKpiCard key={`returned-${summary.currency}`} title={`Saldo a favor generado (${summary.currency})`} value={formatExplicitAmount(summary.amount, summary.currency)} icon={FileOutput} color="text-primary" bg="bg-primary/10" />)
-          : <SalesKpiCard title={`Saldo a favor generado (${displayCurrency})`} value={formatConvertedAmount(totalReturnedInDisplayCurrency, baseCurrency)} icon={FileOutput} color="text-primary" bg="bg-primary/10" />}
+          ? originalReturnedAmounts.map((summary) => <SalesKpiCard key={`returned-${summary.currency}`} title={`${favorTerms().Term} generado (${summary.currency})`} value={formatExplicitAmount(summary.amount, summary.currency)} icon={FileOutput} color="text-primary" bg="bg-primary/10" />)
+          : <SalesKpiCard title={`${favorTerms().Term} generado (${displayCurrency})`} value={formatConvertedAmount(totalReturnedInDisplayCurrency, baseCurrency)} icon={FileOutput} color="text-primary" bg="bg-primary/10" />}
         <SalesKpiCard title="Borradores" value={summaryAvailable ? hasColumnValueFilters ? summaryRowsWithoutStatusFilter.filter(r => (r.status||'').toUpperCase() === 'DRAFT').length : summaryGroups.filter((group) => group.status === 'DRAFT').reduce((sum, group) => sum + group.count, 0) : '—'} icon={Clock} color="text-primary" bg="bg-primary/10" active={statusFilter === 'DRAFT'} onClick={() => setStatusFilter(statusFilter === 'DRAFT' ? 'ALL' : 'DRAFT')} />
         <SalesKpiCard title="Aprobadas" value={summaryAvailable ? hasColumnValueFilters ? summaryRowsWithoutStatusFilter.filter(r => (r.status||'').toUpperCase() === 'APPROVED').length : summaryGroups.filter((group) => group.status === 'APPROVED').reduce((sum, group) => sum + group.count, 0) : '—'} icon={CheckCircle2} color="text-primary" bg="bg-primary/10" active={statusFilter === 'APPROVED'} onClick={() => setStatusFilter(statusFilter === 'APPROVED' ? 'ALL' : 'APPROVED')} />
         <SalesKpiCard title="Rechazadas" value={summaryAvailable ? hasColumnValueFilters ? summaryRowsWithoutStatusFilter.filter(r => (r.status||'').toUpperCase() === 'REJECTED').length : summaryGroups.filter((group) => group.status === 'REJECTED').reduce((sum, group) => sum + group.count, 0) : '—'} icon={XCircle} color="text-primary" bg="bg-primary/10" active={statusFilter === 'REJECTED'} onClick={() => setStatusFilter(statusFilter === 'REJECTED' ? 'ALL' : 'REJECTED')} />

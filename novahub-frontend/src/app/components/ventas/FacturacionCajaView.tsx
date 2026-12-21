@@ -89,6 +89,7 @@ import { SalesImportWizard } from './importacion/SalesImportWizard';
 import { formatQuantityNumber, getCurrencyDecimalPlaces } from '../../utils/currency';
 import { firstReadable } from '../../utils/displayText';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { favorTerms } from '../../utils/favorTerminology';
 
 interface CartItem extends PosInvoiceItem {
   productId: string;
@@ -222,7 +223,7 @@ async function printPosTicket(invoice: PosInvoice, cart: CartItem[], payments: P
     const settings = { ...(design?.settings || {}), companyName: design?.settings?.companyName || companyName, paperSize: design?.settings?.paperSize || 'ROLL-80', orientation: 'portrait' as const };
     const safeRate = currency === 'USD' ? Math.max(1, Number(exchangeRate) || 1) : 1;
     const money = (value: number) => `${currency === 'USD' ? '$' : 'C$'} ${formatSalesAmount(value)}`;
-    const paymentLabel = (method: PosPaymentLine['method']) => method === 'CASH' ? 'Efectivo' : method === 'CARD' ? 'Tarjeta' : method === 'CHECK' ? 'Cheque' : method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : method === 'WITHHOLDING' ? 'Retención' : 'Transferencia';
+    const paymentLabel = (method: PosPaymentLine['method']) => method === 'CASH' ? 'Efectivo' : method === 'CARD' ? 'Tarjeta' : method === 'CHECK' ? 'Cheque' : method === 'CUSTOMER_BALANCE' ? favorTerms().Term : method === 'WITHHOLDING' ? 'Retención' : 'Transferencia';
     const paidDisplay = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
     const paidLocal = paidDisplay * safeRate;
     const changeLocal = Math.max(0, paidLocal - Number(invoice.total));
@@ -535,7 +536,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       const sourceCurrency = payment.currency || createdPaymentCurrency;
       const amount = Number(payment.amount || 0);
       const normalizedAmount = sourceCurrency === createdPaymentCurrency ? amount : sourceCurrency === 'USD' ? amount * rate : amount / rate;
-      const method = payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : payment.method === 'WITHHOLDING' ? 'Retención' : 'Transferencia';
+      const method = payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? favorTerms().Term : payment.method === 'WITHHOLDING' ? 'Retención' : 'Transferencia';
       return { method, amount: normalizedAmount };
     });
     const receivedBase = createdPaymentLines.reduce((sum, payment) => sum + Number(payment.amount || 0) * ((payment.currency || createdPaymentCurrency) === 'USD' ? rate : 1), 0);
@@ -1015,11 +1016,11 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       .filter((payment) => payment.method === 'CUSTOMER_BALANCE')
       .reduce((sum, payment) => sum + getPaymentLineBase(payment, document.currency), 0);
     if (queueCustomerFavorAppliedBase > queueCustomerFavorBase + 0.01) {
-      toast.error(`El saldo a favor disponible es de ${formatCurrency(queueCustomerFavorBase, baseCurrency)}.`);
+      toast.error(`El ${favorTerms().term} disponible es de ${formatCurrency(queueCustomerFavorBase, baseCurrency)}.`);
       return;
     }
     if (queueCustomerFavorAppliedBase > 0.01 && !document.customerId) {
-      toast.error('Esta factura no tiene un cliente al cual aplicar saldo a favor.');
+      toast.error('Esta factura no tiene un cliente al cual aplicar ' + favorTerms().term + '.');
       return;
     }
     if (queueWithholding.enabled && !isWithholdingActive(queueWithholding)) {
@@ -1920,11 +1921,11 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       .filter((payment) => payment.method === 'CUSTOMER_BALANCE')
       .reduce((sum, payment) => sum + getPaymentLineBase(payment, 'NIO'), 0);
     if (customerFavorAppliedBase > customerFavorBase + 0.01) {
-      toast.error(`El saldo a favor disponible es de ${formatCurrency(customerFavorBase, baseCurrency)}.`);
+      toast.error(`El ${favorTerms().term} disponible es de ${formatCurrency(customerFavorBase, baseCurrency)}.`);
       return;
     }
     if (customerFavorAppliedBase > 0.01 && !holdCreateDto.customerId && !selectedCustomerId) {
-      toast.error('Selecciona un cliente para aplicar su saldo a favor.');
+      toast.error('Selecciona un cliente para aplicar su ' + favorTerms().term + '.');
       return;
     }
     if (receivedBase < holdTotalBase) {
@@ -2172,11 +2173,11 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       .filter((payment) => payment.method === 'CUSTOMER_BALANCE')
       .reduce((sum, payment) => sum + getPaymentLineBase(payment, paymentCurrency), 0);
     if (customerFavorAppliedBase > customerFavorBase + 0.01) {
-      toast.error(`El saldo a favor disponible es de ${formatCurrency(customerFavorBase, baseCurrency)}.`);
+      toast.error(`El ${favorTerms().term} disponible es de ${formatCurrency(customerFavorBase, baseCurrency)}.`);
       return;
     }
     if (customerFavorAppliedBase > 0.01 && !selectedCustomerId) {
-      toast.error('Selecciona un cliente para aplicar su saldo a favor.');
+      toast.error('Selecciona un cliente para aplicar su ' + favorTerms().term + '.');
       return;
     }
     if (receivedBase < totalBase && !sendBalanceToCredit) {
@@ -3435,7 +3436,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                 <div className="mt-2 space-y-1 text-sm">
                   {createdPaymentLines.map((payment, index) => (
                     <div key={`${payment.method}-${index}`} className="flex justify-between gap-3">
-                      <span>{payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? 'Saldo a favor' : payment.method === 'WITHHOLDING' ? `Retención${payment.withholdingPercent ? ` (${payment.withholdingPercent}%)` : ''}` : 'Transferencia'}</span>
+                      <span>{payment.method === 'CASH' ? 'Efectivo' : payment.method === 'CARD' ? 'Tarjeta' : payment.method === 'CHECK' ? 'Cheque' : payment.method === 'CUSTOMER_BALANCE' ? favorTerms().Term : payment.method === 'WITHHOLDING' ? `Retención${payment.withholdingPercent ? ` (${payment.withholdingPercent}%)` : ''}` : 'Transferencia'}</span>
                       <span className="font-mono font-bold">{(payment.currency || paymentCurrency) === 'USD' ? '$' : 'C$'} {formatSalesAmount(payment.amount)}</span>
                     </div>
                   ))}
@@ -3654,7 +3655,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                               <SelectItem value="CARD">Tarjeta</SelectItem>
                               <SelectItem value="TRANSFER">Transferencia</SelectItem>
                               <SelectItem value="CHECK">Cheque</SelectItem>
-                              {selectedPaymentCustomerFavorBase > 0.01 && <SelectItem value="CUSTOMER_BALANCE">Saldo a favor</SelectItem>}
+                              {selectedPaymentCustomerFavorBase > 0.01 && <SelectItem value="CUSTOMER_BALANCE">{favorTerms().Term}</SelectItem>}
                             </SelectContent>
                           </Select>
                           <CurrencySelector value={payment.currency || paymentCurrency} baseCurrency={baseCurrency} exchangeRate={globalRate} label="Moneda" hideLabel rateDecimals={2} disabled={payment.method === 'CUSTOMER_BALANCE' || submitting} onChange={(nextCurrency) => setPayments(current => current.map((item, itemIndex) => {
@@ -3778,7 +3779,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                 <div key={`${payment.method}-${index}`} className="rounded-xl border border-border/50 bg-muted/10 p-3">
                   <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))]">
                     <Select value={payment.method} onValueChange={(value: PosPaymentLine['method']) => handleQueuePaymentMethodChange(index, value)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="CASH">Efectivo</SelectItem><SelectItem value="CARD">Tarjeta</SelectItem><SelectItem value="TRANSFER">Transferencia</SelectItem><SelectItem value="CHECK">Cheque</SelectItem>{getCustomerFavorBase(document.customerId) > 0.01 && <SelectItem value="CUSTOMER_BALANCE">Saldo a favor</SelectItem>}</SelectContent>
+                      <SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="CASH">Efectivo</SelectItem><SelectItem value="CARD">Tarjeta</SelectItem><SelectItem value="TRANSFER">Transferencia</SelectItem><SelectItem value="CHECK">Cheque</SelectItem>{getCustomerFavorBase(document.customerId) > 0.01 && <SelectItem value="CUSTOMER_BALANCE">{favorTerms().Term}</SelectItem>}</SelectContent>
                     </Select>
                     <CurrencySelector value={payment.currency || document.currency} baseCurrency={baseCurrency} exchangeRate={globalRate} label="Moneda" hideLabel rateDecimals={2} disabled={payment.method === 'CUSTOMER_BALANCE' || queueSubmitting} onChange={(nextCurrency) => setQueuePayments((current) => current.map((item, itemIndex) => { if (itemIndex !== index) return item; const previousCurrency = item.currency || document.currency; const previousRate = previousCurrency === baseCurrency ? 1 : Number(item.exchangeRate || activeSession?.exchangeRateUSD || globalRate || 1); const nextRate = nextCurrency === baseCurrency ? 1 : Number(activeSession?.exchangeRateUSD || globalRate || 1); return { ...item, amount: Number(convertBetweenCurrencies(Number(item.amount || 0), previousCurrency, nextCurrency, previousRate, nextRate).toFixed(getCurrencyDecimalPlaces())), currency: nextCurrency, exchangeRate: nextRate, bankAccountId: undefined, cardCommissionPercent: 0, cardCommissionAmount: 0, cardCommissionAccountId: undefined }; }))} />
                   <Input type="number" min="0" step="0.01" value={(singleMoneyQueueLine ? displayedLineAmount(payment.amount, isWithholdingActive(queueWithholding) ? queueWithholding : null) : payment.amount) || ''} onChange={(event) => setQueuePayments((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: singleMoneyQueueLine ? storedFromDisplayedAmount(Number(event.target.value) || 0, isWithholdingActive(queueWithholding) ? queueWithholding : null) : Number(event.target.value) || 0 } : item))} placeholder="Monto" currencyPrecision />

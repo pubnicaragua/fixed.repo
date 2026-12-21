@@ -1,5 +1,6 @@
 const BANK_PAYMENT_METHODS = new Set(['CARD', 'TRANSFER']);
 import { getCurrencyDecimalPlaces, roundCurrencyNumber } from './currency';
+import { favorTerms } from './favorTerminology';
 
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -10,7 +11,8 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   VOUCHER: 'Voucher',
   CREDIT: 'Crédito',
   CUSTOMER_LOAN: 'Préstamo',
-  CUSTOMER_BALANCE: 'Saldo a favor',
+  // Sigue la terminología que la empresa eligió en Configuración de ventas.
+  get CUSTOMER_BALANCE() { return favorTerms().Term; },
   OTHER: 'Otro',
   MIXED: 'Pago mixto',
 };

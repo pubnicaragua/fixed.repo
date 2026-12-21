@@ -2,6 +2,7 @@ import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { formatCurrencyAmount } from '../../utils/currency';
 import { splitFavorSurplus } from '../../utils/customerFavor';
 import { Input } from '../ui/input';
+import { favorTerms } from '../../utils/favorTerminology';
 
 type Line = { method: string; amount: number; currency?: any; exchangeRate?: number };
 
@@ -62,14 +63,14 @@ export function CustomerFavorPanel<T extends Line>({ lines, onChange, availableB
           <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
             <input type="checkbox" className="size-4 shrink-0" checked={Boolean(favorLine)} disabled={disabled || (!favorLine && maxBase <= 0.01)}
               onChange={(event) => (event.target.checked ? apply(fromBase(maxBase, baseCurrency), baseCurrency as 'NIO' | 'USD') : remove())} />
-            <span>Usar saldo a favor · disponible {formatCurrencyAmount(availableBase, baseCurrency)}</span>
+            <span>Usar {favorTerms().term} · disponible {formatCurrencyAmount(availableBase, baseCurrency)}</span>
           </label>
           {favorLine && (
             <div className="mt-2 grid grid-cols-[1fr_8rem] gap-2">
-              <Input type="number" min="0" step="0.01" aria-label="Monto de saldo a favor" disabled={disabled} value={favorLine.amount || ''}
+              <Input type="number" min="0" step="0.01" aria-label={`Monto de ${favorTerms().term}`} disabled={disabled} value={favorLine.amount || ''}
                 max={fromBase(maxBase, currency)}
                 onChange={(event) => apply(Math.min(Math.max(0, Number(event.target.value) || 0), fromBase(maxBase, currency)), currency)} />
-              <select aria-label="Moneda del saldo a favor" className="h-9 rounded-md border border-input bg-background px-2 text-xs" disabled={disabled} value={currency}
+              <select aria-label={`Moneda del ${favorTerms().term}`} className="h-9 rounded-md border border-input bg-background px-2 text-xs" disabled={disabled} value={currency}
                 onChange={(event) => {
                   const next = event.target.value as 'NIO' | 'USD';
                   apply(fromBase(Math.min(getBaseAmount(favorLine), maxBase), next), next);
@@ -84,7 +85,7 @@ export function CustomerFavorPanel<T extends Line>({ lines, onChange, availableB
       )}
       {surplus > 0 && (
         <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-          {formatCurrencyAmount(surplus, baseCurrency)} de sobrante irá al saldo a favor / anticipo del cliente (no se da vuelto).
+          {formatCurrencyAmount(surplus, baseCurrency)} de sobrante irá al {favorTerms().term} del cliente (no se da vuelto).
         </p>
       )}
     </div>

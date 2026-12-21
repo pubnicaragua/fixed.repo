@@ -106,6 +106,7 @@ import { EditInvoiceNumberButton } from './EditInvoiceNumberButton';
 import { EditInvoiceDatesButton } from './EditInvoiceDatesButton';
 import { EditableDocumentNumber } from './EditableDocumentNumber';
 import { VoidInvoiceNumbersButton } from './VoidInvoiceNumbersButton';
+import { favorTerms } from '../../utils/favorTerminology';
 
 interface FacturasViewProps {
   data: Invoice[];
@@ -155,7 +156,7 @@ const paymentMethodOptions = [
   { label: 'Tarjeta', value: 'CARD' },
   { label: 'Transferencia', value: 'TRANSFER' },
   { label: 'Cheque', value: 'CHECK' },
-  { label: 'Saldo a favor', value: 'CUSTOMER_BALANCE' },
+  { get label() { return favorTerms().Term; }, value: 'CUSTOMER_BALANCE' },
 ];
 
 const isInvoiceInCashQueue = (invoice?: Partial<Invoice> | null) =>
@@ -1447,7 +1448,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
         line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
       ), 0).toFixed(getCurrencyDecimalPlaces()));
     if (customerFavorAppliedBase > customerFavorBase + 0.01) {
-      toast.error(`El saldo a favor disponible es de ${formatConvertedAmount(customerFavorBase, baseCurrency)}.`);
+      toast.error(`El ${favorTerms().term} disponible es de ${formatConvertedAmount(customerFavorBase, baseCurrency)}.`);
       return;
     }
     const invoiceCurrency = String(paymentInvoice.currency || baseCurrency).toUpperCase() === 'USD' ? 'USD' : 'NIO';
@@ -3181,7 +3182,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     </div>
                   )
                 )}
-                {paymentCustomerFavorAppliedBase > 0.01 && <p className="mt-2 border-t border-emerald-500/15 pt-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Aplicado desde saldo a favor: {formatConvertedAmount(paymentCustomerFavorAppliedBase, baseCurrency)}{paymentCustomerFavorExceeded ? ' · supera el disponible' : ''}</p>}
+                {paymentCustomerFavorAppliedBase > 0.01 && <p className="mt-2 border-t border-emerald-500/15 pt-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Aplicado desde {favorTerms().term}: {formatConvertedAmount(paymentCustomerFavorAppliedBase, baseCurrency)}{paymentCustomerFavorExceeded ? ' · supera el disponible' : ''}</p>}
               </div>
               {paymentRemainingInInvoiceCurrency > 0.01 && (
                 <CreditTermDateField

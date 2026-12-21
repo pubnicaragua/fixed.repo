@@ -103,6 +103,7 @@ import { getAuditOperationMethodLabel } from '../ui/audit-operation-method';
 import { formatAuditChangedFields, translateAuditDetailKey, translateAuditDetailValue } from '../ui/AuditHistoryModal';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { formatCivilDateTime } from '../../utils/dateFormat';
+import { favorTerms } from '../../utils/favorTerminology';
 
 interface CustomerDetailDrawerProps {
   customerId: string | null;
@@ -746,7 +747,7 @@ export function CustomerDetailDrawer({
               <TabsContent value="general" className="mt-0 space-y-6 outline-none">
                 <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
                 <MetricCard label="Saldo pendiente" value={formatConvertedAmount(customerDebt, baseCurrency)} icon={DollarSign} accent="text-rose-600 dark:text-rose-400" loading={loading} />
-                  <MetricCard label="Saldo a favor" value={formatConvertedAmount(customerFavor, baseCurrency)} icon={Banknote} accent="text-emerald-600 dark:text-emerald-400" loading={loading} />
+                  <MetricCard label={`${favorTerms().Term}`} value={formatConvertedAmount(customerFavor, baseCurrency)} icon={Banknote} accent="text-emerald-600 dark:text-emerald-400" loading={loading} />
                   <MetricCard label={`Límite Crédito (${creditLimitCurrency})`} value={formatCurrencyAmount(creditLimit, creditLimitCurrency)} icon={CreditCard} accent="text-primary" loading={loading} />
                   <MetricCard label="Tipo Cliente" value={typeInfo.label} icon={TypeIcon} accent="text-primary" loading={loading} />
                     <MetricCard label="Estado" value={statusInfo.label} icon={CheckCircle2} accent="text-primary" loading={loading} />
@@ -783,7 +784,7 @@ export function CustomerDetailDrawer({
                       <p className="mt-1 min-h-[1.5rem] text-[10px] leading-relaxed text-muted-foreground">Pendiente por cobrar</p>
                     </div>
                     <div className="flex min-w-0 min-h-[100px] flex-col rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-2.5">
-                      <p className="min-h-[2rem] text-[9px] font-black uppercase leading-tight tracking-widest text-muted-foreground">Saldo a favor</p>
+                      <p className="min-h-[2rem] text-[9px] font-black uppercase leading-tight tracking-widest text-muted-foreground">{favorTerms().Term}</p>
                       <p className="mt-1 min-h-[1.25rem] text-sm font-black tabular-nums text-emerald-600 dark:text-emerald-400">{formatConvertedAmount(customerFavor, baseCurrency)}</p>
                       <p className="mt-1 min-h-[1.5rem] text-[10px] leading-relaxed text-muted-foreground">Disponible para aplicar</p>
                     </div>
@@ -908,7 +909,7 @@ export function CustomerDetailDrawer({
                     <InfoField label={`Límite de Crédito Concedido (${creditLimitCurrency})`} value={formatCurrencyAmount(creditLimit, creditLimitCurrency)} icon={DollarSign} mono />
                     <InfoField label="Plazo de Crédito" value={creditDays == null ? 'Sin plazo configurado' : creditDays === 0 ? 'Vence el mismo día (0 días)' : `${creditDays} días`} icon={Clock} mono />
                     <InfoField label="Saldo pendiente" value={formatConvertedAmount(customerDebt, baseCurrency)} icon={DollarSign} mono />
-                    <InfoField label="Saldo a favor" value={formatConvertedAmount(customerFavor, baseCurrency)} icon={Banknote} mono />
+                    <InfoField label={`${favorTerms().Term}`} value={formatConvertedAmount(customerFavor, baseCurrency)} icon={Banknote} mono />
                     <InfoField label="Código Interno" value={customer?.code || '—'} icon={Tag} mono />
                   </div>
 

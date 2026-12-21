@@ -76,6 +76,7 @@ import { getCreditTermDeadline } from '../../utils/creditTerms';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
 import { WITHHOLDING_METHOD, displayedLineAmount, storedFromDisplayedAmount, computeWithholding, emptyWithholding, isWithholdingActive, withWithholdingLine, type WithholdingConfig } from '../../utils/paymentWithholding';
+import { favorTerms } from '../../utils/favorTerminology';
 
 interface PagosRecibidosViewProps {
   data: PaymentReceived[];
@@ -103,7 +104,7 @@ const methodOptions = [
   { label: 'Transferencia', value: 'TRANSFER', color: 'bg-blue-500/10 text-blue-500' },
   { label: 'Tarjeta', value: 'CARD', color: 'bg-purple-500/10 text-purple-500' },
   { label: 'Cheque', value: 'CHECK', color: 'bg-amber-500/10 text-amber-500' },
-  { label: 'Saldo a favor', value: 'CUSTOMER_BALANCE', color: 'bg-emerald-500/10 text-emerald-500' },
+  { get label() { return favorTerms().Term; }, value: 'CUSTOMER_BALANCE', color: 'bg-emerald-500/10 text-emerald-500' },
 ];
 
 const currencyLabels: Record<string, string> = {
@@ -157,7 +158,7 @@ const paymentSources: Array<{ value: PaymentSourceFilter; label: string }> = [
   { value: 'ALL', label: 'Todos los pagos' }, { value: 'DOCUMENT', label: 'Con documento' },
   { value: 'INVOICE', label: 'Facturas' }, { value: 'CREDIT', label: 'Créditos' },
   { value: 'LOAN', label: 'Préstamos' }, { value: 'GENERAL_BALANCE', label: 'Saldo general' },
-  { value: 'ADVANCE', label: 'Anticipos' },
+  { value: 'ADVANCE', get label() { return favorTerms().Terms; } },
   { value: 'UNAPPLIED', label: 'Pendientes por aplicar' },
   { value: 'METHOD_TRANSFER', label: 'Solo transferencias' }, { value: 'METHOD_CHECK', label: 'Solo cheques (CK)' },
   { value: 'METHOD_CARD', label: 'Solo tarjeta' }, { value: 'METHOD_CASH', label: 'Solo efectivo' },
@@ -494,7 +495,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const paymentPartialActive = partialPaymentEnabled && paymentPartialCreditFits;
   const paymentSettlementLabel = paymentRemainingBase > 0.01
     ? 'Pendiente'
-    : paymentChangeBase > 0.01 ? (paymentSurplusBase > 0.01 && paymentCashChangeBase <= 0.01 ? 'Sobrante a saldo a favor / anticipo' : 'Vuelto por dar') : linkedPaymentDocument ? 'Saldo cubierto' : isGeneralBalancePayment ? 'Saldo general' : 'Anticipo';
+    : paymentChangeBase > 0.01 ? (paymentSurplusBase > 0.01 && paymentCashChangeBase <= 0.01 ? 'Sobrante a ' + favorTerms().term : 'Vuelto por dar') : linkedPaymentDocument ? 'Saldo cubierto' : isGeneralBalancePayment ? 'Saldo general' : favorTerms().Term;
   const handlePaymentMethodChange = (index: number, nextMethod: ReceivedPaymentLine['method']) => {
     setPaymentLines((current) => current.map((item, itemIndex) => {
       if (itemIndex !== index) return item;
@@ -742,12 +743,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         line.currency,
         line.currency === baseCurrency ? 1 : Number(line.exchangeRate || globalRate),
       ), 0);
-    if (customerFavorAppliedBase > paymentCustomerFavorBase + 0.01) { toast.error(`El saldo a favor disponible es de ${formatConvertedAmount(paymentCustomerFavorBase, baseCurrency)}`); return; }
+    if (customerFavorAppliedBase > paymentCustomerFavorBase + 0.01) { toast.error(`El ${favorTerms().term} disponible es de ${formatConvertedAmount(paymentCustomerFavorBase, baseCurrency)}`); return; }
     if (linkedLoanId && customerFavorAppliedBase > 0) { toast.error('Los préstamos solo admiten abonos desde Caja o Banco.'); return; }
-    if (customerFavorAppliedBase > 0.01 && !localDoc.invoiceId && !localDoc.creditNoteId) { toast.error('Selecciona una factura o crédito pendiente para aplicar el saldo a favor'); return; }
+    if (customerFavorAppliedBase > 0.01 && !localDoc.invoiceId && !localDoc.creditNoteId) { toast.error('Selecciona una factura o crédito pendiente para aplicar el ' + favorTerms().term); return; }
     if (isGeneralBalancePayment && paymentOpeningBalanceDue <= 0.01) { toast.error('El cliente no tiene saldo general pendiente para abonar.'); return; }
     if (paymentGeneralBalanceExceeded && !split.favorSurplus.length) { toast.error(`El abono supera el saldo general pendiente de ${formatConvertedAmount(paymentOpeningBalanceDue, baseCurrency)}.`); return; }
-    if (isGeneralBalancePayment && submittedLines.some((line) => line.method === 'CUSTOMER_BALANCE')) { toast.error('El saldo a favor no puede utilizarse como medio de pago de un abono general.'); return; }
+    if (isGeneralBalancePayment && submittedLines.some((line) => line.method === 'CUSTOMER_BALANCE')) { toast.error('El ' + favorTerms().term + ' no puede utilizarse como medio de pago de un abono general.'); return; }
     if (submittedLines.some((line) => requiresPaymentReference(line.method) && !line.reference)) { toast.error('La referencia es obligatoria para tarjeta, transferencia o cheque'); return; }
     if (salesAccountingRequired && submittedLines.some((line) => requiresManualPaymentAccount(line.method) && !line.accountId)) { toast.error('Selecciona la cuenta contable que recibirá cada pago'); return; }
     if (salesAccountingRequired && submittedLines.some((line) => isBankPaymentMethod(line.method, true) && !line.bankAccountId)) { toast.error('Selecciona el banco global donde se recibió cada pago'); return; }
@@ -847,7 +848,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         change: paymentChangeInDocumentCurrency,
         paymentLabel: linkedPaymentDocument
           ? remainingToApplyBase > 0.01 ? 'Pago parcial' : 'Pago completo'
-          : isGeneralBalancePayment ? 'Abono al saldo general' : 'Anticipo',
+          : isGeneralBalancePayment ? 'Abono al saldo general' : favorTerms().Term,
         payments: savedRows,
         // Sobrante que quedó a favor del cliente.
         receiptAdvance: Number((sameCurrency
@@ -868,7 +869,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     try {
       const tenantName = user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa';
       const paymentRows = row.payments?.length ? row.payments : [row];
-      const documentReference = paymentDocumentNumber(row) || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Saldo general del cliente' : 'Anticipo');
+      const documentReference = paymentDocumentNumber(row) || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Saldo general del cliente' : favorTerms().Term);
       const sameCurrency = paymentRows.every((payment) => String(payment.currency || '').toUpperCase() === String(paymentRows[0]?.currency || '').toUpperCase());
       const voucherCurrency = sameCurrency ? paymentRows[0]?.currency || row.currency : baseCurrency;
       const voucherRate = sameCurrency ? Number(paymentRows[0]?.exchangeRate || 1) : 1;
@@ -886,7 +887,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           exchangeRate: voucherRate,
           notes: `${row.notes || ''}${row.notes ? '\n' : ''}Documento aplicado: ${documentReference}`,
           items: paymentRows.map((payment) => ({
-            description: `Pago ${paymentMethodLabel(String(payment.method || row.method).toUpperCase())}${receiptDocumentNumber(payment) ? ` · ${receiptDocumentNumber(payment)}` : isReceiptAdvance(payment) ? ' · Anticipo' : ''}${payment.reference ? ` · Ref. ${payment.reference}` : ''}`,
+            description: `Pago ${paymentMethodLabel(String(payment.method || row.method).toUpperCase())}${receiptDocumentNumber(payment) ? ` · ${receiptDocumentNumber(payment)}` : isReceiptAdvance(payment) ? ' · ${favorTerms().Term}' : ''}${payment.reference ? ` · Ref. ${payment.reference}` : ''}`,
             quantity: 1,
             unitPrice: Number(payment.amount || 0),
             total: Number(payment.amount || 0),
@@ -1116,7 +1117,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       const remissions = (row.remisionNumbers || []).filter(Boolean);
       return (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : 'Anticipo')}</span>
+          <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : favorTerms().Term)}</span>
           {(documentNumber || (row as any).receiptInvoices || row.balanceApplicationType !== 'GENERAL_BALANCE') && paymentReference && <span className="text-[10px] text-muted-foreground">Ref. {paymentReference} · {methodText}</span>}
           {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {voidedOriginalAmount(row) > 0 ? <span className="text-muted-foreground">{formatCurrencyAmount(voidedOriginalAmount(row), row.currency || baseCurrency)}</span> : formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
           {remissions.length > 0 && <span className="max-w-[220px] whitespace-normal break-words text-[10px] text-muted-foreground">Remisión: {remissions.join(', ')}</span>}
@@ -1141,7 +1142,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         if (!row.invoice?.number) return row.balanceApplicationType === 'GENERAL_BALANCE'
           ? <span className="text-xs text-muted-foreground">Saldo general</span>
           : Number(row.amount) > 0
-            ? <Badge className="border-none bg-amber-500/10 px-2 py-0.5 text-[9px] font-black text-amber-700">Anticipo</Badge>
+            ? <Badge className="border-none bg-amber-500/10 px-2 py-0.5 text-[9px] font-black text-amber-700">{favorTerms().Term}</Badge>
             : <span className="text-xs text-muted-foreground">Sin documento</span>;
           const isCashSale = String(row.invoice?.sourceType ?? row.sourceType ?? '').toUpperCase() === 'CASH_SALE'
             || Boolean(row.invoice?.cashSessionId ?? row.cashSessionId)
@@ -1301,7 +1302,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 <div><p className="text-[10px] text-muted-foreground mb-1">Destino del pago</p>
                   <Select value={localDoc.paymentTarget || (localDoc.invoiceId ? 'INVOICE' : localDoc.creditNoteId ? 'CREDIT' : isGeneralBalancePayment ? 'GENERAL_BALANCE' : 'ADVANCE')} onValueChange={(value) => setPaymentTarget(value as PaymentTarget)}>
                     <SelectTrigger className="h-9 w-full min-w-0 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="ADVANCE">Anticipo del cliente</SelectItem><SelectItem value="GENERAL_BALANCE">Abono al saldo general</SelectItem><SelectItem value="INVOICE">Factura</SelectItem><SelectItem value="CREDIT">Crédito</SelectItem>{canCollectLoans && <SelectItem value="LOAN">Préstamo</SelectItem>}</SelectContent>
+                    <SelectContent><SelectItem value="ADVANCE">{favorTerms().Term} del cliente</SelectItem><SelectItem value="GENERAL_BALANCE">Abono al saldo general</SelectItem><SelectItem value="INVOICE">Factura</SelectItem><SelectItem value="CREDIT">Crédito</SelectItem>{canCollectLoans && <SelectItem value="LOAN">Préstamo</SelectItem>}</SelectContent>
                   </Select>
                 </div>
                 {localDoc.paymentTarget === 'LOAN' && <div><p className="text-[10px] text-muted-foreground mb-1">{localDoc.paymentTarget === 'LOAN' ? 'Préstamo pendiente' : 'Factura pendiente'}</p>
@@ -1458,12 +1459,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   {mixedPaymentEnabled && <Button type="button" variant="outline" className="w-full rounded-xl border-dashed text-[10px] font-black uppercase tracking-widest" onClick={() => setPaymentLines((current) => [...current, paymentLine('CASH')])}><Plus className="mr-2 size-4" /> Agregar pago mixto</Button>}
                   <div className="flex items-center justify-between border-t border-border/50 pt-3 text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Total aplicado (base)</span><span className="font-black text-primary">{formatConvertedAmount(paymentTotalBase, baseCurrency)}</span></div>
                   {customerAdvances && !linkedPaymentDocument && !isGeneralBalancePayment && localDoc.customerId && <p className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.05] p-3 text-xs" data-testid="payment-advance-note">Este cobro no tiene factura: quedará como <strong>anticipo</strong> del cliente. En sus próximas ventas se aplica eligiendo «Saldo a favor».</p>}
-                  {isGeneralBalancePayment && paymentSurplusBase > 0 && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{formatConvertedAmount(paymentSurplusBase, baseCurrency)} de sobrante irá al saldo a favor del cliente (no se da vuelto).</p>}
+                  {isGeneralBalancePayment && paymentSurplusBase > 0 && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">{formatConvertedAmount(paymentSurplusBase, baseCurrency)} de sobrante irá al {favorTerms().term} del cliente (no se da vuelto).</p>}
                   {isGeneralBalancePayment && <div className="flex items-center justify-between text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Pendiente general después del abono</span><span className={cn('font-black tabular-nums', paymentGeneralBalanceExceeded ? 'text-rose-600' : 'text-amber-600')}>{formatConvertedAmount(paymentGeneralBalanceRemainingBase, baseCurrency)}</span></div>}
                   {linkedPaymentDocument && <div className="flex items-center justify-between text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Aplicado en documento</span><span className="font-black text-primary">{formatExplicitAmount(paymentTotalInDocumentCurrency, linkedDocumentCurrency)}</span></div>}
                    {linkedPaymentDocument && <div className="flex items-center justify-between text-xs"><span className={cn("font-black uppercase tracking-widest", paymentSettlementLabel === 'Pendiente' ? 'text-amber-600' : 'text-muted-foreground')}>{paymentSettlementLabel}</span><span className={cn("font-black", paymentSettlementLabel === 'Pendiente' ? 'text-amber-600' : 'text-emerald-600 dark:text-emerald-400')}>{formatConvertedAmount(paymentSettlementLabel === 'Pendiente' ? paymentRemainingBase : paymentChangeBase, baseCurrency)}</span></div>}
                   {linkedPaymentDocument && <div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">Equivalente en documento</span><span className="font-black">{formatExplicitAmount(paymentRemainingBase > 0.01 ? paymentRemainingInDocumentCurrency : paymentChangeInDocumentCurrency, linkedDocumentCurrency)}</span></div>}
-                  {!linkedPaymentDocument && <div className="flex items-center justify-between gap-3 text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Destino</span><span className="text-right font-black text-muted-foreground">{isGeneralBalancePayment ? 'Abono al saldo general del cliente' : 'Anticipo de cliente'}</span></div>}
+                  {!linkedPaymentDocument && <div className="flex items-center justify-between gap-3 text-xs"><span className="font-black uppercase tracking-widest text-muted-foreground">Destino</span><span className="text-right font-black text-muted-foreground">{isGeneralBalancePayment ? 'Abono al saldo general del cliente' : favorTerms().Term + ' de cliente'}</span></div>}
                    {paymentCashChangeBase > 0.01 && <p className={cn("rounded-lg px-3 py-2 text-[10px] font-bold", paymentChangeUnsupported ? 'bg-rose-500/10 text-rose-600' : 'bg-emerald-500/10 text-emerald-600')}>{paymentChangeUnsupported ? 'No se puede dar vuelto de una tarjeta, transferencia o banco. El excedente debe ser efectivo.' : `Vuelto por dar: ${formatConvertedAmount(paymentCashChangeBase, baseCurrency)} · efectivo disponible: ${formatConvertedAmount(paymentCashBase, baseCurrency)}`}</p>}
                 </div>
                 {linkedPaymentDocument && <div className="space-y-2 rounded-xl border border-border/60 bg-muted/10 p-3">
@@ -1642,7 +1643,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     if (!advanceRow || !canPerform('SALES_PAYMENTS', 'pay')) return null;
                     return (
                       <Button type="button" variant="outline" size="sm" className="rounded-xl border-emerald-300 text-xs font-bold text-emerald-700 hover:bg-emerald-50" onClick={() => setAdvanceToApply(advanceRow as PaymentReceived)}>
-                        Aplicar saldo a favor ({formatConvertedAmount(getAdvanceAvailable(advanceRow), advanceRow.currency, advanceRow.exchangeRate)}) a una factura
+                        Aplicar {favorTerms().term} ({formatConvertedAmount(getAdvanceAvailable(advanceRow), advanceRow.currency, advanceRow.exchangeRate)}) a una factura
                       </Button>
                     );
                   })()}
@@ -1693,7 +1694,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       );
                     })}
                   </div>
-                  {Number(detailPayment.receiptAdvance || 0) > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">Anticipo a favor del cliente</span><span className="font-semibold">{formatConvertedAmount(Number(detailPayment.receiptAdvance), detailPayment.currency, detailPayment.exchangeRate)}</span></div>}
+                  {Number(detailPayment.receiptAdvance || 0) > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">{favorTerms().Term} a favor del cliente</span><span className="font-semibold">{formatConvertedAmount(Number(detailPayment.receiptAdvance), detailPayment.currency, detailPayment.exchangeRate)}</span></div>}
                   <div className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
                     <span className="font-black">Total del recibo</span>
                     {isVoidedReceipt(detailPayment) && voidedOriginalAmount(detailPayment) > 0
@@ -1754,13 +1755,13 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 <div className="rounded-xl border border-border/50 bg-muted/10 p-3"><p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Cliente</p><p className="mt-1 break-words text-sm font-bold">{detailPayment.customer?.name || 'Cliente'}</p></div>
                 <div className="rounded-xl border border-border/50 bg-muted/10 p-3"><p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Fecha</p><p className="mt-1 text-sm font-bold">{formatCivilDateTime(detailPayment.date, detailPayment.createdAt) || '—'}</p></div>
                 <div className="rounded-xl border border-border/50 bg-muted/10 p-3"><p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Método</p><p className="mt-1 text-sm font-bold">{paymentMethodLabel(String(detailPayment.method || '').toUpperCase())}</p></div>
-                <div className="rounded-xl border border-border/50 bg-muted/10 p-3"><p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Documento / destino</p><p className="mt-1 break-words text-sm font-bold text-primary">{paymentDocumentNumber(detailPayment) || (detailPayment.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general del cliente' : detailPayment.reference || 'Anticipo')}</p></div>
+                <div className="rounded-xl border border-border/50 bg-muted/10 p-3"><p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Documento / destino</p><p className="mt-1 break-words text-sm font-bold text-primary">{paymentDocumentNumber(detailPayment) || (detailPayment.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general del cliente' : detailPayment.reference || favorTerms().Term)}</p></div>
               </div>
 
               <div className="space-y-3 rounded-2xl border border-border/50 p-4">
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Información de conciliación</p>
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
-                  <div><p className="text-[10px] text-muted-foreground">Origen</p><p className="mt-1 font-semibold">{detailPayment.receiptInvoices?.length ? (detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Pago a varios documentos' : 'Pago a varias facturas') : isLoanPayment(detailPayment) ? "Préstamo" : detailPayment.sourceLabel || (detailPayment.invoice?.number ? 'Factura' : detailPayment.creditNote?.number ? 'Crédito' : detailPayment.balanceApplicationType === 'GENERAL_BALANCE' ? 'Saldo general del cliente' : 'Anticipo')}</p></div>
+                  <div><p className="text-[10px] text-muted-foreground">Origen</p><p className="mt-1 font-semibold">{detailPayment.receiptInvoices?.length ? (detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Pago a varios documentos' : 'Pago a varias facturas') : isLoanPayment(detailPayment) ? "Préstamo" : detailPayment.sourceLabel || (detailPayment.invoice?.number ? 'Factura' : detailPayment.creditNote?.number ? 'Crédito' : detailPayment.balanceApplicationType === 'GENERAL_BALANCE' ? 'Saldo general del cliente' : favorTerms().Term)}</p></div>
                   <div>
                     <p className="text-[10px] text-muted-foreground">Referencia</p>
                     <p className="mt-1 break-words font-semibold">{detailReferences.join(', ') || 'Sin referencia'}</p>

@@ -9,9 +9,10 @@ import { Skeleton } from '../ui/skeleton';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { reconciliationsService, type FavorBalanceRow } from '../../services/ventas.service';
+import { favorTerms } from '../../utils/favorTerminology';
 
 const PAGE_SIZES = [50, 100, 200] as const;
-const KIND_LABEL: Record<string, string> = { ADVANCE: 'Anticipo', RETURN: 'Nota de crédito', OPENING: 'Saldo de apertura' };
+const KIND_LABEL: Record<string, string> = { ADVANCE: favorTerms().Term, RETURN: 'Nota de crédito', OPENING: 'Saldo de apertura' };
 
 function FavorDetail({ customerId, enabled }: { customerId: string; enabled: boolean }) {
   const { user } = useAuth();
@@ -90,13 +91,13 @@ export function SaldosFavorDialog({ open, onOpenChange, canReconcile, onReconcil
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1rem)] max-w-4xl flex-col gap-3 overflow-hidden p-4 sm:p-6">
         <DialogHeader>
-          <DialogTitle>Saldos a favor por cliente</DialogTitle>
-          <DialogDescription>Anticipos, notas de crédito y saldos de apertura que todavía no se han aplicado.</DialogDescription>
+          <DialogTitle>{favorTerms().Terms} por cliente</DialogTitle>
+          <DialogDescription>{favorTerms().Terms}, notas de crédito y saldos de apertura que todavía no se han aplicado.</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="rounded-xl border border-border/60 bg-muted/30 px-3 py-2">
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Clientes con saldo a favor</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Clientes con {favorTerms().term}</p>
             <p className="text-lg font-black tabular-nums" data-testid="favor-customers-count">{totals ? totals.customers : '—'}</p>
           </div>
           <div className="rounded-xl border border-border/60 bg-muted/30 px-3 py-2">
@@ -105,7 +106,7 @@ export function SaldosFavorDialog({ open, onOpenChange, canReconcile, onReconcil
           </div>
           <div className="relative ml-auto w-full sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar cliente…" aria-label="Buscar cliente con saldo a favor" className="h-10 rounded-xl pl-9" />
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar cliente…" aria-label={`Buscar cliente con ${favorTerms().term}`} className="h-10 rounded-xl pl-9" />
           </div>
         </div>
 
@@ -126,7 +127,7 @@ export function SaldosFavorDialog({ open, onOpenChange, canReconcile, onReconcil
                 <tr key={`sk-${index}`}><td colSpan={canReconcile ? 6 : 5} className="p-3"><Skeleton className="h-6 w-full" /></td></tr>
               ))}
               {query.isError && <tr><td colSpan={canReconcile ? 6 : 5} role="alert" className="p-6 text-center text-sm text-destructive">No se pudo cargar la lista. <button type="button" className="underline" onClick={() => void query.refetch()}>Reintentar</button></td></tr>}
-              {!query.isPending && !query.isError && !rows.length && <tr><td colSpan={canReconcile ? 6 : 5} className="p-8 text-center text-sm text-muted-foreground">{debounced ? 'Ningún cliente coincide con la búsqueda.' : 'No hay clientes con saldo a favor.'}</td></tr>}
+              {!query.isPending && !query.isError && !rows.length && <tr><td colSpan={canReconcile ? 6 : 5} className="p-8 text-center text-sm text-muted-foreground">{debounced ? 'Ningún cliente coincide con la búsqueda.' : 'No hay clientes con ' + favorTerms().term + '.'}</td></tr>}
               {rows.map((row) => {
                 const isOpen = expanded === row.customerId;
                 return (
