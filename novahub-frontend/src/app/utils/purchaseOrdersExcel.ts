@@ -29,7 +29,21 @@ type Column = { header: string; width: number; format?: string };
 
 const DATE_FORMAT = 'dd/mm/yyyy';
 const MONEY_FORMAT = '#,##0.00';
-const QUANTITY_FORMAT = '#,##0.00#';
+const QUANTITY_FORMAT = 'QUANTITY';
+
+/** Sin decimales cuando la cantidad es entera, para que no salga «1.00». */
+const quantityFormat = (value: number) => (Number.isInteger(value) ? '#,##0' : Number.isInteger(Math.round(value * 100000) / 1000) ? '#,##0.00' : '#,##0.000');
+
+/**
+ * La celda guarda el total como número (para poder sumarla) y, con varios ítems,
+ * el formato le antepone el desglose: «1,200 + 2,500 = 3,700».
+ */
+function breakdownFormat(quantities: number[], total: number) {
+  const base = quantityFormat(total);
+  if (quantities.length < 2) return base;
+  const format = `"${quantities.map(formatQuantity).join(' + ')} = "${base}`;
+  return format.length <= 255 ? format : base; // límite de Excel para un formato
+}
 
 /** Mismo día que se ve en pantalla, como fecha real de Excel (sin hora). */
 function civilDate(value?: string | null): Date | string {
@@ -47,7 +61,7 @@ function addTable(sheet: ExcelJS.Worksheet, columns: Column[], rows: Array<Array
     const row = sheet.addRow(values);
     columns.forEach((column, index) => {
       const cell = row.getCell(index + 1);
-      if (column.format) cell.numFmt = column.format;
+      if (column.format) cell.numFmt = column.format === QUANTITY_FORMAT ? quantityFormat(Number(cell.value)) : column.format;
       cell.alignment = { vertical: 'top', wrapText: true };
     });
   });
@@ -90,7 +104,7 @@ function addTotals(sheet: ExcelJS.Worksheet, columns: Column[], rows: Array<Arra
           formula: currencies.length > 1 ? `SUMIF(${currencyLetter}${first}:${currencyLetter}${last},"${currency}",${range})` : `SUM(${range})`,
           result,
         };
-        if (column.format) cell.numFmt = column.format;
+        if (column.format) cell.numFmt = column.format === QUANTITY_FORMAT ? quantityFormat(result) : column.format;
       }
       if (index === currencyIndex) cell.value = currency;
       cell.font = { bold: true };
@@ -119,9 +133,8 @@ export async function exportPurchaseOrdersExcel(orders: PurchaseOrderExcelRow[],
     { header: 'Pedido', width: 20 },
     { header: 'Proveedor', width: 34 },
     { header: 'Productos', width: 44 },
-    { header: 'Suma de cantidades', width: 34 },
     { header: 'Ítems', width: 8 },
-    { header: 'Cantidad de productos', width: 22, format: QUANTITY_FORMAT },
+    { header: 'Cantidad', width: 30, format: QUANTITY_FORMAT },
     ...(withProduct ? [{ header: 'Cantidad del producto filtrado', width: 30, format: QUANTITY_FORMAT }] : []),
     { header: 'Total', width: 18, format: MONEY_FORMAT },
     { header: 'Moneda', width: 10 },
@@ -131,14 +144,21 @@ export async function exportPurchaseOrdersExcel(orders: PurchaseOrderExcelRow[],
     return [
       civilDate(order.date), order.number, order.supplierOrderCode, order.supplier,
       order.lines.map((line) => line.product).join('\n') || '—',
-      order.lines.length ? quantitySum(order.lines.map((line) => line.quantity)) : '—',
       order.itemCount, order.quantity,
       ...(withProduct ? [order.filteredQuantity ?? 0] : []),
       order.total, order.currency, order.status,
     ];
   });
   addTable(main, mainColumns, mainRows);
-  addTotals(main, mainColumns, mainRows, ['Ítems', 'Cantidad de productos', 'Cantidad del producto filtrado', 'Total']);
+  const quantityColumn = mainColumns.findIndex((column) => column.header === 'Cantidad') + 1;
+  const firstRow = main.rowCount - mainRows.length + 1;
+  orders.forEach((order, index) => {
+    // Con filtro por producto las líneas no cubren toda la orden: ahí va solo el total.
+    const quantities = order.lines.map((line) => line.quantity);
+    if (quantities.length !== order.itemCount) return;
+    main.getRow(firstRow + index).getCell(quantityColumn).numFmt = breakdownFormat(quantities, order.quantity);
+  });
+  addTotals(main, mainColumns, mainRows, ['Ítems', 'Cantidad', 'Cantidad del producto filtrado', 'Total']);
 
   const detail = workbook.addWorksheet('Detalle', { views: [{ state: 'frozen', ySplit: 1 }], pageSetup: { fitToPage: true, fitToWidth: 1, fitToHeight: 0, orientation: 'landscape' } });
   const detailColumns: Column[] = [
@@ -175,7 +195,7 @@ export async function exportPurchaseOrdersExcel(orders: PurchaseOrderExcelRow[],
     detail.addRow(['', '', '', '', '', 'Producto', 'Cantidad', '', 'Total', 'Moneda']).font = { bold: true };
     [...byProduct.values()].sort((a, b) => a.product.localeCompare(b.product, 'es')).forEach((entry) => {
       const row = detail.addRow(['', '', '', '', '', entry.product, entry.quantity, '', entry.total, entry.currency]);
-      row.getCell(7).numFmt = QUANTITY_FORMAT;
+      row.getCell(7).numFmt = quantityFormat(entry.quantity);
       row.getCell(9).numFmt = MONEY_FORMAT;
     });
   }
