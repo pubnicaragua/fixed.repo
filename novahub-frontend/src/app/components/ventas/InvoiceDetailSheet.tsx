@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Clock3, Eye, FileText, History, UserRound, Wallet } from 'lucide-react';
+import { Clock3, Eye, FilePlus2, FileText, History, UserRound, Wallet } from 'lucide-react';
 import type { Invoice, PaymentReceived } from '../../types';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -17,6 +17,8 @@ import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { SalesActionTooltip, SalesActionTooltips } from './SalesActionTooltip';
 import { LinkedReconciliations } from './LinkedReconciliations';
 import { LinkedCreditNotes } from './LinkedCreditNotes';
+import { InvoiceDebitNotes } from './InvoiceDebitNotes';
+import { useInvoiceDebitNotes } from './useInvoiceDebitNotes';
 
 type InvoiceSourceBadge = {
   label: string;
@@ -95,6 +97,7 @@ export function InvoiceDetailSheet({
   extraActions,
 }: InvoiceDetailSheetProps) {
   const [activeTab, setActiveTab] = useState('general');
+  const debitNotes = useInvoiceDebitNotes(invoice?.id, open);
 
   if (!invoice) return null;
 
@@ -170,10 +173,11 @@ export function InvoiceDetailSheet({
         </SheetHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <Tabs value={activeTab === 'debito' && !debitNotes.length ? 'general' : activeTab} onValueChange={setActiveTab} className="space-y-4">
             <TabsList className="h-10 w-full justify-start overflow-x-auto rounded-xl border border-border/40 bg-muted/40 p-1 font-bold text-xs">
               <TabsTrigger value="general" className="shrink-0 gap-1.5 rounded-lg px-3 py-1 text-xs font-bold"><FileText className="size-3.5" /> General</TabsTrigger>
               <TabsTrigger value="historial" className="shrink-0 gap-1.5 rounded-lg px-3 py-1 text-xs font-bold"><History className="size-3.5" /> Historial</TabsTrigger>
+              {debitNotes.length > 0 && <TabsTrigger value="debito" className="shrink-0 gap-1.5 rounded-lg px-3 py-1 text-xs font-bold"><FilePlus2 className="size-3.5" /> Notas de débito ({debitNotes.length})</TabsTrigger>}
             </TabsList>
 
             <TabsContent value="general" className="mt-0 space-y-4 outline-none">
@@ -302,6 +306,12 @@ export function InvoiceDetailSheet({
                 </section>
               )}
             </TabsContent>
+
+            {debitNotes.length > 0 && (
+              <TabsContent value="debito" className="mt-0 outline-none">
+                <InvoiceDebitNotes key={invoice.id} notes={debitNotes} formatAmount={formatAmount} formatDate={formatDate} />
+              </TabsContent>
+            )}
 
             <TabsContent value="historial" className="mt-0 outline-none">
               <section className="mb-4 rounded-2xl border border-primary/20 bg-primary/[0.04] p-4">

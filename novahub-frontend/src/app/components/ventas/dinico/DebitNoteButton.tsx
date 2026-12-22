@@ -40,7 +40,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ number: '', concept: '', amount: '', date: today(), method: '', bankAccountId: '', debitAccountId: '', creditAccountId: '' });
-  const [collecting, setCollecting] = useState<{ id: string; method: string; bankAccountId: string; date: string } | null>(null);
+  const [collecting, setCollecting] = useState<{ id: string; method: string; bankAccountId: string; date: string; reference: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [reason, setReason] = useState('');
   const notes = useTenantQuery(['customer-debit-notes', invoice.id || ''], (signal) => customerDebitNotesService.list({ invoiceId: invoice.id }, signal), { enabled: enabled && open && Boolean(invoice.id) });
@@ -73,7 +73,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const collect = async () => {
     if (!collecting) return;
     try {
-      await customerDebitNotesService.collect(collecting.id, { via: settlementFor(collecting.method) as 'BANK' | 'CASH', method: collecting.method, bankAccountId: settlementFor(collecting.method) === 'BANK' ? collecting.bankAccountId : undefined, date: collecting.date });
+      await customerDebitNotesService.collect(collecting.id, { via: settlementFor(collecting.method) as 'BANK' | 'CASH', method: collecting.method, bankAccountId: settlementFor(collecting.method) === 'BANK' ? collecting.bankAccountId : undefined, date: collecting.date, reference: collecting.reference.trim() });
       toast.success('Cobro registrado y asiento generado');
       setCollecting(null);
       await invalidateTenantQueries(client);
@@ -129,10 +129,11 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                           <NativeSelect value={collecting.method} onChange={(event) => setCollecting({ ...collecting, method: event.target.value, bankAccountId: '' })} className="h-8 w-40">{NOTE_METHODS.map((value) => <option key={value} value={value}>{paymentMethodLabel(value)}</option>)}</NativeSelect>
                           {!bankOptional && settlementFor(collecting.method) === 'BANK' && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={collecting.bankAccountId} onChange={(bankAccountId) => setCollecting({ ...collecting, bankAccountId })} label="Banco" required />}
                           <DateField value={collecting.date} onChange={(date) => setCollecting({ ...collecting, date })} className="h-8 w-36" placeholder="Fecha" title="Fecha del cobro" />
-                          <Button type="button" size="sm" disabled={settlementFor(collecting.method) === 'BANK' && !bankOptional && !collecting.bankAccountId} onClick={() => void collect()}>Confirmar cobro</Button>
+                          <Input value={collecting.reference} maxLength={80} onChange={(event) => setCollecting({ ...collecting, reference: event.target.value })} className="h-8 w-40" placeholder="Referencia" aria-label="Referencia del pago" />
+                          <Button type="button" size="sm" disabled={!collecting.reference.trim() || (settlementFor(collecting.method) === 'BANK' && !bankOptional && !collecting.bankAccountId)} onClick={() => void collect()}>Confirmar cobro</Button>
                           <Button type="button" size="sm" variant="outline" onClick={() => setCollecting(null)}>Cancelar</Button>
                         </div>
-                      ) : <Button type="button" size="sm" variant="outline" onClick={() => setCollecting({ id: note.id, method, bankAccountId: '', date: today() })}>Registrar cobro</Button>
+                      ) : <Button type="button" size="sm" variant="outline" onClick={() => setCollecting({ id: note.id, method, bankAccountId: '', date: today(), reference: '' })}>Registrar cobro</Button>
                     )}
                     <DinicoFormButton kind="note" data={printable(note)} />
                     {canPerform('SALES_CREDIT_NOTES', 'cancel') && <><Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motivo" className="h-8 w-32" /><Button type="button" size="sm" variant="outline" onClick={() => void cancel(note)}>Anular</Button></>}
