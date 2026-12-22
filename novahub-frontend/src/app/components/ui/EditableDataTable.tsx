@@ -131,6 +131,8 @@ interface EditableDataTableProps<T> {
   defaultColumnOrder?: string[];
   /** Add a list/cards selector inside the table when no outer selector exists. */
   showViewLayoutControl?: boolean;
+  /** Se mantiene como tabla (con desplazamiento lateral) también en pantallas angostas. */
+  keepTable?: boolean;
   /** Set false when the parent already renders a column selector. */
   showColumnVisibility?: boolean;
   /** Keep applying saved columns when the selector is rendered outside this table. */
@@ -174,6 +176,7 @@ export function EditableDataTable<T extends { [key: string]: any }>({
   preferenceKey,
   defaultColumnOrder,
   showViewLayoutControl = false,
+  keepTable = false,
   showColumnVisibility = true,
   applySavedColumnVisibility = showColumnVisibility,
 }: EditableDataTableProps<T>) {
@@ -234,7 +237,7 @@ export function EditableDataTable<T extends { [key: string]: any }>({
     return () => observer.disconnect();
   }, [isLoading]);
   const explicitLayoutMode = showViewLayoutControl ? internalLayoutMode : layoutMode;
-  const useSalesCards = isSalesTable && isCompactTableViewport;
+  const useSalesCards = isSalesTable && !keepTable && isCompactTableViewport;
   const effectiveLayoutMode = useSalesCards || (explicitLayoutMode === 'responsive' && (isCompactTableViewport || isCompactTableContainer))
     ? 'cards'
     : explicitLayoutMode;
@@ -862,7 +865,7 @@ export function EditableDataTable<T extends { [key: string]: any }>({
         <ViewportManagedTable
           columnOrderPreferenceKey={preferenceKey}
           defaultColumnOrder={defaultColumnOrder}
-          responsiveCards={!isSalesTable}
+          responsiveCards={!isSalesTable && !keepTable}
           containerClassName={
             verticalScroll
               ? 'min-w-0 max-w-none overflow-visible'

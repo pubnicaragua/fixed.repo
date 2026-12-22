@@ -1,6 +1,6 @@
 import { Table } from "@/app/components/ui/table";
 import { useState } from 'react';
-import { Bot, CalendarCheck, Compass, Gauge, Inbox, Network, Plug, Plus, Search, Table2, Tags, Target } from 'lucide-react';
+import { Bot, CalendarCheck, Compass, Download, FileSpreadsheet, Gauge, Inbox, Network, Plug, Plus, Search, Table2, Tags, Target } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
 import { Card } from '../../ui/card';
@@ -13,6 +13,8 @@ import { toast } from '../../../services/toast';
 import { HEALTH_LABEL, OPEN_STAGE_IDS, STAGES, businessLeadsService, formatMoney, formatMoneyMap, type LeadRow, type LeadStage } from '../../../services/business-leads.service';
 import { formatQuantityNumber } from '../../../utils/currency';
 import { LeadDialog } from './LeadDialog';
+import { LeadImportDialog } from './LeadImportDialog';
+import { downloadLeadsWorkbook } from './leadExcel';
 import { LeadsTable } from './LeadsTable';
 import { failure } from './leadUtils';
 import { NetworkView } from './NetworkView';
@@ -52,6 +54,9 @@ function LeadCard({ lead, canEdit, onOpen, onMove, compact }: { lead: LeadRow; c
 }
 
 /** Leads de la empresa: lo que toca atender hoy, el embudo con lo que podría representar cada uno y la red de contactos que nos acerca a nuevos clientes. */
+/** Mismo estilo de los botones principales de Ventas (como «Nuevo cliente»). */
+const ACTION_BUTTON = 'bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-4 h-10 rounded-xl gap-2 border border-primary/20';
+
 export function LeadsPanel() {
   const client = useQueryClient();
   const { canPerform } = useAuth();
@@ -62,6 +67,7 @@ export function LeadsPanel() {
   const [line, setLine] = useState('');
   const [country, setCountry] = useState('');
   const [mine, setMine] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [dialog, setDialog] = useState<{ id: string | null; stage?: LeadStage } | null>(null);
   const list = useTenantQuery(['sales', 'business-leads', search, line, country, mine], (signal) => businessLeadsService.list({ search: search || undefined, businessLine: line || undefined, country: country || undefined, owner: mine ? 'me' : undefined }, signal), { staleTime: 15_000 });
   const capabilities = useTenantQuery(['sales', 'business-leads-capabilities'], (signal) => businessLeadsService.getCapabilities(signal), { staleTime: 5 * 60_000 });
@@ -132,7 +138,11 @@ export function LeadsPanel() {
             {capabilities.data?.canManageAll && <label className="inline-flex items-center gap-1.5 text-xs font-semibold"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Solo los míos</label>}
           </>
         )}
-        {canCreate && <Button type="button" data-toolbar-role="primary" className="ml-auto" onClick={() => setDialog({ id: null })}><Plus className="mr-1.5 size-4" /> Nuevo lead</Button>}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {view === 'table' && canCreate && <Button type="button" className={ACTION_BUTTON} onClick={() => setImporting(true)}><FileSpreadsheet className="size-4" /> Carga masiva</Button>}
+          {view === 'table' && items.length > 0 && <Button type="button" className={ACTION_BUTTON} onClick={() => void downloadLeadsWorkbook(items).catch((error) => toast.error(failure(error)))}><Download className="size-4" /> Exportar</Button>}
+          {canCreate && <Button type="button" data-toolbar-role="primary" className={ACTION_BUTTON} onClick={() => setDialog({ id: null })}><Plus className="size-4" /> Nuevo lead</Button>}
+        </div>
       </div>
 
       {view === 'prospect' ? <ProspectPanel isAdmin={isAdmin} onNavigate={(next) => setView(next)} />
@@ -144,7 +154,7 @@ export function LeadsPanel() {
         : view === 'network' ? <NetworkView onOpenLead={(id) => setDialog({ id })} />
         : list.isLoading ? <Skeleton className="h-48 w-full rounded-2xl" aria-busy="true" />
         : list.isError ? <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">No se pudieron cargar los leads.</p>
-        : view === 'table' ? <LeadsTable items={items} canCreate={canCreate} canEdit={canEdit} countries={countryNames} businessLines={lines} onStageChange={move} onOpen={(id) => setDialog({ id })} onChanged={refresh} />
+        : view === 'table' ? <LeadsTable items={items} canEdit={canEdit} onStageChange={move} onOpen={(id) => setDialog({ id })} onChanged={refresh} />
         : view === 'today' ? (
           <div className="space-y-5">
             {groups.every((group) => group.rows.length === 0) ? <Card className="rounded-2xl border-dashed p-8 text-center text-sm text-muted-foreground">{summary?.total ? 'Todo al día: no hay leads atrasados, para hoy ni sin siguiente paso.' : 'Todavía no hay leads. Registra el primero apenas encuentres a alguien a quien venderle.'}</Card>
@@ -174,6 +184,7 @@ export function LeadsPanel() {
           </div>
         )}
 
+      {importing && <LeadImportDialog onClose={() => setImporting(false)} onDone={refresh} />}
       {dialog && <LeadDialog key={`${dialog.id ?? 'new'}-${dialog.stage ?? ''}`} leadId={dialog.id} businessLines={lines} initial={dialog.stage ? { stage: dialog.stage } : undefined} onClose={() => setDialog(null)} />}
     </div>
   );
