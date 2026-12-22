@@ -1,13 +1,14 @@
 import { Table } from "@/app/components/ui/table";
 import { useState } from 'react';
 import { Bot, CalendarCheck, Compass, Download, FileSpreadsheet, Gauge, Inbox, Network, Plug, Plus, Search, Table2, Tags, Target } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
 import { Card } from '../../ui/card';
 import { Input } from '../../ui/input';
 import { Skeleton } from '../../ui/skeleton';
 import { cn } from '../../ui/utils';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { useTenantQuery } from '../../../hooks/useTenantQuery';
 import { toast } from '../../../services/toast';
 import { HEALTH_LABEL, OPEN_STAGE_IDS, STAGES, businessLeadsService, formatMoney, formatMoneyMap, type LeadRow, type LeadStage } from '../../../services/business-leads.service';
@@ -54,8 +55,9 @@ function LeadCard({ lead, canEdit, onOpen, onMove, compact }: { lead: LeadRow; c
 }
 
 /** Leads de la empresa: lo que toca atender hoy, el embudo con lo que podría representar cada uno y la red de contactos que nos acerca a nuevos clientes. */
-/** Mismo estilo de los botones principales de Ventas (como «Nuevo cliente»). */
+/** El botón principal va como «Nuevo cliente»; los secundarios, como «Filtros» y «Más» del resto de Ventas. */
 const ACTION_BUTTON = 'bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase text-[10px] tracking-widest px-4 h-10 rounded-xl gap-2 border border-primary/20';
+const SECONDARY_BUTTON = 'h-10 gap-2 rounded-xl border-border/50 px-3 text-[10px] font-black uppercase tracking-widest';
 
 export function LeadsPanel() {
   const client = useQueryClient();
@@ -69,7 +71,9 @@ export function LeadsPanel() {
   const [mine, setMine] = useState(false);
   const [importing, setImporting] = useState(false);
   const [dialog, setDialog] = useState<{ id: string | null; stage?: LeadStage } | null>(null);
-  const list = useTenantQuery(['sales', 'business-leads', search, line, country, mine], (signal) => businessLeadsService.list({ search: search || undefined, businessLine: line || undefined, country: country || undefined, owner: mine ? 'me' : undefined }, signal), { staleTime: 15_000 });
+  // Se consulta al dejar de escribir y se conserva lo anterior mientras llega lo nuevo, sin parpadeos.
+  const query = useDebouncedValue(search.trim(), 300);
+  const list = useTenantQuery(['sales', 'business-leads', query, line, country, mine], (signal) => businessLeadsService.list({ search: query || undefined, businessLine: line || undefined, country: country || undefined, owner: mine ? 'me' : undefined }, signal), { staleTime: 15_000, placeholderData: keepPreviousData });
   const capabilities = useTenantQuery(['sales', 'business-leads-capabilities'], (signal) => businessLeadsService.getCapabilities(signal), { staleTime: 5 * 60_000 });
   const review = useTenantQuery(['sales', 'business-leads-review'], (signal) => businessLeadsService.listReview(signal), { staleTime: 30_000 });
   const isAdmin = Boolean(capabilities.data?.canManageAll);
@@ -139,8 +143,8 @@ export function LeadsPanel() {
           </>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {view === 'table' && canCreate && <Button type="button" className={ACTION_BUTTON} onClick={() => setImporting(true)}><FileSpreadsheet className="size-4" /> Carga masiva</Button>}
-          {view === 'table' && items.length > 0 && <Button type="button" className={ACTION_BUTTON} onClick={() => void downloadLeadsWorkbook(items).catch((error) => toast.error(failure(error)))}><Download className="size-4" /> Exportar</Button>}
+          {view === 'table' && canCreate && <Button type="button" variant="outline" className={SECONDARY_BUTTON} onClick={() => setImporting(true)}><FileSpreadsheet className="size-4" /> Carga masiva</Button>}
+          {view === 'table' && items.length > 0 && <Button type="button" variant="outline" className={SECONDARY_BUTTON} onClick={() => void downloadLeadsWorkbook(items).catch((error) => toast.error(failure(error)))}><Download className="size-4" /> Exportar</Button>}
           {canCreate && <Button type="button" data-toolbar-role="primary" className={ACTION_BUTTON} onClick={() => setDialog({ id: null })}><Plus className="size-4" /> Nuevo lead</Button>}
         </div>
       </div>
@@ -152,9 +156,9 @@ export function LeadsPanel() {
         : view === 'goals' ? <GoalsPanel isAdmin={isAdmin} />
         : view === 'connect' ? <AutomationPanel isAdmin={isAdmin} />
         : view === 'network' ? <NetworkView onOpenLead={(id) => setDialog({ id })} />
-        : list.isLoading ? <Skeleton className="h-48 w-full rounded-2xl" aria-busy="true" />
+        : list.isLoading ? <Skeleton className="h-48 w-full rounded-2xl bg-muted/50" aria-busy="true" />
         : list.isError ? <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">No se pudieron cargar los leads.</p>
-        : view === 'table' ? <LeadsTable items={items} canEdit={canEdit} onStageChange={move} onOpen={(id) => setDialog({ id })} onChanged={refresh} />
+        : view === 'table' ? <LeadsTable items={items} filtered={Boolean(query || line || country || mine)} canEdit={canEdit} onStageChange={move} onOpen={(id) => setDialog({ id })} onChanged={refresh} />
         : view === 'today' ? (
           <div className="space-y-5">
             {groups.every((group) => group.rows.length === 0) ? <Card className="rounded-2xl border-dashed p-8 text-center text-sm text-muted-foreground">{summary?.total ? 'Todo al día: no hay leads atrasados, para hoy ni sin siguiente paso.' : 'Todavía no hay leads. Registra el primero apenas encuentres a alguien a quien venderle.'}</Card>

@@ -14,13 +14,14 @@ interface TableRow extends Omit<LeadRow, 'nextActionAt'> { nextActionAt: string 
 interface Props {
   items: LeadRow[];
   canEdit: boolean;
+  filtered: boolean;
   onStageChange: (lead: LeadRow, stage: LeadStage) => Promise<void>;
   onOpen: (id: string) => void;
   onChanged: () => void;
 }
 
 /** Los leads como hoja de cálculo: se edita cada celda con un clic, se cargan en masa desde Excel. */
-export function LeadsTable({ items, canEdit, onStageChange, onOpen, onChanged }: Props) {
+export function LeadsTable({ items, filtered, canEdit, onStageChange, onOpen, onChanged }: Props) {
   const rows = useMemo<TableRow[]>(() => items.map((lead) => ({ ...lead, nextActionAt: lead.nextActionAt ? lead.nextActionAt.slice(0, 10) : '' })), [items]);
 
   const update = async (id: string | number, updates: Partial<TableRow>) => {
@@ -63,7 +64,7 @@ export function LeadsTable({ items, canEdit, onStageChange, onOpen, onChanged }:
       <p className="text-xs text-muted-foreground">Haz clic en cualquier celda para editarla; se guarda sola. Para varios a la vez, usa la carga masiva.</p>
 
       {rows.length === 0
-        ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Aún no hay leads. Crea el primero con «Nuevo lead» o usa la carga masiva.</p>
+        ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">{filtered ? 'Ningún lead coincide con la búsqueda.' : 'Aún no hay leads. Crea el primero con «Nuevo lead» o usa la carga masiva.'}</p>
         : <EditableDataTable<TableRow> preferenceKey="sales.leads" showViewLayoutControl data={rows} columns={columns} idField="id" onRowUpdate={update} canEdit={canEdit} allowInlineEditing showRowEditAction={false} layoutMode="table" keepTable actions={(row) => <SalesActionTooltip label="Abrir ficha del lead"><Button type="button" variant="ghost" size="icon" aria-label={`Ver detalle del lead ${row.company}`} onClick={() => onOpen(row.id)}><Eye className="size-4" /></Button></SalesActionTooltip>} />}
     </div>
   );
