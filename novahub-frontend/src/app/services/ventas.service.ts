@@ -673,6 +673,7 @@ export const salesReturnsService = {
   process: (id: string, idempotencyKey?: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/process`, {}, idempotencyKey),
   reject: (id: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/reject`, {}),
   delete: (id: string) => api.delete<void>(`/sales/returns/${id}`),
+  renumber: (id: string, number: string) => api.put<{ id: string; number: string }>(`/sales/returns/${id}/number`, { number }),
 };
 
 // ---- Credit Notes ----

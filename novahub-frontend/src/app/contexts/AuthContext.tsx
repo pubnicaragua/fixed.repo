@@ -146,6 +146,7 @@ export type PermissionAction =
   | 'close' | 'start' | 'lookup' | 'sync' | 'registerEvent' | 'bill' | 'closeByException' | 'reopenContainer'
   | 'confirm' | 'process' | 'pay' | 'submit' | 'apply' | 'reconcile'
   | 'assignPackages' | 'unassignPackages' | 'movePackages' | 'consolidate' | 'dispatch' | 'sendToCustoms' | 'addExpense'
+  | 'editNumber'
   | 'receive' | 'retryInventory' | 'registerInvoice' | 'cancelInvoice' | 'issue' | 'void' | 'pause' | 'resume'
   | 'reverse' | 'duplicate' | 'convert' | 'assign' | 'download'
   | 'generate' | 'send' | 'print' | 'manage' | 'viewCost' | 'viewOtherLocations'

@@ -46,6 +46,8 @@ import { normalizeSalesExtraCharges } from '../../utils/salesCharges';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { favorTerms } from '../../utils/favorTerminology';
+import { ReturnSourceInvoice } from './ReturnSourceInvoice';
+import { EditReturnNumberButton, useCanTypeReturnNumber } from './EditReturnNumberButton';
 
 const toNonNegativeQuantity = (value: string | number, max?: number) => {
   const parsed = Number(value);
@@ -210,6 +212,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const guard = useSingleFlight();
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
+  const canTypeReturnNumber = useCanTypeReturnNumber();
   const { themeConfig } = useTheme();
   const salesDraftStorageKey = getSalesEditorDraftKey('sales-return', user?.tenantId, user?.id);
   const [searchTerm, setSearchTerm] = useState('');
@@ -469,7 +472,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
         priceListId: localDoc.priceListId || undefined,
       };
       if (isCreating) {
-        const created = await salesReturnsService.create(payload);
+        const created = await salesReturnsService.create({ ...payload, number: localDoc.number?.trim() || undefined });
         if (created?.id) {
           setStatusFilter('ALL');
           setSearchTerm('');
@@ -502,7 +505,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
         total,
       };
       if (isCreating) {
-        const created = await salesReturnsService.create({ ...payload, isDiscount: true } as any);
+        const created = await salesReturnsService.create({ ...payload, isDiscount: true, number: localDoc.number?.trim() || undefined } as any);
         if (created?.id) {
           setStatusFilter('ALL');
           setSearchTerm('');
@@ -536,7 +539,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
         warehouseId: localDoc.warehouseId || null,
       };
       if (isCreating) {
-        const created = await salesReturnsService.create(payload);
+        const created = await salesReturnsService.create({ ...payload, number: localDoc.number?.trim() || undefined });
         if (created?.id) {
           setStatusFilter('ALL');
           setSearchTerm('');
@@ -747,6 +750,9 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                   <option value="COUPON">Cupón sin factura</option>
                 </select>
               </label>}
+              {isCreating && canTypeReturnNumber && <label className="block text-[10px] text-muted-foreground">Número de la nota (opcional)
+                <Input value={localDoc?.number || ''} maxLength={30} placeholder="Automático" className="mt-1 h-10 text-xs font-bold text-foreground" onChange={(event) => setLocalDoc({ ...localDoc, number: event.target.value })} />
+              </label>}
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div><p className="text-[10px] text-muted-foreground mb-1">Cliente</p>
                   <Combobox 
@@ -841,6 +847,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                 <p className="font-black uppercase tracking-widest text-primary">Cargos seleccionados</p>
                 {selectedCharges.map((charge, index) => <div key={`${charge.kind}-${charge.sourceIndex}-${index}`} className="mt-1 flex justify-between gap-3 text-muted-foreground"><span>{charge.description || (charge.kind === 'DELIVERY' ? 'Delivery' : `Coste extra ${index + 1}`)}</span><span className="shrink-0 font-black text-foreground">{formatConvertedAmount(Number(charge.amount || 0), editorCurrency, localDoc?.exchangeRate)}</span></div>)}
               </div>}
+              {!isCreating && String(localDoc?.status || '').toUpperCase() === 'APPROVED' && <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-bold text-amber-700 dark:text-amber-300">Aprobada, pero todavía sin efecto: pulsa «Aplicar» para que {isDiscount ? 'rebaje la factura' : 'genere el saldo'}.</p>}
               <p className="text-[10px] text-muted-foreground italic">{isDiscount ? 'Al aprobar y aplicar, rebaja el saldo de la factura y al cobrarla solo se pide la diferencia. No mueve inventario.' : isCoupon ? 'Al aprobar y aplicar, queda como ' + favorTerms().term + ' del cliente. Se usa al cobrar una factura eligiendo «' + favorTerms().Term + '». No mueve inventario.' : 'Al aplicar esta nota, el sistema actualiza la factura, el inventario y el saldo del cliente.'}</p>
             </CardContent>
           </Card>
@@ -959,6 +966,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
         key={detailReturn?.id || 'return-detail'}
         document={detailReturn ? buildReturnPanel(detailReturn) : null}
         entity="SALES_RETURN"
+        extraContent={detailReturn?.invoiceId ? <ReturnSourceInvoice invoiceId={detailReturn.invoiceId} /> : undefined}
         open={Boolean(detailReturn)}
         onClose={() => setDetailReturn(null)}
         onOpenDocument={() => {
@@ -967,6 +975,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
           startEdit(detailReturn.id);
         }}
         extraActions={detailReturn ? <>
+          <EditReturnNumberButton returnId={detailReturn.id} number={detailReturn.number} onSaved={() => { setDetailReturn(null); return onRefresh(); }} />
           {canPerform('SALES_RETURNS', 'approve') && String(detailReturn.status || '').toUpperCase() === 'DRAFT' && <Button type="button" className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => handleApprove(detailReturn.id)}><ShieldCheck className="mr-2 size-4" />Aprobar</Button>}
           {canPerform('SALES_RETURNS', 'process') && String(detailReturn.status || '').toUpperCase() === 'APPROVED' && <Button type="button" className="rounded-xl bg-blue-600 text-white hover:bg-blue-700" onClick={() => handleProcess(detailReturn.id)}><CheckCircle2 className="mr-2 size-4" />Aplicar</Button>}
           {canPerform('SALES_RETURNS', 'reject') && String(detailReturn.status || '').toUpperCase() === 'DRAFT' && <Button type="button" variant="outline" className="rounded-xl border-rose-500/30 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" onClick={() => { setDetailReturn(null); setPendingDeleteId(detailReturn.id); }}><XCircle className="mr-2 size-4" />Rechazar</Button>}
