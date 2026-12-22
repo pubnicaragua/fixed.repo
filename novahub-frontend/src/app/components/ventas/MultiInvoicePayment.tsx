@@ -181,9 +181,10 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
    * Si quien cobra ya había escrito un monto, ese monto se conserva como total recibido y se reparte de la más antigua
    * a la más nueva; sin monto escrito, cada factura toma todo su saldo.
    */
-  const start = (first: Invoice[], typed?: { amount: number; currency: string; method?: string; reference?: string }) => {
+  const start = (first: Invoice[], typed?: { amount: number; currency: string; method?: string; reference?: string }, carry?: { method?: string; bankAccountId?: string; reference?: string; currency?: string }) => {
     if (!first.length) return;
-    const nextCurrency = typed?.currency ? String(typed.currency) : String(first[0].currency);
+    const keptCurrency = typed?.currency || (carry?.bankAccountId ? carry.currency : '');
+    const nextCurrency = String(keptCurrency || first[0].currency);
     const tenantRateNum = Number(tenantRate) > 0 ? Number(tenantRate) : 0;
     const next: Record<string, string> = {};
     const nextModes: Record<string, Mode> = {};
@@ -197,11 +198,13 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
       nextModes[invoice.id] = value >= balance - 0.01 ? 'FULL' : 'PARTIAL';
       used = round(used + value);
     }
-    setCurrency(String(first[0].currency)); setPayCurrencyChoice(typed ? nextCurrency : ''); setRate('');
+    setCurrency(String(first[0].currency)); setPayCurrencyChoice(keptCurrency ? nextCurrency : ''); setRate('');
     setAmounts(next); setModes(nextModes); setManual({});
+    // Lo ya elegido en el pago de una factura (método, banco, referencia) no se pierde al marcar la segunda.
+    if (carry?.method && ['CASH', 'TRANSFER', 'CHECK', 'CARD', 'CUSTOMER_BALANCE'].includes(carry.method)) setMethod(carry.method);
+    setBankAccountId(carry?.bankAccountId);
+    if (carry?.reference) setReference(carry.reference);
     if (typed) {
-      if (typed.method && ['CASH', 'TRANSFER', 'CHECK', 'CARD', 'CUSTOMER_BALANCE'].includes(typed.method)) setMethod(typed.method);
-      if (typed.reference) setReference(typed.reference);
       setTotalTyped(true);
       setTotal(String(typed.amount));
     } else {

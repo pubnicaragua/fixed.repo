@@ -945,11 +945,11 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   const customerInvoices = invoices.filter((invoice) => !invoice.customerLoan);
   const customerLoans = invoices.filter((invoice) => invoice.customerLoan?.id);
 
-  const setPaymentDocument = (kind: 'invoice' | 'creditNote', id: string) => {
+  const setPaymentDocument = (kind: 'invoice' | 'creditNote', id: string, override?: Partial<ReceivedPaymentLine>) => {
     const document = kind === 'invoice'
       ? invoices.find((invoice) => invoice.id === id)
       : paymentCredits.find((credit) => credit.id === id);
-    const currentLine = paymentLines[0] || paymentLine('CASH');
+    const currentLine = { ...(paymentLines[0] || paymentLine('CASH')), ...override };
     const documentBalance = Number((document as any)?.balance ?? (document as any)?.total ?? 0);
     const isLoanPayment = kind === 'invoice' && localDoc.paymentTarget === 'LOAN';
     const sourceAmount = document
@@ -967,7 +967,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       ).toFixed(getCurrencyDecimalPlaces()))
       : 0;
     const nextLines = paymentLines.length
-      ? paymentLines.map((line, index) => index === 0 ? { ...line, amount } : line)
+      ? paymentLines.map((line, index) => index === 0 ? { ...line, ...override, amount } : line)
       : [{ ...currentLine, amount }];
     const credit = kind === 'creditNote' ? document as any : null;
     setPaymentLines(nextLines);
@@ -1044,7 +1044,9 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       if (!checked && remaining.length === 1) {
         // Al volver a una sola factura se conserva el total que el usuario había escrito.
         const keep = multi.totalTyped && Number(multi.total) > 0 ? { amount: Number(multi.total), currency: (String(multi.payCurrency).toUpperCase() === 'USD' ? 'USD' : 'NIO') as 'USD' | 'NIO' } : null;
-        multi.reset(); setPaymentDocument('invoice', remaining[0]);
+        const currency = String(multi.payCurrency).toUpperCase() === 'USD' ? 'USD' as const : 'NIO' as const;
+        const carried = { method: multi.method as ReceivedPaymentLine['method'], bankAccountId: multi.bankAccountId, reference: multi.reference, currency, exchangeRate: paymentLineRate(currency) };
+        multi.reset(); setPaymentDocument('invoice', remaining[0], carried);
         if (keep) setPaymentLines((current) => current.map((line, index) => index === 0 ? { ...line, amount: keep.amount, currency: keep.currency, exchangeRate: paymentLineRate(keep.currency) } : line));
         return;
       }
@@ -1058,7 +1060,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       if (first) {
         // Un monto distinto al que se propuso solo (saldo de la factura) es un monto escrito por el usuario: no se reemplaza.
         const typedNow = lineAmount > 0 && Math.abs(lineAmount - Number(localDoc?.amount || 0)) > 0.005;
-        multi.start([first, invoice], typedNow ? { amount: lineAmount, currency: String(firstLine?.currency || ''), method: String(firstLine?.method || ''), reference: String(firstLine?.reference || '') } : undefined);
+        multi.start([first, invoice], typedNow ? { amount: lineAmount, currency: String(firstLine?.currency || ''), method: String(firstLine?.method || ''), reference: String(firstLine?.reference || '') } : undefined, firstLine ? { method: String(firstLine.method || ''), bankAccountId: firstLine.bankAccountId, reference: String(firstLine.reference || ''), currency: String(firstLine.currency || '') } : undefined);
         setPaymentDocument('invoice', '');
         return;
       }
