@@ -27,6 +27,11 @@ const GROUP = 'pt-1 text-[10px] font-black uppercase tracking-widest text-muted-
 const searchKey = (value: string) => value.toLowerCase().replace(/[\s,]/g, '');
 const matches = (term: string, ...values: Array<string | number>) => !searchKey(term) || values.some((value) => searchKey(String(value)).includes(searchKey(term)));
 
+// Del número mayor al menor. Los documentos se comparan por su número, lleven o no prefijo («PAG-31784» y «0031636»).
+const documentSequence = (value: string) => Number(value.match(/\d+(?=\D*$)/)?.[0] || 0);
+const byNumberDesc = (left: { number: string }, right: { number: string }) =>
+  documentSequence(right.number) - documentSequence(left.number) || right.number.localeCompare(left.number, 'es', { numeric: true });
+
 interface TargetState { mode: ReconciliationMode; amount: string }
 
 export function NuevaConciliacionView({ customers, initialCustomerId, onCreated, onCancel }: {
@@ -138,9 +143,8 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
   const customerOptions = useMemo(() => customers.map((customer) => ({ value: customer.id, label: customer.name || customer.companyName || customer.id, description: customer.code || undefined })), [customers]);
   const diff = round2(summary.originsBase - summary.targetsBase);
 
-  // De mayor a menor por lo disponible o el saldo (en moneda base), no por lo digitado, para que las filas no salten.
-  const sortedAdvances = [...(data?.advances || [])].sort((left, right) => toBase(right.available, right.currency, right.exchangeRate) - toBase(left.available, left.currency, left.exchangeRate));
-  const sortedInvoices = [...(data?.invoices || [])].sort((left, right) => toBase(right.balance, right.currency, right.exchangeRate) - toBase(left.balance, left.currency, left.exchangeRate));
+  const sortedAdvances = [...(data?.advances || [])].sort(byNumberDesc);
+  const sortedInvoices = [...(data?.invoices || [])].sort(byNumberDesc);
   const selectedAdvances = sortedAdvances.filter((advance) => advances[advance.id] !== undefined);
   const freeAdvances = sortedAdvances.filter((advance) => advances[advance.id] === undefined && matches(advanceSearch, advance.number, advance.available.toFixed(2)));
   const selectedInvoices = sortedInvoices.filter((invoice) => targets[invoice.id]);
