@@ -234,13 +234,14 @@ export function HistoricalCashReport({ initialRegisterId, canExport = true }: { 
             </div>
             <div className="flex flex-wrap gap-2">
               {canExport && (
-                <PdfDownloadButton
-                  onDownload={(format) => void exportSessionDetail(format)}
-                  disabled={detailExporting}
-                  className="gap-2"
-                >
-                  <Download className="size-4" /> {detailExporting ? 'Generando…' : 'Exportar PDF'}
-                </PdfDownloadButton>
+                <>
+                  <Button type="button" variant="outline" className="gap-2" onClick={() => void exportSessionDetail('letter')} disabled={detailExporting}>
+                    <Download className="size-4" /> Descargar facturas
+                  </Button>
+                  <Button type="button" className="gap-2" onClick={() => void exportSessionDetail('roll-80')} disabled={detailExporting}>
+                    <Download className="size-4" /> Descarga gerencial
+                  </Button>
+                </>
               )}
               <Button type="button" variant="ghost" size="icon" className="text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Cerrar detalle" title="Cerrar" onClick={() => { setSessionDetail(null); setSelectedSessionId(''); }}><X className="size-4" /></Button>
             </div>
