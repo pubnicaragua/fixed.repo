@@ -17,13 +17,18 @@ import { customerDebitNotesService, type CustomerDebitNote } from '../../../serv
 import { DINICO_FORMS_FEATURE, DinicoFormButton } from './DinicoFormButton';
 import { noteFormData } from './formData';
 import { formatCurrencyAmount } from '../../../utils/currency';
+import { getInvoicePaymentPresentation, paymentMethodLabel } from '../../../utils/paymentMethods';
 
 interface Props {
-  invoice: { id?: string; number?: string; date?: string; currency?: string; customerId?: string };
+  invoice: { id?: string; number?: string; date?: string; currency?: string; customerId?: string } & Parameters<typeof getInvoicePaymentPresentation>[0];
   customer: { name?: string; address?: string; phone?: string };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** Solo el efectivo entra a caja; los demás medios entran a un banco (o a la cuenta del débito que se elija). */
+const NOTE_METHODS = ['CASH', 'CARD', 'TRANSFER', 'CHECK', 'QR', 'VOUCHER', 'OTHER'];
+const settlementFor = (method: string): 'BANK' | 'CASH' | 'RECEIVABLE' => (method === 'CASH' || method === 'RECEIVABLE' ? method : 'BANK');
 
 /**
  * Nota de débito de DINICO (p. ej. la comisión del POS que el cliente reembolsa). Se registra ya cobrada: genera el asiento
@@ -34,14 +39,18 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const { canPerform } = useAuth();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ number: '', concept: '', amount: '', date: today(), settlement: 'BANK' as 'BANK' | 'CASH' | 'RECEIVABLE', bankAccountId: '', debitAccountId: '', creditAccountId: '' });
-  const [collecting, setCollecting] = useState<{ id: string; via: 'BANK' | 'CASH'; bankAccountId: string; date: string } | null>(null);
+  const [form, setForm] = useState({ number: '', concept: '', amount: '', date: today(), method: '', bankAccountId: '', debitAccountId: '', creditAccountId: '' });
+  const [collecting, setCollecting] = useState<{ id: string; method: string; bankAccountId: string; date: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [reason, setReason] = useState('');
   const notes = useTenantQuery(['customer-debit-notes', invoice.id || ''], (signal) => customerDebitNotesService.list({ invoiceId: invoice.id }, signal), { enabled: enabled && open && Boolean(invoice.id) });
   if (!enabled) return null;
   const total = Number(form.amount) || 0;
-  const ready = total > 0 && form.concept.trim() && form.number.trim() && (form.settlement !== 'BANK' || form.bankAccountId || form.debitAccountId);
+  // Se propone el método con el que se pagó la factura; si fue mixto o a crédito, transferencia.
+  const invoicePayment = getInvoicePaymentPresentation(invoice);
+  const method = form.method || (NOTE_METHODS.includes(invoicePayment.method || '') ? String(invoicePayment.method) : 'TRANSFER');
+  const settlement = settlementFor(method);
+  const ready = total > 0 && form.concept.trim() && form.number.trim() && (settlement !== 'BANK' || form.bankAccountId || form.debitAccountId);
   const printable = (note: Pick<CustomerDebitNote, 'number' | 'date' | 'concept' | 'amount' | 'currency'>) => noteFormData('debit', {
     number: note.number, date: String(note.date).slice(0, 10), currency: note.currency || invoice.currency || 'NIO', invoice: { number: invoice.number },
     items: [{ description: note.concept, quantity: 1, unitPrice: note.amount, total: note.amount }],
@@ -51,8 +60,8 @@ export function DebitNoteButton({ invoice, customer }: Props) {
     if (!invoice.customerId) { toast.error('La factura no tiene cliente.'); return; }
     setSaving(true);
     try {
-      await customerDebitNotesService.create({ number: form.number.trim(), customerId: invoice.customerId, invoiceId: invoice.id, date: form.date, concept: form.concept.trim(), amount: total, settlement: form.settlement, bankAccountId: form.settlement === 'BANK' && !form.debitAccountId ? form.bankAccountId : undefined, debitAccountId: form.debitAccountId || undefined, creditAccountId: form.creditAccountId || undefined });
-      toast.success(form.settlement === 'RECEIVABLE' ? 'Nota de débito registrada: quedó sumada a la cartera del cliente' : 'Nota de débito registrada con su asiento');
+      await customerDebitNotesService.create({ number: form.number.trim(), customerId: invoice.customerId, invoiceId: invoice.id, date: form.date, concept: form.concept.trim(), amount: total, settlement, method: settlement === 'RECEIVABLE' ? undefined : method, bankAccountId: settlement === 'BANK' && !form.debitAccountId ? form.bankAccountId : undefined, debitAccountId: form.debitAccountId || undefined, creditAccountId: form.creditAccountId || undefined });
+      toast.success(settlement === 'RECEIVABLE' ? 'Nota de débito registrada: quedó sumada a la cartera del cliente' : 'Nota de débito registrada con su asiento');
       setForm({ ...form, number: '', concept: '', amount: '', debitAccountId: '', creditAccountId: '' });
       await invalidateTenantQueries(client);
       await notes.refetch();
@@ -61,7 +70,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const collect = async () => {
     if (!collecting) return;
     try {
-      await customerDebitNotesService.collect(collecting.id, { via: collecting.via, bankAccountId: collecting.via === 'BANK' ? collecting.bankAccountId : undefined, date: collecting.date });
+      await customerDebitNotesService.collect(collecting.id, { via: settlementFor(collecting.method) as 'BANK' | 'CASH', method: collecting.method, bankAccountId: settlementFor(collecting.method) === 'BANK' ? collecting.bankAccountId : undefined, date: collecting.date });
       toast.success('Cobro registrado y asiento generado');
       setCollecting(null);
       await invalidateTenantQueries(client);
@@ -89,8 +98,9 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                 <label className="block text-xs font-semibold">Fecha<DateField value={form.date} onChange={(date) => setForm({ ...form, date })} className="mt-1 h-9" placeholder="Fecha" title="Fecha" /></label>
                 <label className="col-span-2 block text-xs font-semibold">Concepto del cargo<Input value={form.concept} onChange={(event) => setForm({ ...form, concept: event.target.value })} className="mt-1 h-9" placeholder="Ej. Comisión por pago con tarjeta" /></label>
                 <label className="block text-xs font-semibold">Monto<Input type="number" min="0" step="0.01" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} className="mt-1 h-9"  currencyPrecision/></label>
-                <label className="block text-xs font-semibold">El cliente pagó por
-                  <NativeSelect value={form.settlement} onChange={(event) => setForm({ ...form, settlement: event.target.value as 'BANK' | 'CASH' | 'RECEIVABLE', bankAccountId: '' })} className="mt-1 h-9"><option value="BANK">Transferencia / banco</option><option value="CASH">Efectivo (caja)</option><option value="RECEIVABLE">Pendiente de cobro (suma a la cartera)</option></NativeSelect>
+                <label className="block text-xs font-semibold">Método de pago
+                  <NativeSelect value={method} onChange={(event) => setForm({ ...form, method: event.target.value, bankAccountId: '' })} className="mt-1 h-9">{NOTE_METHODS.map((value) => <option key={value} value={value}>{paymentMethodLabel(value)}</option>)}<option value="RECEIVABLE">Pendiente de cobro (suma a la cartera)</option></NativeSelect>
+                  <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Factura: {invoicePayment.methodLabel || invoicePayment.modalityLabel}</span>
                 </label>
               </div>
               <div className="grid grid-cols-2 gap-2 rounded-lg border border-dashed border-border/60 p-2">
@@ -98,7 +108,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                 <AccountingAccountSelect searchable label="Cuenta del débito" required={false} placeholder="Predeterminada" value={form.debitAccountId} onChange={(debitAccountId) => setForm({ ...form, debitAccountId })} />
                 <AccountingAccountSelect searchable label="Cuenta del crédito" required={false} placeholder="Predeterminada" value={form.creditAccountId} onChange={(creditAccountId) => setForm({ ...form, creditAccountId })} />
               </div>
-              {form.settlement === 'BANK' && !form.debitAccountId && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={form.bankAccountId} onChange={(bankAccountId) => setForm({ ...form, bankAccountId })} label="Banco donde entró la transferencia" required />}
+              {settlement === 'BANK' && !form.debitAccountId && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={form.bankAccountId} onChange={(bankAccountId) => setForm({ ...form, bankAccountId })} label="Banco donde entró el pago" required />}
               <Button type="button" onClick={() => void save()} disabled={saving || !ready}>{saving ? 'Registrando…' : 'Registrar nota de débito'}</Button>
             </div>
           )}
@@ -112,13 +122,13 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                     {note.pendingCollection && canPerform('SALES_CREDIT_NOTES', 'create') && (
                       collecting?.id === note.id ? (
                         <div className="flex w-full flex-wrap items-end gap-2">
-                          <NativeSelect value={collecting.via} onChange={(event) => setCollecting({ ...collecting, via: event.target.value as 'BANK' | 'CASH', bankAccountId: '' })} className="h-8 w-40"><option value="BANK">Transferencia / banco</option><option value="CASH">Efectivo (caja)</option></NativeSelect>
-                          {collecting.via === 'BANK' && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={collecting.bankAccountId} onChange={(bankAccountId) => setCollecting({ ...collecting, bankAccountId })} label="Banco" required />}
+                          <NativeSelect value={collecting.method} onChange={(event) => setCollecting({ ...collecting, method: event.target.value, bankAccountId: '' })} className="h-8 w-40">{NOTE_METHODS.map((value) => <option key={value} value={value}>{paymentMethodLabel(value)}</option>)}</NativeSelect>
+                          {settlementFor(collecting.method) === 'BANK' && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={collecting.bankAccountId} onChange={(bankAccountId) => setCollecting({ ...collecting, bankAccountId })} label="Banco" required />}
                           <DateField value={collecting.date} onChange={(date) => setCollecting({ ...collecting, date })} className="h-8 w-36" placeholder="Fecha" title="Fecha del cobro" />
-                          <Button type="button" size="sm" disabled={collecting.via === 'BANK' && !collecting.bankAccountId} onClick={() => void collect()}>Confirmar cobro</Button>
+                          <Button type="button" size="sm" disabled={settlementFor(collecting.method) === 'BANK' && !collecting.bankAccountId} onClick={() => void collect()}>Confirmar cobro</Button>
                           <Button type="button" size="sm" variant="outline" onClick={() => setCollecting(null)}>Cancelar</Button>
                         </div>
-                      ) : <Button type="button" size="sm" variant="outline" onClick={() => setCollecting({ id: note.id, via: 'BANK', bankAccountId: '', date: today() })}>Registrar cobro</Button>
+                      ) : <Button type="button" size="sm" variant="outline" onClick={() => setCollecting({ id: note.id, method, bankAccountId: '', date: today() })}>Registrar cobro</Button>
                     )}
                     <DinicoFormButton kind="note" data={printable(note)} />
                     {canPerform('SALES_CREDIT_NOTES', 'cancel') && <><Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motivo" className="h-8 w-32" /><Button type="button" size="sm" variant="outline" onClick={() => void cancel(note)}>Anular</Button></>}
