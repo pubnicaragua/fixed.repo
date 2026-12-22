@@ -3,6 +3,12 @@ import { SOURCE_WORDS, parseMoney, plain } from './leadUtils';
 
 export const TEMPLATE_SHEET = 'Leads';
 const CURRENCIES = ['USD', 'NIO', 'EUR'];
+/** Cómo se escribe cada moneda en la práctica (sin acentos y en minúsculas). */
+const CURRENCY_WORDS: Record<string, string> = {
+  usd: 'USD', 'us$': 'USD', 'u$s': 'USD', $: 'USD', dolar: 'USD', dolares: 'USD', dollar: 'USD', dollars: 'USD',
+  nio: 'NIO', 'c$': 'NIO', cordoba: 'NIO', cordobas: 'NIO',
+  eur: 'EUR', '€': 'EUR', euro: 'EUR', euros: 'EUR',
+};
 
 /** Una sola definición de columnas para la plantilla, la exportación y la lectura del archivo. */
 const COLUMNS: Array<{ field: keyof LeadInput; header: string; width: number; help: string }> = [
@@ -146,8 +152,8 @@ export function readLeadRows(rows: unknown[][]): SheetLead[] {
         if (!stage) problems.push(`Etapa desconocida: «${text}».`);
         else lead.stage = stage.id;
       } else if (field === 'currency') {
-        const currency = text.toUpperCase().replace('C$', 'NIO').replace('$', 'USD');
-        if (!CURRENCIES.includes(currency)) problems.push('La moneda debe ser USD, NIO o EUR.');
+        const currency = CURRENCY_WORDS[plain(text).replace(/\.$/, '')];
+        if (!currency) problems.push(`Moneda desconocida: «${text}». Usa USD, NIO o EUR.`);
         else lead.currency = currency;
       } else if (DATE_FIELDS.includes(field)) {
         const date = toDate(raw);
