@@ -1,5 +1,6 @@
 import { previewExcelFile } from './filePreview';
-import { formatDateOnly } from './dateFormat';
+import { resolvePdfLogo } from './export-utils';
+import { currencyName, shortDate, statementMoney } from './customerStatementReport';
 import { favorTerms } from './favorTerminology';
 import { paymentMethodLabel } from './paymentMethods';
 import { getCurrencyDecimalPlaces } from './currency';
@@ -9,6 +10,7 @@ import { getAdvanceAvailable } from '../components/ventas/ApplyAdvanceDialog';
 import type { PaymentReceived } from '../types';
 
 export interface PaymentExportRow {
+  /** Fecha civil AAAA-MM-DD: ordena y se imprime como dd/mm/aaaa. */
   date: string;
   number: string;
   customer: string;
@@ -27,14 +29,18 @@ export interface PaymentExportRow {
 }
 
 export interface PaymentExportOptions {
+  tenantName: string;
+  tenantLogo?: string | null;
+  userName?: string;
+  dateFrom?: string;
+  dateTo?: string;
   filtersSummary?: string;
-  companyName?: string;
 }
 
-const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const round = (value: number) => Number(value.toFixed(getCurrencyDecimalPlaces()));
-const fileStamp = () => new Date().toISOString().slice(0, 10);
-const generatedAt = () => new Date().toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' });
+const today = () => new Date().toISOString().slice(0, 10);
+const stamp = (userName?: string) => `${userName ? `${userName} · ` : ''}${new Date().toLocaleString('es-NI')}`;
+const normalizeName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))].join(', ');
 const methodOf = (payment: PaymentReceived) => String(payment.method || '').toUpperCase();
 
@@ -54,7 +60,7 @@ export function buildPaymentExportRows(receipts: PaymentReceived[], baseCurrency
     const sum = (list: PaymentReceived[]) => round(list.reduce((total, part) => total + amountOf(part), 0));
     const withholding = live.filter((part) => methodOf(part) === 'WITHHOLDING');
     const received = live.filter((part) => methodOf(part) !== 'WITHHOLDING');
-    const text = (value: number) => `${currency} ${money(value)}`;
+    const text = (value: number) => statementMoney(value, currency);
 
     const applications = receiptApplications(received, (part) =>
       live.some((other) => other.settlesInvoice === true && (other.invoiceId || other.creditNoteId) === (part.invoiceId || part.creditNoteId)) || (parts.length === 1 && (receipt as any).concept === 'CANCELA') ? 'CANCELA' : 'ABONA', amountOf);
@@ -68,7 +74,7 @@ export function buildPaymentExportRows(receipts: PaymentReceived[], baseCurrency
       ? [`Préstamo ${loanNumber}: ${text(sum(received))}`]
       : applications.map((item) => `${item.number} (${item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}) ${text(round(item.amount))}`);
     if (generalBalance > 0) lines.push(`Saldo general ${text(generalBalance)}`);
-    if (advance > 0) lines.push(`${favorTerms().Term} ${text(advance)}${!voided && receipt.isActive !== false && available < advance ? ` (disponible ${money(available)})` : ''}`);
+    if (advance > 0) lines.push(`${favorTerms().Term} ${text(advance)}${!voided && receipt.isActive !== false && available < advance ? ` (disponible ${text(available)})` : ''}`);
 
     const types: string[] = [];
     if (loanNumber) types.push('Préstamo');
@@ -81,9 +87,9 @@ export function buildPaymentExportRows(receipts: PaymentReceived[], baseCurrency
       .map((line) => line.slice(line.indexOf('Anulado:')).trim());
 
     return {
-      date: formatDateOnly(receipt.date),
+      date: String(receipt.date || '').slice(0, 10),
       number: displayReceiptNumber(String(receipt.number || '')),
-      customer: receipt.customer?.name || (voided ? '' : 'Cliente'),
+      customer: receipt.customer?.name || (voided ? 'Números anulados' : 'Sin cliente'),
       currency,
       amount: voided ? 0 : sum(received),
       favorUsed: voided ? 0 : sum(received.filter((part) => methodOf(part) === 'CUSTOMER_BALANCE')),
@@ -100,94 +106,178 @@ export function buildPaymentExportRows(receipts: PaymentReceived[], baseCurrency
   });
 }
 
-/** Totales por moneda. El saldo a favor aplicado se descuenta del dinero recibido para no contarlo dos veces. */
-function totalsByCurrency(rows: PaymentExportRow[]) {
-  const groups = new Map<string, { currency: string; count: number; amount: number; favorUsed: number; withheld: number }>();
-  for (const row of rows) {
-    const group = groups.get(row.currency) || { currency: row.currency, count: 0, amount: 0, favorUsed: 0, withheld: 0 };
-    group.count += 1; group.amount += row.amount; group.favorUsed += row.favorUsed; group.withheld += row.withheld;
-    groups.set(row.currency, group);
-  }
-  return [...groups.values()].map((group) => ({ ...group, received: group.amount - group.favorUsed }));
+type Currency = { currency: string; rows: PaymentExportRow[]; amount: number; favorUsed: number };
+type CustomerGroup = { name: string; currencies: Currency[] };
+
+function currenciesOf(rows: PaymentExportRow[]): Currency[] {
+  const groups = new Map<string, PaymentExportRow[]>();
+  rows.forEach((row) => groups.set(row.currency, [...(groups.get(row.currency) || []), row]));
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, list]) => ({
+    currency,
+    rows: [...list].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number, 'es', { numeric: true })),
+    amount: round(list.reduce((total, row) => total + row.amount, 0)),
+    favorUsed: round(list.reduce((total, row) => total + row.favorUsed, 0)),
+  }));
 }
 
-const totalNote = (group: ReturnType<typeof totalsByCurrency>[number]) => group.favorUsed > 0
-  ? `Sin contar ${money(group.favorUsed)} aplicados desde ${favorTerms().term}`
-  : '';
-
-const HEADERS = ['Fecha', 'Recibo', 'Cliente', 'Moneda', 'Monto', 'Retención', 'Tipo', 'Aplicado a', 'Método', 'Banco', 'Referencia', 'Estado'];
-
-export async function exportPaymentsExcel(rows: PaymentExportRow[], options: PaymentExportOptions = {}) {
-  const ExcelJS = (await import('exceljs')).default;
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Pagos recibidos', { views: [{ state: 'frozen', ySplit: 4 }] });
-  sheet.mergeCells(1, 1, 1, HEADERS.length);
-  sheet.getCell(1, 1).value = `${options.companyName ? `${options.companyName} · ` : ''}PAGOS RECIBIDOS`;
-  sheet.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true };
-  sheet.mergeCells(2, 1, 2, HEADERS.length);
-  sheet.getCell(2, 1).value = `${rows.length} recibo${rows.length === 1 ? '' : 's'} · Generado ${generatedAt()}${options.filtersSummary ? ` · ${options.filtersSummary}` : ''}`;
-  sheet.getCell(2, 1).font = { name: 'Arial', size: 9, color: { argb: 'FF555555' } };
-  const head = sheet.getRow(4);
-  HEADERS.forEach((header, index) => {
-    const cell = head.getCell(index + 1);
-    cell.value = header;
-    cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
-    cell.alignment = { vertical: 'middle', horizontal: index === 4 || index === 5 ? 'right' : 'left' };
-  });
-  [12, 14, 32, 9, 15, 12, 20, 46, 16, 28, 18, 24].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
+/** Cliente por cliente, como el estado de cuenta: fichas con el mismo nombre son un solo cliente. */
+export function groupPaymentRows(rows: PaymentExportRow[]): CustomerGroup[] {
+  const byName = new Map<string, { name: string; rows: PaymentExportRow[] }>();
   rows.forEach((row) => {
-    const line = sheet.addRow([row.date, row.number, row.customer, row.currency, row.amount, row.withheld, row.type, row.appliedTo, row.method, row.bank, row.reference, row.status]);
-    line.font = { name: 'Arial', size: 10 };
-    line.alignment = { vertical: 'top', wrapText: true };
-    [5, 6].forEach((col) => { line.getCell(col).numFmt = '#,##0.00'; });
+    const key = normalizeName(row.customer);
+    const found = byName.get(key) || { name: row.customer, rows: [] };
+    found.rows.push(row);
+    byName.set(key, found);
   });
-  totalsByCurrency(rows).forEach((group) => {
-    const line = sheet.addRow([`TOTAL ${group.currency}`, `${group.count} recibo${group.count === 1 ? '' : 's'}`, '', group.currency, group.received, group.withheld, '', totalNote(group)]);
-    line.font = { name: 'Arial', size: 10, bold: true };
-    for (let col = 1; col <= HEADERS.length; col += 1) line.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE5E7EB' } };
-    [5, 6].forEach((col) => { line.getCell(col).numFmt = '#,##0.00'; });
-  });
-  sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `pagos_recibidos_${fileStamp()}.xlsx`);
+  // Los números anulados sin cliente van al final.
+  const last = (name: string) => Number(name === 'Números anulados');
+  return [...byName.values()].sort((a, b) => last(a.name) - last(b.name) || a.name.localeCompare(b.name, 'es'))
+    .map((item) => ({ name: item.name, currencies: currenciesOf(item.rows) }));
 }
 
-export async function exportPaymentsPdf(rows: PaymentExportRow[], options: PaymentExportOptions = {}) {
+/** «Aplicado a» junta los documentos, el anticipo, la retención y, si se anuló, el motivo. */
+const detailOf = (row: PaymentExportRow) => [
+  row.status === 'Vigente' ? '' : row.status,
+  row.appliedTo,
+  row.withheld > 0 ? `Retención ${statementMoney(row.withheld, row.currency)}` : '',
+].filter(Boolean).join('\n') || row.type;
+
+const titleOf = ({ dateFrom, dateTo }: PaymentExportOptions) => {
+  if (dateFrom && dateTo) return dateFrom === dateTo ? `PAGOS RECIBIDOS DEL ${shortDate(dateFrom)}` : `PAGOS RECIBIDOS DEL ${shortDate(dateFrom)} AL ${shortDate(dateTo)}`;
+  if (dateFrom) return `PAGOS RECIBIDOS DESDE ${shortDate(dateFrom)}`;
+  return `PAGOS RECIBIDOS AL ${shortDate(dateTo || today())}`;
+};
+
+/** Filas de cierre: el saldo a favor aplicado se resta para no contar dos veces el mismo dinero. */
+const totalLines = (group: Currency, label = 'Totales'): Array<[string, number]> => group.favorUsed > 0
+  ? [[label, group.amount], [`Menos ${favorTerms().term} aplicado`, -group.favorUsed], ['Dinero recibido', round(group.amount - group.favorUsed)]]
+  : [[label, group.amount]];
+
+const HEAD = ['Fecha', 'Recibo', 'Aplicado a', 'Método', 'Banco', 'Referencia', 'Monto'];
+
+export async function exportPaymentsPdf(rows: PaymentExportRow[], options: PaymentExportOptions) {
   const [{ jsPDF }, autoTableModule, { previewPdfFile }] = await Promise.all([import('jspdf'), import('jspdf-autotable'), import('./filePreview')]);
-  const autoTable = ((autoTableModule as { default?: unknown }).default || autoTableModule) as (doc: unknown, config: unknown) => void;
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const width = doc.internal.pageSize.getWidth();
-  const height = doc.internal.pageSize.getHeight();
-  const margin = 8;
+  const autoTable: any = (autoTableModule as any).default || autoTableModule;
+  const W = 216; const H = 279; const M = 12; const TOP = 30;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [W, H] });
+  const logo = await resolvePdfLogo(options.tenantLogo).catch(() => '');
+
   const header = () => {
-    doc.setTextColor(17, 17, 17); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
-    doc.text(`${options.companyName ? `${options.companyName} · ` : ''}PAGOS RECIBIDOS`, margin, 12);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90);
-    doc.text(`${rows.length} recibo${rows.length === 1 ? '' : 's'} · Generado ${generatedAt()}`, width - margin, 12, { align: 'right' });
-    if (options.filtersSummary) doc.text(options.filtersSummary, margin, 17, { maxWidth: width - 2 * margin });
+    if (logo) {
+      try {
+        const size = doc.getImageProperties(logo);
+        const scale = Math.min(34 / size.width, 16 / size.height);
+        doc.addImage(logo, size.fileType, M, 6 + (16 - size.height * scale) / 2, size.width * scale, size.height * scale);
+      } catch { /* logo ilegible: queda solo el nombre de la empresa */ }
+    }
+    doc.setTextColor(30, 41, 59); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text(options.tenantName, W / 2 + 10, 12, { align: 'center' });
+    doc.setFontSize(10); doc.text(titleOf(options), W / 2 + 10, 18, { align: 'center' });
+    if (options.filtersSummary) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.text(options.filtersSummary, W / 2 + 10, 23, { align: 'center', maxWidth: 140 }); }
   };
-  autoTable(doc, {
-    startY: 22,
-    margin: { left: margin, right: margin, top: 22, bottom: 12 },
-    head: [['Fecha', 'Recibo', 'Cliente', 'Mon.', 'Monto', 'Retención', 'Aplicado a', 'Método', 'Banco', 'Referencia']],
-    body: [
-      ...rows.map((r) => [r.date, r.number, r.customer, r.currency, money(r.amount), r.withheld ? money(r.withheld) : '',
-        r.status === 'Vigente' ? r.appliedTo : `${r.status}\n${r.appliedTo}`, r.method, r.bank, r.reference]),
-      ...totalsByCurrency(rows).map((group) => [`TOTAL ${group.currency}`, `${group.count} rec.`, '', group.currency, money(group.received), group.withheld ? money(group.withheld) : '', totalNote(group), '', '', '']),
-    ],
-    styles: { fontSize: 7.5, cellPadding: 1.4, textColor: [30, 30, 30], overflow: 'linebreak', valign: 'top' },
-    headStyles: { fillColor: [31, 41, 55], textColor: 255, fontStyle: 'bold' },
-    alternateRowStyles: { fillColor: [245, 245, 245] },
-    columnStyles: { 0: { cellWidth: 17 }, 1: { cellWidth: 19 }, 2: { cellWidth: 40 }, 3: { cellWidth: 10 }, 4: { cellWidth: 23, halign: 'right' }, 5: { cellWidth: 17, halign: 'right' }, 6: { cellWidth: 70 }, 7: { cellWidth: 22 }, 8: { cellWidth: 35 } },
-    didParseCell: (data: { section: string; row: { index: number }; cell: { styles: { fontStyle: string; fillColor: number[] } } }) => {
-      if (data.section === 'body' && data.row.index >= rows.length) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [229, 231, 235]; }
-    },
-    didDrawPage: header,
+
+  let y = TOP;
+  const ensureSpace = (needed: number) => { if (y + needed > H - 16) { doc.addPage([W, H], 'portrait'); header(); y = TOP; } };
+  const table = (body: any[][], totals: number, head = true) => {
+    autoTable(doc, {
+      startY: y, margin: { left: M, right: M, top: TOP, bottom: 16 },
+      head: head ? [HEAD] : undefined,
+      body,
+      theme: 'plain',
+      rowPageBreak: 'avoid',
+      styles: { fontSize: 7.5, cellPadding: { top: 1, bottom: 1, left: 1.2, right: 1.2 }, textColor: [30, 41, 59], overflow: 'linebreak', valign: 'top' },
+      headStyles: { fontStyle: 'bold', lineWidth: { bottom: 0.3 }, lineColor: [30, 41, 59] },
+      columnStyles: { 0: { cellWidth: 17 }, 1: { cellWidth: 18 }, 2: { cellWidth: 61 }, 3: { cellWidth: 21 }, 4: { cellWidth: 29 }, 5: { cellWidth: 23 }, 6: { cellWidth: 23, halign: 'right', fontStyle: 'bold' } },
+      didParseCell: (data: any) => {
+        if (data.section === 'head' && data.column.index === 6) data.cell.styles.halign = 'right';
+        const first = body.length - totals;
+        if (data.section === 'body' && data.row.index >= first) {
+          data.cell.styles.fontStyle = 'bold';
+          if (data.row.index === first) { data.cell.styles.lineWidth = { top: 0.3 }; data.cell.styles.lineColor = [30, 41, 59]; }
+        }
+      },
+      didDrawPage: () => header(),
+    });
+    y = (doc as any).lastAutoTable.finalY + 5;
+  };
+  const totalRows = (group: Currency, label?: string) => totalLines(group, label).map(([text, value]) => [
+    { content: text, colSpan: 6, styles: { halign: 'right' } }, statementMoney(value, group.currency),
+  ]);
+
+  header();
+  groupPaymentRows(rows).forEach((customer) => {
+    ensureSpace(34);
+    doc.setTextColor(30, 41, 59); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text(customer.name, M, y); y += 4;
+    customer.currencies.forEach((group) => {
+      ensureSpace(24);
+      doc.setTextColor(30, 41, 59); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text(currencyName(group.currency), M, y + 1); y += 2.5;
+      const totals = totalRows(group);
+      table([...group.rows.map((row) => [shortDate(row.date), row.number, detailOf(row), row.method, row.bank, row.reference, statementMoney(row.amount, row.currency)]), ...totals], totals.length);
+    });
+    y += 2;
   });
+  currenciesOf(rows).forEach((group) => {
+    ensureSpace(24);
+    const totals = totalRows(group, `TOTAL GENERAL ${currencyName(group.currency)}`);
+    table(totals, totals.length, false);
+  });
+
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page += 1) {
-    doc.setPage(page); doc.setFontSize(7.5); doc.setTextColor(110, 110, 110);
-    doc.text(`Página ${page} de ${pages}`, width - margin, height - 5, { align: 'right' });
+    doc.setPage(page); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100, 116, 139);
+    doc.text(stamp(options.userName), M, H - 8); doc.text(`Página ${page} de ${pages}`, W - M, H - 8, { align: 'right' });
   }
-  previewPdfFile(doc.output('blob'), `pagos_recibidos_${fileStamp()}.pdf`);
+  previewPdfFile(doc.output('blob'), `pagos_recibidos_${today()}.pdf`);
+}
+
+/** Lo mismo en Excel: una hoja, cliente por cliente y moneda por moneda, con totales por fórmula. */
+export async function exportPaymentsExcel(rows: PaymentExportRow[], options: PaymentExportOptions) {
+  const ExcelJS = (await import('exceljs')).default;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Pagos recibidos');
+  sheet.columns = [12, 14, 52, 18, 28, 18, 18].map((width) => ({ width }));
+  const logo = await resolvePdfLogo(options.tenantLogo).catch(() => '');
+  const extension = /^data:image\/(png|jpe?g)/i.exec(logo)?.[1].toLowerCase().replace('jpg', 'jpeg');
+  if (extension) sheet.addImage(workbook.addImage({ base64: logo, extension: extension as 'png' | 'jpeg' }), { tl: { col: 5, row: 0 }, ext: { width: 110, height: 48 } });
+  const add = (values: unknown[], bold = false, size = 10) => {
+    const line = sheet.addRow(values);
+    line.font = { name: 'Arial', size, bold };
+    line.alignment = { vertical: 'top', wrapText: values.length > 1 };
+    return line;
+  };
+  add([options.tenantName], true, 14);
+  add([titleOf(options)], true);
+  if (options.filtersSummary) add([options.filtersSummary]);
+  add([stamp(options.userName)]);
+
+  const grand = new Map<string, string[]>();
+  groupPaymentRows(rows).forEach((customer) => {
+    sheet.addRow([]);
+    add([customer.name], true, 11);
+    customer.currencies.forEach((group) => {
+      add([currencyName(group.currency)], true);
+      const head = add(HEAD, true);
+      head.eachCell((cell) => { cell.border = { bottom: { style: 'thin' } }; });
+      const first = head.number + 1;
+      group.rows.forEach((row) => add([shortDate(row.date), row.number, detailOf(row), row.method, row.bank, row.reference, row.amount]).getCell(7).numFmt = '#,##0.00');
+      const last = head.number + group.rows.length;
+      totalLines(group).forEach(([label, value], index, all) => {
+        const formula = index === 0 ? `SUM(G${first}:G${last})` : index === all.length - 1 ? `G${last + 1}+G${last + 2}` : null;
+        const line = add(['', '', '', '', '', label, formula ? { formula, result: value } : value], true);
+        line.getCell(7).numFmt = '#,##0.00';
+        if (index === 0) grand.set(group.currency, [...(grand.get(group.currency) || []), `G${line.number}`]);
+      });
+    });
+  });
+  sheet.addRow([]);
+  currenciesOf(rows).forEach((group) => {
+    const cells = grand.get(group.currency) || [];
+    totalLines(group, 'TOTAL GENERAL').forEach(([label, value], index, all) => {
+      const at = sheet.rowCount + 1;
+      // Excel admite hasta 255 argumentos por SUM: con muchos clientes la suma va en cadena.
+      const formula = index === 0 ? cells.join('+') : index === all.length - 1 ? `G${at - 2}+G${at - 1}` : '';
+      add(['', '', '', '', currencyName(group.currency), label, formula && formula.length < 8000 ? { formula, result: value } : value], true).getCell(7).numFmt = '#,##0.00';
+    });
+  });
+  sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `pagos_recibidos_${today()}.xlsx`);
 }

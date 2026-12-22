@@ -564,10 +564,10 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       const sourceText = paymentSources.find((option) => option.value === paymentSource)?.label || paymentSource;
       const filtersSummary = [
         paymentSource !== 'ALL' ? `Origen: ${sourceText}` : '',
-        dateFrom || dateTo ? `Fechas: ${dateFrom || '…'} a ${dateTo || '…'}` : '',
         searchTerm ? `Búsqueda: ${searchTerm}` : '',
       ].filter(Boolean).join(' · ');
-      if (format === 'excel') await exportPaymentsExcel(exportRows, { filtersSummary }); else await exportPaymentsPdf(exportRows, { filtersSummary });
+      const options = { tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', userName: user?.name, dateFrom, dateTo, filtersSummary };
+      if (format === 'excel') await exportPaymentsExcel(exportRows, options); else await exportPaymentsPdf(exportRows, options);
       toast.success(`${exportRows.length} recibo${exportRows.length === 1 ? '' : 's'} exportado${exportRows.length === 1 ? '' : 's'}.`);
       setExportDialogOpen(false);
     } catch (error) {
