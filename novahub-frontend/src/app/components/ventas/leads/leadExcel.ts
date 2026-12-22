@@ -103,6 +103,21 @@ export async function downloadLeadsWorkbook(leads: LeadRow[] = []) {
 
 export interface SheetLead { row: number; lead: LeadInput; problems: string[] }
 
+/** Columnas de la vista previa: las de la plantilla que traen algún dato, con el texto tal como se entiende. */
+export function previewColumns(items: SheetLead[]) {
+  return COLUMNS.filter((column) => column.field === 'company' || items.some((item) => (item.lead as Record<string, unknown>)[column.field] !== undefined)).map((column) => ({
+    header: column.header.replace(' *', ''),
+    text: (lead: LeadInput): string => {
+      const value = (lead as Record<string, unknown>)[column.field];
+      if (value === undefined || value === null) return '';
+      if (column.field === 'source') return SOURCE_LABEL[value as LeadSource] ?? String(value);
+      if (column.field === 'stage') return STAGES.find((stage) => stage.id === value)?.label ?? String(value);
+      if (DATE_FIELDS.includes(column.field)) return String(value).split('-').reverse().join('/');
+      return String(value);
+    },
+  }));
+}
+
 const headerKey = (value: unknown) => plain(String(value ?? '').replace(/[*%]/g, ''));
 
 /** Fecha como aaaa-mm-dd a partir de una celda de fecha o de texto dd/mm/aaaa. */

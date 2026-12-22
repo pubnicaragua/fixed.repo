@@ -6,11 +6,13 @@ import { toast } from '../../../services/toast';
 import { businessLeadsService } from '../../../services/business-leads.service';
 import { parseSpreadsheetInWorker } from '../../../utils/import-spreadsheet';
 import { formatQuantityNumber } from '../../../utils/currency';
-import { TEMPLATE_SHEET, downloadLeadsWorkbook, readLeadRows, type SheetLead } from './leadExcel';
+import { TEMPLATE_SHEET, downloadLeadsWorkbook, previewColumns, readLeadRows, type SheetLead } from './leadExcel';
 import { failure } from './leadUtils';
 
 const BATCH = 50;
 const MAX_ROWS = 2000;
+/** Celda de la vista previa: cuadrícula como la de una hoja de cálculo. */
+const cell = 'border-b border-r border-border px-2 py-1.5';
 
 /** Carga masiva: descargar la plantilla, llenarla, revisar lo que se leyó y cargarlo por tandas. */
 export function LeadImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -21,6 +23,7 @@ export function LeadImportDialog({ onClose, onDone }: { onClose: () => void; onD
   const busy = progress !== null;
   const ready = items.filter((item) => item.problems.length === 0);
   const withProblems = items.length - ready.length;
+  const columns = previewColumns(items);
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
@@ -60,7 +63,7 @@ export function LeadImportDialog({ onClose, onDone }: { onClose: () => void; onD
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle className="nh-module-title">Carga masiva de leads</DialogTitle>
           <DialogDescription>Descarga la plantilla, llénala y súbela. Antes de cargar verás lo que se leyó. Solo «Empresa» es obligatoria.</DialogDescription>
@@ -80,14 +83,17 @@ export function LeadImportDialog({ onClose, onDone }: { onClose: () => void; onD
         {items.length > 0 && (
           <>
             <p className="text-sm" role="status">{formatQuantityNumber(ready.length)} listo{ready.length === 1 ? '' : 's'} para cargar{withProblems ? ` · ${formatQuantityNumber(withProblems)} con errores (no se cargan)` : ''}.</p>
-            <div className="max-h-72 overflow-auto rounded-xl border border-border/60">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-muted"><tr>{['Fila', 'Empresa', 'Contacto', 'Teléfono', 'Revisión'].map((title) => <th key={title} className="px-2.5 py-2 font-bold">{title}</th>)}</tr></thead>
+            <div className="max-h-[50vh] overflow-auto rounded-md border border-border" tabIndex={0} role="region" aria-label="Vista previa del archivo">
+              <table data-responsive-cards="false" className="w-max min-w-full border-separate border-spacing-0 text-xs">
+                <thead>
+                  <tr>{['Fila', 'Revisión', ...columns.map((column) => column.header)].map((title) => <th key={title} scope="col" className={`sticky top-0 z-10 whitespace-nowrap bg-muted text-left font-bold ${cell}`}>{title}</th>)}</tr>
+                </thead>
                 <tbody>
                   {[...items].sort((a, b) => Number(b.problems.length > 0) - Number(a.problems.length > 0) || a.row - b.row).slice(0, 200).map((item) => (
-                    <tr key={item.row} className="border-t border-border/40">
-                      <td className="px-2.5 py-1.5">{item.row}</td><td className="px-2.5 py-1.5">{item.lead.company ?? '—'}</td><td className="px-2.5 py-1.5">{item.lead.contactName ?? '—'}</td><td className="px-2.5 py-1.5">{item.lead.phone ?? '—'}</td>
-                      <td className={`px-2.5 py-1.5 ${item.problems.length ? 'text-destructive' : 'text-muted-foreground'}`}>{item.problems.join(' ') || 'Lista'}</td>
+                    <tr key={item.row} className={item.problems.length ? 'bg-destructive/5' : 'hover:bg-muted/40'}>
+                      <td className={`bg-muted/50 text-center tabular-nums text-muted-foreground ${cell}`}>{item.row}</td>
+                      <td className={`${cell} ${item.problems.length ? 'min-w-56 text-destructive' : 'whitespace-nowrap text-muted-foreground'}`}>{item.problems.join(' ') || 'Lista'}</td>
+                      {columns.map((column) => <td key={column.header} className={`max-w-64 truncate whitespace-nowrap ${cell}`} title={column.text(item.lead)}>{column.text(item.lead)}</td>)}
                     </tr>
                   ))}
                 </tbody>
