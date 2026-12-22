@@ -26,6 +26,7 @@ const ACCOUNTING_OPERATION_LABELS: Record<string, string> = {
   payroll: 'la nómina',
   customerLoan: 'el desembolso o cobro del préstamo',
   creditNote: 'la nota de crédito de venta',
+  debitNote: 'la nota de débito de venta',
   saleReturn: 'la devolución de venta',
   financialIncome: 'el ingreso financiero',
   financialExpense: 'el gasto financiero',

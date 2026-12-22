@@ -40,6 +40,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings'
 import { todayIso } from '../../utils/dateFormat'
 import { formatCurrencyAmount, formatQuantityNumber } from '../../utils/currency'
+import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures'
 import { isEnterpriseModuleInFamily } from '../../constants/enterpriseModules'
 
 const INDUSTRIES = [
@@ -262,6 +263,15 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
     ],
   },
   {
+    id: 'debitNote', label: 'Notas de Débito', icon: FileText,
+    description: 'Cargo al cliente → CxC, caja o banco contra la cuenta del cargo. Los campos sin cuenta usan las de Ventas y Cobros (el cargo, la de Gastos Bancarios).',
+    fields: [
+      { key: 'receivable', label: 'Cuenta por Cobrar', side: 'both', description: 'Se debita cuando la nota queda en cartera y se acredita al cobrarla', defaultCode: '1100', defaultName: 'Cuentas por Cobrar', defaultType: 'ASSET' },
+      { key: 'cash', label: 'Efectivo / Caja', side: 'debit', description: 'Se debita cuando la nota se cobra en efectivo. Por transferencia se usa la cuenta del banco.', defaultCode: '1000', defaultName: 'Caja y Bancos', defaultType: 'ASSET' },
+      { key: 'income', label: 'Cargo de la nota', side: 'credit', description: 'Contrapartida del cargo (comisiones u otros cobros al cliente)', defaultCode: '', defaultName: 'Cargos a clientes', defaultType: 'INCOME', anyType: true },
+    ],
+  },
+  {
     id: 'hrTraining', label: 'Formación y Capacitaciones', icon: Users,
     description: 'Gasto pagado de formación → gasto + efectivo o banco global',
     fields: [
@@ -354,6 +364,9 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
   },
 ]
 
+/** Procesos cuyo asiento no pasa por el motor automático: no pueden quedar pendientes. */
+const NO_PENDING_MODULE_IDS = new Set(['projects', 'bankReconciliation', 'inventory'])
+
 /** Cuentas que solo se piden con el switch «Notas de crédito por tipo» de Ventas. Sin valores por defecto. */
 const CREDIT_NOTE_DETAIL_FIELDS = [
   { key: 'discountExpense', label: 'Descuentos de precio y pronto pago', side: 'debit' as const, description: 'Gasto de venta que se debita con una nota de descuento', defaultCode: '', defaultName: 'Descuentos sobre ventas', defaultType: 'EXPENSE' as const, anyType: true },
@@ -362,7 +375,7 @@ const CREDIT_NOTE_DETAIL_FIELDS = [
   { key: 'priceIncreaseIncome', label: 'Aumento de precio (nota de débito)', side: 'credit' as const, description: 'Contrapartida de la nota de débito cuando el precio sube', defaultCode: '', defaultName: 'Ajuste de precio', defaultType: 'INCOME' as const, anyType: true },
 ]
 
-const SALES_MODULE_IDS = new Set(['invoice', 'payment', 'cashSale', 'customerLoan', 'saleReturn', 'creditNote', 'cashRegister'])
+const SALES_MODULE_IDS = new Set(['invoice', 'payment', 'cashSale', 'customerLoan', 'saleReturn', 'creditNote', 'debitNote', 'cashRegister'])
 
 const OPERATIONAL_ONLY_MODULE_IDS = new Set(['paymentMade'])
 
@@ -373,6 +386,7 @@ const ACCOUNTING_MODULE_REQUIRED_FAMILIES: Record<string, string[]> = {
   customerLoan: ['SALES'],
   saleReturn: ['SALES'],
   creditNote: ['SALES'],
+  debitNote: ['SALES'],
   cashRegister: ['SALES'],
   purchaseReceipt: ['PURCHASES'],
   expense: ['PURCHASES'],
@@ -732,7 +746,7 @@ function AccountCodeInput({ code, field, moduleId, account, accountOptions, sugg
   )
 }
 
-function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, accountOptions, suggestions, configuredValid, configuredReason, onChange }: {
+function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, accountOptions, suggestions, configuredValid, configuredReason, onChange, pending, onPendingChange }: {
   codes: string[]
   field: ModuleField
   moduleId: string
@@ -742,6 +756,8 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
   configuredValid?: boolean | null
   configuredReason?: string | null
   onChange: (values: string[]) => void
+  pending: boolean
+  onPendingChange?: (value: boolean) => void
 }) {
   const [addingOption, setAddingOption] = useState(false)
   const displayedCodes = codes.length
@@ -828,6 +844,15 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
       >
         <Plus className="mr-2 size-4" /> Agregar cuenta
       </Button>
+      {onPendingChange && (
+        <label className="flex min-w-0 items-start gap-3 rounded-xl border border-border/50 bg-background/70 p-3">
+          <Switch checked={pending} onCheckedChange={onPendingChange} aria-label={`Dejar pendiente de conciliación contable: ${field.label}`} />
+          <span className="min-w-0 space-y-0.5">
+            <span className="block text-xs font-semibold text-foreground">Pendiente de conciliación contable</span>
+            <span className="block text-xs leading-5 text-muted-foreground">El documento se envía, pero su asiento queda en borrador en el Libro Diario hasta que contabilidad defina las cuentas.</span>
+          </span>
+        </label>
+      )}
     </div>
   )
 }
@@ -1114,6 +1139,8 @@ export function ConfiguracionContableView() {
   const accountMappingSaveQueueRef = useRef<Promise<void>>(Promise.resolve())
   const [customModules, setCustomModules] = useState<ConnectionModule[]>([])
   const [quickSetupOpen, setQuickSetupOpen] = useState(false)
+  const [pendingFields, setPendingFields] = useState<string[]>([])
+  const dinicoEnabled = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS')
   const configQuery = useAccountingQuery<any>(['config'], async (signal) => contabilidadService.getConfig(signal))
   const customerLoansConfigQuery = useAccountingQuery<any>(['customer-loans-config'], async signal => {
     const response: any = await customersService.getCustomerLoansConfig(signal)
@@ -1215,6 +1242,7 @@ const [mappingsSearch, setMappingsSearch] = useState('')
       accountMappingsRef.current = mergedMappings
       setAccountMappings(mergedMappings)
       setCustomModules(cfg.customModules || [])
+      setPendingFields(Array.isArray(cfg.pendingReconciliationFields) ? cfg.pendingReconciliationFields : [])
   }, [configQuery.data])
 
   useEffect(() => {
@@ -1342,6 +1370,27 @@ const [mappingsSearch, setMappingsSearch] = useState('')
     void persistAccountMappings(next, { moduleId, fieldKey, value: getPrimaryMappingCode(values) })
   }
 
+  const togglePending = async (fieldIdentity: string, value: boolean) => {
+    if (!canEditAccounting) return
+    const previous = pendingFields
+    const next = value ? [...new Set([...previous, fieldIdentity])] : previous.filter(item => item !== fieldIdentity)
+    setPendingFields(next)
+    try {
+      await contabilidadService.updateConfig({ pendingReconciliationFields: next })
+      toast.success(value ? 'Quedará pendiente de conciliación contable' : 'Volverá a contabilizarse automáticamente')
+    } catch (error) {
+      setPendingFields(previous)
+      toast.error((error as Error)?.message || 'No se pudo guardar el cambio')
+    }
+  }
+
+  const pendingProps = (moduleId: string, fieldKey: string, builtin: boolean) => ({
+    pending: pendingFields.includes(`${moduleId}.${fieldKey}`),
+    onPendingChange: builtin && canEditAccounting && !NO_PENDING_MODULE_IDS.has(moduleId)
+      ? (value: boolean) => void togglePending(`${moduleId}.${fieldKey}`, value)
+      : undefined,
+  })
+
   const toggleGroup = (id: string) => {
     if (!expandedGroups.has(id)) setExpandedConnectionCards(new Set())
     setExpandedGroups(prev => {
@@ -1467,7 +1516,8 @@ const [mappingsSearch, setMappingsSearch] = useState('')
       : user?.enabledModules || []).map(module => String(module).toUpperCase())
     const builtins = BUILTIN_MODULES.filter(m => !OPERATIONAL_ONLY_MODULE_IDS.has(m.id)
       && isMappedModuleEnabled(m.id, activeModules)
-      && (m.id !== 'customerLoan' || customerLoansEnabled)).map(m => ({
+      && (m.id !== 'customerLoan' || customerLoansEnabled)
+      && (m.id !== 'debitNote' || creditNoteDetailEnabled || dinicoEnabled)).map(m => ({
       ...m,
       isBuiltin: true as const,
       fields: m.id === 'saleReturn' && creditNoteDetailEnabled ? [...m.fields, ...CREDIT_NOTE_DETAIL_FIELDS] : m.fields,
@@ -1481,7 +1531,7 @@ const [mappingsSearch, setMappingsSearch] = useState('')
       fields: m.fields,
     }))
     return [...builtins, ...customs]
-  }, [customModules, customerLoansEnabled, user?.enabledModules, user?.managerEnabledModules, user?.managerMode, creditNoteDetailEnabled])
+  }, [customModules, customerLoansEnabled, user?.enabledModules, user?.managerEnabledModules, user?.managerMode, creditNoteDetailEnabled, dinicoEnabled])
   const standardModuleDefs = allModuleDefs.filter(module => module.isBuiltin)
   const suggestionsForField = (moduleId: string, fieldKey: string) =>
     suggestedAccountsQuery.data?.mappings?.[moduleId]?.[fieldKey]?.matches || []
@@ -1677,6 +1727,7 @@ const [mappingsSearch, setMappingsSearch] = useState('')
                   configuredValid={suggestionDetailsForField(mod.id, field.key)?.configuredValid}
                   configuredReason={suggestionDetailsForField(mod.id, field.key)?.configuredReason}
                   onChange={values => updateMapping(mod.id, field.key, values)}
+                  {...pendingProps(mod.id, field.key, mod.isBuiltin)}
                 />
               ))}
             </div>
@@ -1801,6 +1852,7 @@ const [mappingsSearch, setMappingsSearch] = useState('')
                 configuredValid={suggestionDetailsForField(mod.id, field.key)?.configuredValid}
                 configuredReason={suggestionDetailsForField(mod.id, field.key)?.configuredReason}
                 onChange={values => updateMapping(mod.id, field.key, values)}
+                {...pendingProps(mod.id, field.key, mod.isBuiltin)}
               />
             )
           })}
