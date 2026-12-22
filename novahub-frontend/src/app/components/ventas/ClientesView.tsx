@@ -114,7 +114,7 @@ type CustomerContactDraft = {
   originalEmail?: string;
 };
 
-type CustomerUpdatePayload = Omit<Partial<Customer>, 'contacts'> & { contacts?: CustomerContactPayload[]; confirmMissingRuc?: boolean; expectedContactsVersion?: number };
+type CustomerUpdatePayload = Omit<Partial<Customer>, 'contacts' | 'taxId'> & { taxId?: string | null; contacts?: CustomerContactPayload[]; confirmMissingRuc?: boolean; expectedContactsVersion?: number };
 type PendingMissingRucConfirmation = {
   customerId: string | number;
   updates: CustomerUpdatePayload;
@@ -186,7 +186,8 @@ const customerToDraft = (customer: Customer, fallbackCurrency: SupportedCurrency
   type: String(customer.type || '').toUpperCase() === 'COMPANY' ? 'company' : 'individual',
   fiscalRegime: customer.fiscalRegime || '',
   priceListId: customer.priceListId || customer.priceList?.id || '',
-  taxId: customer.taxId || '',
+  // Un RUC copiado en el campo de cédula se muestra vacío y al guardar queda limpio.
+  taxId: customer.taxId && !(identifierComparisonKey(customer.taxId) === identifierComparisonKey(customer.ruc) && !isCustomerIdentifierValid(customer.taxId, 'taxId', customer.countryCode || 'NI')) ? customer.taxId : '',
   ruc: customer.ruc || '',
   email: customer.email || '',
   phone: customer.phone || '',
@@ -1360,7 +1361,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     type: draft.type,
     fiscalRegime: draft.fiscalRegime.trim() || undefined,
     priceListId: draft.priceListId && draft.priceListId !== NEW_PRICE_LIST ? draft.priceListId : undefined,
-    taxId: draft.taxId.trim() || undefined,
+    taxId: draft.taxId.trim() || (forUpdate ? null : undefined),
     ruc: draft.countryCode.toUpperCase() === 'NI' ? normalizeNicaraguanRuc(draft.ruc) || null : draft.ruc.trim() || null,
     email: draft.email.trim() || undefined,
     phone: draft.phone.trim() ? normalizeCustomerPhone(draft.phone, draft.countryCode) || draft.phone.trim() : forUpdate ? null : undefined,
