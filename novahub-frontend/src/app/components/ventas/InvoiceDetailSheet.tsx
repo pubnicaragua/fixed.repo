@@ -16,6 +16,7 @@ import { CurrencyRateDetails } from '../ui/CurrencyValuation';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { SalesActionTooltip, SalesActionTooltips } from './SalesActionTooltip';
 import { LinkedReconciliations } from './LinkedReconciliations';
+import { LinkedCreditNotes } from './LinkedCreditNotes';
 
 type InvoiceSourceBadge = {
   label: string;
@@ -235,6 +236,7 @@ export function InvoiceDetailSheet({
                 </section>
               )}
               <LinkedReconciliations invoiceId={invoice.id} formatAmount={formatAmount} formatDate={formatDateTime || formatDate} enabled={open} />
+              <LinkedCreditNotes invoiceId={invoice.id} formatAmount={formatAmount} formatDate={formatDate} enabled={open} />
 
               <section className="rounded-2xl border border-border/50 p-4">
                 <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Información general</p>

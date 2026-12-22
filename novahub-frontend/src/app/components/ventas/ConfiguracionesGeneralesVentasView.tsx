@@ -134,6 +134,28 @@ export function ConfiguracionesGeneralesVentasView() {
         {settingsQuery.data && (
           <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
+              <label htmlFor="sales-credit-note-detail" className="cursor-pointer text-sm font-semibold">
+                Notas de crédito por tipo y ajuste de precio
+              </label>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                Permite rebajar el precio por producto (o cobrar la subida con nota de débito) y muestra las notas en el detalle de la
+                factura. Los descuentos van a gasto de venta y los cupones a un pasivo: antes de usarlo, elige esas cuentas en
+                Contabilidad → Configuración contable → Notas de Crédito.
+              </p>
+            </div>
+            <Switch
+              id="sales-credit-note-detail"
+              className="shrink-0"
+              checked={settingsQuery.data.creditNoteDetailEnabled === true}
+              disabled={saving || settingsQuery.isLoading}
+              onCheckedChange={(value) => void save({ creditNoteDetailEnabled: value })}
+              aria-label="Habilitar notas de crédito por tipo"
+            />
+          </div>
+        )}
+        {settingsQuery.data && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
               <label htmlFor="sales-reconciliations" className="cursor-pointer text-sm font-semibold">
                 Conciliación de anticipos y saldos a favor
               </label>

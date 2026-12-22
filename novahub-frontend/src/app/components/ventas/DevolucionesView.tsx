@@ -45,6 +45,8 @@ import { normalizeCurrency, roundCurrencyNumber, summarizeAmountsByCurrency, typ
 import { normalizeSalesExtraCharges } from '../../utils/salesCharges';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
+import { PriceAdjustmentEditor } from './PriceAdjustmentEditor';
 import { favorTerms } from '../../utils/favorTerminology';
 import { ReturnSourceInvoice } from './ReturnSourceInvoice';
 import { EditReturnNumberButton, useCanTypeReturnNumber } from './EditReturnNumberButton';
@@ -172,9 +174,13 @@ const isFavorCoupon = (record: any) => !record?.invoiceId && !record?.invoice &&
 const isInvoiceDiscount = (record: any) => Boolean(record?.invoiceId) && !record?.items?.length;
 
 /** En vista previa e impresión el descuento se muestra como una sola línea con su motivo. */
-const withDiscountLine = <T extends SalesReturn>(row: T): T => (isInvoiceDiscount(row)
-  ? { ...row, items: [{ id: row.id, description: `Descuento: ${row.reason || ''}`, quantity: 1, unitPrice: Number(row.total || 0), total: Number(row.total || 0) }] } as unknown as T
-  : row);
+const withDiscountLine = <T extends SalesReturn>(row: T): T => {
+  if (!isInvoiceDiscount(row)) return row;
+  const items = row.priceAdjustments?.length
+    ? row.priceAdjustments.map((line) => ({ id: line.invoiceItemId, description: `${line.description} (precio ${line.oldPrice} → ${line.newPrice})`, quantity: line.quantity || 1, unitPrice: Number(line.amount) / Number(line.quantity || 1), total: Number(line.amount) }))
+    : [{ id: row.id, description: `Descuento: ${row.reason || ''}`, quantity: 1, unitPrice: Number(row.total || 0), total: Number(row.total || 0) }];
+  return { ...row, items } as unknown as T;
+};
 
 const invoicePendingBalance = (invoice: any) => Math.max(0, roundMoney(Number(invoice?.total || 0) - Number(invoice?.amountPaid || 0)));
 
@@ -222,6 +228,8 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [localDoc, setLocalDoc] = useState<any>(null);
+  const priceDetailEnabled = useSalesGeneralSettings().data?.creditNoteDetailEnabled === true;
+  const priceByProduct = priceDetailEnabled && Boolean(localDoc?.byProduct ?? localDoc?.priceAdjustments?.length);
   const [editorInvoice, setEditorInvoice] = useState<Invoice | null>(null);
   const [detailReturn, setDetailReturn] = useState<SalesReturn | null>(null);
 
@@ -492,6 +500,11 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
 
   const saveDiscount = async () => {
     const total = roundMoney(Number(localDoc.total || 0));
+    const byProduct = priceByProduct;
+    // Las subidas de precio van por nota de débito: aquí solo viajan las rebajas.
+    const invoiceItems = buildInvoiceReturnItems(selectedInvoice);
+    const lower = byProduct ? (localDoc.priceAdjustments || []).filter((entry: any) => entry.newPrice < Number(invoiceItems.find((item) => item.invoiceItemId === entry.invoiceItemId)?.unitPrice || 0)) : [];
+    if (byProduct && !lower.length) { toast.error('Indica un precio menor al facturado en al menos un producto'); return; }
     if (!(total > 0)) { toast.error('Ingresa el monto del descuento'); return; }
     if (!localDoc.reason?.trim()) { toast.error('Ingresa el motivo del descuento'); return; }
     if (selectedInvoice && total > invoicePendingBalance(selectedInvoice) + 0.001) { toast.error('El descuento supera el saldo pendiente de la factura'); return; }
@@ -503,6 +516,8 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
         date: new Date(localDoc.date).toISOString(),
         reason: localDoc.reason.trim(),
         total,
+        // La lista vacía quita los productos de una nota que pasa a ser por monto.
+        ...(byProduct ? { priceAdjustments: lower } : localDoc.priceAdjustments?.length ? { priceAdjustments: [] } : {}),
       };
       if (isCreating) {
         const created = await salesReturnsService.create({ ...payload, isDiscount: true, number: localDoc.number?.trim() || undefined } as any);
@@ -793,8 +808,14 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                       ...invoiceTotals,
                     });
                    }} placeholder="Seleccionar Factura" /></div>}
+                {isDiscount && priceDetailEnabled && <label className="text-[10px] text-muted-foreground">Forma del descuento
+                  <select aria-label="Forma del descuento" className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground" value={priceByProduct ? 'PRODUCT' : 'AMOUNT'}
+                    onChange={(event) => setLocalDoc({ ...localDoc, byProduct: event.target.value === 'PRODUCT', priceAdjustments: event.target.value === 'PRODUCT' ? [] : localDoc.priceAdjustments, total: 0 })}>
+                    <option value="AMOUNT">Por monto</option>
+                    <option value="PRODUCT">Por precio de producto</option>
+                  </select></label>}
                 {isDiscount && <div><p className="text-[10px] text-muted-foreground mb-1">Monto del descuento</p>
-                  <Input type="number" min="0" step="any" aria-label="Monto del descuento" className="h-8 text-xs" value={localDoc?.total || ''} onChange={(event) => setLocalDoc({ ...localDoc, total: Math.max(0, Number(event.target.value) || 0) })} /></div>}
+                  <Input type="number" min="0" step="any" aria-label="Monto del descuento" className="h-8 text-xs" readOnly={priceByProduct} value={localDoc?.total || ''} onChange={(event) => setLocalDoc({ ...localDoc, total: Math.max(0, Number(event.target.value) || 0) })} /></div>}
                 {isCoupon && <>
                   <div><p className="text-[10px] text-muted-foreground mb-1">Monto del cupón</p>
                     <Input type="number" min="0" step="any" aria-label="Monto del cupón" className="h-8 text-xs" value={localDoc?.total || ''} onChange={(event) => setLocalDoc({ ...localDoc, total: Math.max(0, Number(event.target.value) || 0) })} /></div>
@@ -852,6 +873,19 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             </CardContent>
           </Card>
         </div>
+
+        {isDiscount && priceByProduct && selectedInvoice && <PriceAdjustmentEditor
+          lines={buildInvoiceReturnItems(selectedInvoice).map((item) => ({ invoiceItemId: item.invoiceItemId, description: item.description, quantity: item.originalQuantity, unitPrice: item.unitPrice, lineTotal: item.total }))}
+          value={localDoc.priceAdjustments || []}
+          onChange={(priceAdjustments, total) => setLocalDoc({ ...localDoc, priceAdjustments, total })}
+          formatPrice={(amount) => formatConvertedAmount(amount, editorCurrency, localDoc?.exchangeRate)}
+          customerId={localDoc.customerId}
+          invoiceId={localDoc.invoiceId}
+          invoiceNumber={selectedInvoice.number}
+          date={typeof localDoc.date === 'string' ? localDoc.date.split('T')[0] : ''}
+          reason={localDoc.reason || ''}
+          canCreateDebitNote={canPerform('SALES_CREDIT_NOTES', 'create')}
+        />}
 
         {!isCoupon && !isDiscount && <Card className="rounded-2xl border-border/50" data-tour="sales-form-items">
           <CardContent className="p-6">

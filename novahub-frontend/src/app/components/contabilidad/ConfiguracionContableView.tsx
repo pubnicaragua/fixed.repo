@@ -37,6 +37,7 @@ import { customersService } from '../../services/ventas.service'
 import { CHART_ACCOUNT_CSV_HEADERS, csvRowsToText, downloadXlsx, templateRows } from '../../utils/chartOfAccountsCsv'
 import { accountingList, useAccountingQuery } from '../../hooks/useAccountingQuery'
 import { useAuth } from '../../contexts/AuthContext'
+import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings'
 import { todayIso } from '../../utils/dateFormat'
 import { formatCurrencyAmount, formatQuantityNumber } from '../../utils/currency'
 import { isEnterpriseModuleInFamily } from '../../constants/enterpriseModules'
@@ -351,6 +352,14 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
       { key: 'interestIncome', label: 'Ingresos por Intereses', side: 'credit', description: 'Intereses a favor registrados en el estado de cuenta', defaultCode: '4040', defaultName: 'Ingresos por Intereses', defaultType: 'INCOME' },
     ],
   },
+]
+
+/** Cuentas que solo se piden con el switch «Notas de crédito por tipo» de Ventas. Sin valores por defecto. */
+const CREDIT_NOTE_DETAIL_FIELDS = [
+  { key: 'discountExpense', label: 'Descuentos de precio y pronto pago', side: 'debit' as const, description: 'Gasto de venta que se debita con una nota de descuento', defaultCode: '', defaultName: 'Descuentos sobre ventas', defaultType: 'EXPENSE' as const, anyType: true },
+  { key: 'couponExpense', label: 'Gasto por cupones', side: 'debit' as const, description: 'Se debita al aplicar un cupón concedido al cliente', defaultCode: '', defaultName: 'Gasto por cupones', defaultType: 'EXPENSE' as const, anyType: true },
+  { key: 'couponLiability', label: 'Cupones por aplicar (pasivo)', side: 'credit' as const, description: 'Pasivo del cupón; se descarga cuando el cliente lo usa', defaultCode: '', defaultName: 'Cupones por aplicar', defaultType: 'LIABILITY' as const },
+  { key: 'priceIncreaseIncome', label: 'Aumento de precio (nota de débito)', side: 'credit' as const, description: 'Contrapartida de la nota de débito cuando el precio sube', defaultCode: '', defaultName: 'Ajuste de precio', defaultType: 'INCOME' as const, anyType: true },
 ]
 
 const SALES_MODULE_IDS = new Set(['invoice', 'payment', 'cashSale', 'customerLoan', 'saleReturn', 'creditNote', 'cashRegister'])
@@ -1111,6 +1120,7 @@ export function ConfiguracionContableView() {
     return response?.data?.data ?? response?.data ?? response
   }, { staleTime: 30_000 })
   const customerLoansEnabled = customerLoansConfigQuery.data?.enabled === true
+  const creditNoteDetailEnabled = useSalesGeneralSettings().data?.creditNoteDetailEnabled === true
   const accountsQuery = useAccountingQuery<any[]>(['accounts'], async (signal) => accountingList(await contabilidadService.getChartOfAccounts(false, signal)))
   const connectionsQuery = useAccountingQuery<any>(['connections'], async (signal) => contabilidadService.testConnections(signal), { enabled: false, staleTime: 30_000 })
   const suggestedAccountsQuery = useAccountingQuery<SuggestedAccountsResponse>(
@@ -1460,7 +1470,7 @@ const [mappingsSearch, setMappingsSearch] = useState('')
       && (m.id !== 'customerLoan' || customerLoansEnabled)).map(m => ({
       ...m,
       isBuiltin: true as const,
-      fields: m.fields,
+      fields: m.id === 'saleReturn' && creditNoteDetailEnabled ? [...m.fields, ...CREDIT_NOTE_DETAIL_FIELDS] : m.fields,
     }))
     const customs = customModules.map(m => ({
       id: m.id,
@@ -1471,7 +1481,7 @@ const [mappingsSearch, setMappingsSearch] = useState('')
       fields: m.fields,
     }))
     return [...builtins, ...customs]
-  }, [customModules, customerLoansEnabled, user?.enabledModules, user?.managerEnabledModules, user?.managerMode])
+  }, [customModules, customerLoansEnabled, user?.enabledModules, user?.managerEnabledModules, user?.managerMode, creditNoteDetailEnabled])
   const standardModuleDefs = allModuleDefs.filter(module => module.isBuiltin)
   const suggestionsForField = (moduleId: string, fieldKey: string) =>
     suggestedAccountsQuery.data?.mappings?.[moduleId]?.[fieldKey]?.matches || []

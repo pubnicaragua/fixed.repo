@@ -785,7 +785,11 @@ export interface SelectedSalesReturnCharge {
   amount: number;
 }
 
+/** Precio nuevo de una línea facturada (ajuste de precio por producto). */
+export interface PriceAdjustmentInput { invoiceItemId: string; newPrice: number; quantity?: number }
+
 export interface SalesReturn {
+  priceAdjustments?: Array<PriceAdjustmentInput & { description: string; oldPrice: number; amount: number }> | null;
   id: string;
   tenantId: string;
   number: string;
