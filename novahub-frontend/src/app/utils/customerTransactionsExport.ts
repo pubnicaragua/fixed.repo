@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { oldestFirst } from './reportOrder';
 import { generateConfiguredHistoryPDF } from './pdfGenerator';
 import type { PdfDownloadFormat } from './pdfDownloadFormats';
 import { formatCurrencyAmount, getCurrencySymbol } from './currency';
@@ -122,7 +123,7 @@ export async function exportCustomerTransactionsExcel(options: CustomerTransacti
     cell.alignment = { horizontal: 'center', vertical: 'middle' };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hexToArgb(primary) } };
   });
-  options.rows.forEach((row, index) => {
+  oldestFirst(options.rows).forEach((row, index) => {
     const excelRow = worksheet.addRow([
       row.kind || 'Transacción', row.number || '—', formatDate(row.date), pdfStatusLabel(row.status),
       originalOnly || row.reportAmount == null
@@ -149,7 +150,7 @@ export async function exportCustomerTransactionsPdf(options: CustomerTransaction
   const managerPdf = options.groupId && options.targetKey
     ? await resolveManagerPdfRender(options.groupId, options.targetKey)
     : null;
-  const rows = Array.isArray(options.rows) ? options.rows : [];
+  const rows = oldestFirst(Array.isArray(options.rows) ? options.rows : []);
   const outputCurrency = options.outputCurrency ? String(options.outputCurrency).toUpperCase() : null;
   const originalOnly = options.displayMode === 'ORIGINAL';
   const amountHeader = originalOnly ? 'Monto original' : outputCurrency ? `Monto (${getCurrencySymbol(outputCurrency)})` : 'Monto';

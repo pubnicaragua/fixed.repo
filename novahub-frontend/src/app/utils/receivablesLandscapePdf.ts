@@ -1,4 +1,5 @@
 import { resolvePdfLogo } from './export-utils';
+import { oldestFirst } from './reportOrder';
 import { freeAdvanceBase } from './advances';
 import { invoicesService, paymentsService } from '../services/ventas.service';
 import { shortDate, statementMoney } from './customerStatementReport';
@@ -51,7 +52,7 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; ten
   input.onProgress?.('Leyendo recibos…');
   const payments = await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200 } as any));
   const receiptsByInvoice = new Map<string, string[]>();
-  for (const payment of payments) {
+  for (const payment of oldestFirst<any>(payments)) {
     const invoiceId = payment.invoiceId || payment.invoice?.id;
     if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0) continue;
     const text = `${String(payment.number || '').replace(/^0+/, 'RC ')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}`;
@@ -70,7 +71,7 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; ten
       date, number: String(invoice.number || ''), remision: (invoice.remisionNumbers || []).join(', ') || '—', due,
       late: Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY)), total, paid: Math.max(0, total - balance), balance,
       currency: String(invoice.currency || 'NIO'),
-      receipts: list.length ? (list.length > 3 ? [...list.slice(0, 3), `+${list.length - 3} recibos más`] : list).join('\n') : 'Sin abonos',
+      receipts: list.length ? (list.length > 3 ? [`+${list.length - 3} recibos anteriores`, ...list.slice(-3)] : list).join('\n') : 'Sin abonos',
     });
     groups.set(key, group);
   }

@@ -1,4 +1,5 @@
 import { previewExcelFile } from './filePreview';
+import { oldestFirst } from './reportOrder';
 import { ledgerReceiptLabel } from './receiptNumber';
 import ExcelJS from 'exceljs';
 import { toast } from '@/app/services/toast';
@@ -25,7 +26,7 @@ export const currencyName = (code: string) => getCurrencySymbol(code);
 export function buildPendingRows(invoices: any[], payments: any[]): StatementRow[] {
   const receiptsByInvoice = new Map<string, string[]>();
   const advances: StatementRow[] = [];
-  for (const payment of payments) {
+  for (const payment of oldestFirst<any>(payments)) {
     if (/^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
     const invoiceId = payment.invoiceId || payment.invoice?.id;
     const currency = String(payment.currency || 'NIO');
@@ -66,16 +67,19 @@ export async function loadCustomerStatementRows(customerId: string): Promise<Sta
   // Recibos oficiales de caja aplicados a cada factura, con su fecha.
   const receiptsByInvoice = new Map<string, string[]>();
   try {
+    const paid: any[] = [];
     for (let page = 1; page <= 20; page += 1) {
       const res: any = await paymentsService.getAll({ customerId, page, pageSize: 200, light: true } as any);
       const batch: any[] = res?.data || [];
-      for (const payment of batch) {
+      paid.push(...batch);
+      if (batch.length < 200) break;
+    }
+    // Se ordenan ya juntas todas las páginas.
+    for (const payment of oldestFirst(paid)) {
         const invoiceId = payment.invoiceId || payment.invoice?.id;
         if (!invoiceId || /^ANULADA/i.test(String(payment.number || '')) || Number(payment.amount) <= 0 || payment.isActive === false) continue;
         const text = `RC ${ledgerReceiptLabel(payment.number).replace(/^0+/, '')} · ${shortDate(dayOnly(payment.date))} · ${statementMoney(Number(payment.amount), String(payment.currency || 'NIO'))}${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` ref. ${payment.reference}` : ''}`;
         receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
-      }
-      if (batch.length < 200) break;
     }
   } catch { /* el estado de cuenta se muestra aunque no carguen los recibos */ }
   const today = Date.now();
