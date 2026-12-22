@@ -22,6 +22,10 @@ import { CustomerCouponRow } from './CustomerCouponRow';
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const today = () => new Date().toISOString().slice(0, 10);
 const LABEL = 'mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground';
+const GROUP = 'pt-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground';
+// La búsqueda ignora mayúsculas y separadores: «1,244,000» y «1244000» encuentran lo mismo.
+const searchKey = (value: string) => value.toLowerCase().replace(/[\s,]/g, '');
+const matches = (term: string, ...values: Array<string | number>) => !searchKey(term) || values.some((value) => searchKey(String(value)).includes(searchKey(term)));
 
 interface TargetState { mode: ReconciliationMode; amount: string }
 
@@ -45,6 +49,8 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
   const [otherUse, setOtherUse] = useState<string | null>(null);
   const [targets, setTargets] = useState<Record<string, TargetState>>({});
   const [saving, setSaving] = useState(false);
+  const [advanceSearch, setAdvanceSearch] = useState('');
+  const [invoiceSearch, setInvoiceSearch] = useState('');
   // La vista se monta de nuevo en cada apertura (ver ConciliacionView): arranca limpia y con su propia clave de idempotencia.
   const idempotencyKey = useRef<string>(crypto.randomUUID());
 
@@ -62,7 +68,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     retry: 2,
   });
 
-  const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setOtherUse(null); setTargets({}); idempotencyKey.current = crypto.randomUUID(); };
+  const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setOtherUse(null); setTargets({}); setAdvanceSearch(''); setInvoiceSearch(''); idempotencyKey.current = crypto.randomUUID(); };
 
   const toBase = (amount: number, currency: string, rate: number) => round2(toBaseAmount(amount, currency as any, rate));
 
@@ -132,6 +138,75 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
   const customerOptions = useMemo(() => customers.map((customer) => ({ value: customer.id, label: customer.name || customer.companyName || customer.id, description: customer.code || undefined })), [customers]);
   const diff = round2(summary.originsBase - summary.targetsBase);
 
+  // De mayor a menor por lo disponible o el saldo (en moneda base), no por lo digitado, para que las filas no salten.
+  const sortedAdvances = [...(data?.advances || [])].sort((left, right) => toBase(right.available, right.currency, right.exchangeRate) - toBase(left.available, left.currency, left.exchangeRate));
+  const sortedInvoices = [...(data?.invoices || [])].sort((left, right) => toBase(right.balance, right.currency, right.exchangeRate) - toBase(left.balance, left.currency, left.exchangeRate));
+  const selectedAdvances = sortedAdvances.filter((advance) => advances[advance.id] !== undefined);
+  const freeAdvances = sortedAdvances.filter((advance) => advances[advance.id] === undefined && matches(advanceSearch, advance.number, advance.available.toFixed(2)));
+  const selectedInvoices = sortedInvoices.filter((invoice) => targets[invoice.id]);
+  const freeInvoices = sortedInvoices.filter((invoice) => !targets[invoice.id] && matches(invoiceSearch, invoice.number, invoice.balance.toFixed(2), String(invoice.date).slice(0, 10)));
+  const selectedOrigins = selectedAdvances.length + (otherUse !== null ? 1 : 0);
+
+  const advanceRow = (advance: NonNullable<typeof data>['advances'][number]) => {
+    const checked = advances[advance.id] !== undefined;
+    return (
+      <div key={advance.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${checked ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
+        <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">{favorTerms().Term}</Badge></p>
+          <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data!.baseCurrency && ` · tasa ${advance.exchangeRate}`}</p>
+        </div>
+        {checked && (
+          <label className="flex items-center gap-2 text-xs font-bold">Usar
+            <Input type="number" min="0" step="0.01" value={advances[advance.id]} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} className="h-9 w-32 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
+            <span className="text-muted-foreground">{advance.currency}</span>
+          </label>
+        )}
+      </div>
+    );
+  };
+
+  const otherRow = data && data.otherFavor.availableBase > 0.01 ? (
+    <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${otherUse !== null ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
+      <Checkbox checked={otherUse !== null} onCheckedChange={(value) => setOtherUse(value ? String(data.otherFavor.availableBase) : null)} aria-label="Usar devoluciones y saldo de apertura" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-black">Cupones, notas de crédito y saldo de apertura <Badge variant="secondary" className="ml-1">Otros</Badge></p>
+        <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(data.otherFavor.availableBase, data.baseCurrency as any)}</p>
+      </div>
+      {otherUse !== null && (
+        <label className="flex items-center gap-2 text-xs font-bold">Usar
+          <Input type="number" min="0" step="0.01" value={otherUse} onChange={(event) => setOtherUse(event.target.value)} className="h-9 w-32 text-right tabular-nums" aria-label="Monto a usar de notas de crédito y saldo de apertura" />
+          <span className="text-muted-foreground">{data.baseCurrency}</span>
+        </label>
+      )}
+    </div>
+  ) : null;
+
+  const invoiceRow = (invoice: NonNullable<typeof data>['invoices'][number]) => {
+    const state = targets[invoice.id];
+    return (
+      <div key={invoice.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${state ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
+        <Checkbox checked={Boolean(state)} onCheckedChange={(value) => setTargets((current) => { const next = { ...current }; if (value) next[invoice.id] = { mode: 'CANCEL', amount: String(invoice.balance) }; else delete next[invoice.id]; return next; })} aria-label={`Aplicar a la factura ${invoice.number}`} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-black font-mono">{invoice.number}</p>
+          <p className="text-xs text-muted-foreground">Saldo {formatExplicitAmount(invoice.balance, invoice.currency as any)} de {formatExplicitAmount(invoice.total, invoice.currency as any)} · {String(invoice.date).slice(0, 10)}</p>
+        </div>
+        {state && (
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={state.mode} onChange={(event) => setTargets((current) => ({ ...current, [invoice.id]: { mode: event.target.value as ReconciliationMode, amount: event.target.value === 'CANCEL' ? String(invoice.balance) : '' } }))} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Modo de aplicación de la factura ${invoice.number}`}>
+              <option value="CANCEL">Cancelar</option>
+              <option value="PARTIAL">Abonar</option>
+            </select>
+            {state.mode === 'PARTIAL' && (
+              <Input type="number" min="0" step="0.01" value={state.amount} onChange={(event) => setTargets((current) => ({ ...current, [invoice.id]: { ...current[invoice.id], amount: event.target.value } }))} className="h-9 w-32 text-right tabular-nums" placeholder="Monto" aria-label={`Monto a abonar a la factura ${invoice.number}`} />
+            )}
+            <span className="text-xs text-muted-foreground">{invoice.currency}</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 animate-in slide-in-from-right duration-300" data-tour="sales-form-title">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -182,6 +257,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
               <div><p className={LABEL}>A aplicar a facturas ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.targetsBase, baseCurrency as any)}</p></div>
               <div><p className={LABEL}>{diff >= 0 ? 'Sobrante sin usar' : 'Faltante'}</p><p className={`text-base font-black tabular-nums ${diff < -0.01 ? 'text-destructive' : 'text-emerald-600'}`}>{formatExplicitAmount(Math.abs(diff), baseCurrency as any)}</p></div>
             </div>
+            <p className="mt-2 font-bold" data-testid="reconciliation-selected-count">{selectedInvoices.length} factura{selectedInvoices.length === 1 ? '' : 's'} seleccionada{selectedInvoices.length === 1 ? '' : 's'} de {sortedInvoices.length}</p>
             {summary.problems.length > 0 && (summary.originsBase > 0 || summary.targetsBase > 0) && <p role="alert" className="mt-2 text-destructive">{summary.problems[0]}</p>}
             <p className="mt-2 text-muted-foreground">Cada saldo se descuenta en su moneda y con la tasa con la que se ingresó; la factura se rebaja en la suya. El sobrante queda disponible.</p>
           </div>
@@ -199,70 +275,27 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
         <div className="grid gap-4 lg:grid-cols-2">
               <Card className="rounded-2xl border-border/50"><CardContent className="space-y-2 p-6"><section aria-label={`${favorTerms().Terms}`} className="space-y-2">
                 <h3 className="text-xs font-black uppercase tracking-widest">1 · {favorTerms().Terms}</h3>
+                <Input type="search" value={advanceSearch} onChange={(event) => setAdvanceSearch(event.target.value)} placeholder="Buscar recibo por número o monto…" aria-label="Buscar recibo" className="h-10" />
                 <CustomerCouponRow customerId={customerId} hint="Se usan marcando «Cupones, notas de crédito y saldo de apertura», en este orden." />
                 {!data.advances.length && data.otherFavor.availableBase <= 0.01 && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene {favorTerms().terms} disponibles.</p>}
-                {data.advances.map((advance) => {
-                  const checked = advances[advance.id] !== undefined;
-                  return (
-                    <div key={advance.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${checked ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
-                      <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">{favorTerms().Term}</Badge></p>
-                        <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data.baseCurrency && ` · tasa ${advance.exchangeRate}`}</p>
-                      </div>
-                      {checked && (
-                        <label className="flex items-center gap-2 text-xs font-bold">Usar
-                          <Input type="number" min="0" step="0.01" value={advances[advance.id]} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} className="h-9 w-32 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
-                          <span className="text-muted-foreground">{advance.currency}</span>
-                        </label>
-                      )}
-                    </div>
-                  );
-                })}
-                {data.otherFavor.availableBase > 0.01 && (
-                  <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${otherUse !== null ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
-                    <Checkbox checked={otherUse !== null} onCheckedChange={(value) => setOtherUse(value ? String(data.otherFavor.availableBase) : null)} aria-label="Usar devoluciones y saldo de apertura" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-black">Cupones, notas de crédito y saldo de apertura <Badge variant="secondary" className="ml-1">Otros</Badge></p>
-                      <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(data.otherFavor.availableBase, data.baseCurrency as any)}</p>
-                    </div>
-                    {otherUse !== null && (
-                      <label className="flex items-center gap-2 text-xs font-bold">Usar
-                        <Input type="number" min="0" step="0.01" value={otherUse} onChange={(event) => setOtherUse(event.target.value)} className="h-9 w-32 text-right tabular-nums" aria-label="Monto a usar de notas de crédito y saldo de apertura" />
-                        <span className="text-muted-foreground">{data.baseCurrency}</span>
-                      </label>
-                    )}
-                  </div>
-                )}
+                {selectedOrigins > 0 && <p className={GROUP}>Seleccionados ({selectedOrigins})</p>}
+                {selectedAdvances.map(advanceRow)}
+                {otherUse !== null && otherRow}
+                {selectedOrigins > 0 && <p className={GROUP}>Disponibles</p>}
+                {freeAdvances.map(advanceRow)}
+                {advanceSearch && !freeAdvances.length && <p className="text-xs text-muted-foreground">Ningún recibo coincide con la búsqueda.</p>}
+                {otherUse === null && otherRow}
               </section></CardContent></Card>
 
               <Card className="rounded-2xl border-border/50"><CardContent className="space-y-2 p-6"><section aria-label="Facturas pendientes" className="space-y-2">
                 <h3 className="text-xs font-black uppercase tracking-widest">2 · Facturas pendientes</h3>
+                <Input type="search" value={invoiceSearch} onChange={(event) => setInvoiceSearch(event.target.value)} placeholder="Buscar factura a pagar por número, monto o fecha…" aria-label="Buscar factura a pagar" className="h-10" />
                 {!data.invoices.length && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene facturas con saldo pendiente.</p>}
-                {data.invoices.map((invoice) => {
-                  const state = targets[invoice.id];
-                  return (
-                    <div key={invoice.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${state ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
-                      <Checkbox checked={Boolean(state)} onCheckedChange={(value) => setTargets((current) => { const next = { ...current }; if (value) next[invoice.id] = { mode: 'CANCEL', amount: String(invoice.balance) }; else delete next[invoice.id]; return next; })} aria-label={`Aplicar a la factura ${invoice.number}`} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-black font-mono">{invoice.number}</p>
-                        <p className="text-xs text-muted-foreground">Saldo {formatExplicitAmount(invoice.balance, invoice.currency as any)} de {formatExplicitAmount(invoice.total, invoice.currency as any)} · {String(invoice.date).slice(0, 10)}</p>
-                      </div>
-                      {state && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select value={state.mode} onChange={(event) => setTargets((current) => ({ ...current, [invoice.id]: { mode: event.target.value as ReconciliationMode, amount: event.target.value === 'CANCEL' ? String(invoice.balance) : '' } }))} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Modo de aplicación de la factura ${invoice.number}`}>
-                            <option value="CANCEL">Cancelar</option>
-                            <option value="PARTIAL">Abonar</option>
-                          </select>
-                          {state.mode === 'PARTIAL' && (
-                            <Input type="number" min="0" step="0.01" value={state.amount} onChange={(event) => setTargets((current) => ({ ...current, [invoice.id]: { ...current[invoice.id], amount: event.target.value } }))} className="h-9 w-32 text-right tabular-nums" placeholder="Monto" aria-label={`Monto a abonar a la factura ${invoice.number}`} />
-                          )}
-                          <span className="text-xs text-muted-foreground">{invoice.currency}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                {selectedInvoices.length > 0 && <p className={GROUP}>Seleccionadas para pagar ({selectedInvoices.length})</p>}
+                {selectedInvoices.map(invoiceRow)}
+                {selectedInvoices.length > 0 && <p className={GROUP}>Pendientes</p>}
+                {freeInvoices.map(invoiceRow)}
+                {invoiceSearch && !freeInvoices.length && <p className="text-xs text-muted-foreground">Ninguna factura coincide con la búsqueda.</p>}
               </section></CardContent></Card>
 
         </div>
