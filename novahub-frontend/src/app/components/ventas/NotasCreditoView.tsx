@@ -1865,6 +1865,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
                     lines={numericPaymentLines}
                     onChange={(next) => setPaymentLines(next.map((line) => ({ ...line, amount: String(line.amount) })))}
                     availableBase={paymentCustomerFavorBase}
+                    customerId={paymentCredit.customerId}
                     balanceBase={paymentCreditBalanceBase}
                     baseCurrency={baseCurrency}
                     globalRate={globalRate}

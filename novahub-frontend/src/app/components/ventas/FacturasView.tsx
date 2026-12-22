@@ -3110,6 +3110,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                   lines={paymentLines}
                   onChange={setPaymentLines}
                   availableBase={paymentCustomerFavorBase}
+                  customerId={paymentInvoice.customerId}
                   balanceBase={paymentBalanceBase}
                   baseCurrency={baseCurrency}
                   globalRate={globalRate}

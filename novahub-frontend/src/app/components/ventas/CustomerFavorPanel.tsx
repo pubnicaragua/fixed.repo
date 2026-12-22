@@ -2,6 +2,7 @@ import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { formatCurrencyAmount } from '../../utils/currency';
 import { splitFavorSurplus } from '../../utils/customerFavor';
 import { Input } from '../ui/input';
+import { CustomerCouponRow } from './CustomerCouponRow';
 import { favorTerms } from '../../utils/favorTerminology';
 
 type Line = { method: string; amount: number; currency?: any; exchangeRate?: number };
@@ -18,7 +19,8 @@ export function useCustomerFavorSurplus() {
  * Check «Usar saldo a favor» (monto y moneda, sin pasar de lo disponible ni de lo que falta) y aviso del
  * sobrante que se abonará. El saldo usado se guarda como una línea de cobro CUSTOMER_BALANCE.
  */
-export function CustomerFavorPanel<T extends Line>({ lines, onChange, availableBase, balanceBase, baseCurrency, globalRate, getBaseAmount, createLine, surplusAllowed, disabled }: {
+export function CustomerFavorPanel<T extends Line>({ lines, onChange, availableBase, balanceBase, baseCurrency, globalRate, getBaseAmount, createLine, surplusAllowed, disabled, customerId }: {
+  customerId?: string | null;
   lines: T[];
   onChange: (lines: T[]) => void;
   availableBase: number;
@@ -55,9 +57,10 @@ export function CustomerFavorPanel<T extends Line>({ lines, onChange, availableB
     onChange([{ ...first, amount: fromBase(Math.max(0, balanceBase - restBase), first.currency || baseCurrency) }, ...others.slice(1)]);
   };
 
-  if (!(availableBase > 0.01 || favorLine || surplus > 0)) return null;
+  if (!(availableBase > 0.01 || favorLine || surplus > 0)) return <CustomerCouponRow customerId={customerId} />;
   return (
     <div className="space-y-2">
+      <CustomerCouponRow customerId={customerId} hint={`Para usarlos marca «Usar ${favorTerms().term}»; se descuentan en este orden.`} />
       {(availableBase > 0.01 || favorLine) && (
         <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3">
           <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">

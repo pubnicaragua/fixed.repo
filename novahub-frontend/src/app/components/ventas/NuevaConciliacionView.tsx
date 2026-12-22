@@ -17,6 +17,7 @@ import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { getApiErrorMessage } from '../../services/api';
 import { reconciliationsService, type CreateReconciliationPayload, type Reconciliation, type ReconciliationMode } from '../../services/ventas.service';
 import { favorTerms } from '../../utils/favorTerminology';
+import { CustomerCouponRow } from './CustomerCouponRow';
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -198,6 +199,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
         <div className="grid gap-4 lg:grid-cols-2">
               <Card className="rounded-2xl border-border/50"><CardContent className="space-y-2 p-6"><section aria-label={`${favorTerms().Terms}`} className="space-y-2">
                 <h3 className="text-xs font-black uppercase tracking-widest">1 · {favorTerms().Terms}</h3>
+                <CustomerCouponRow customerId={customerId} hint="Se usan marcando «Cupones, notas de crédito y saldo de apertura», en este orden." />
                 {!data.advances.length && data.otherFavor.availableBase <= 0.01 && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Este cliente no tiene {favorTerms().terms} disponibles.</p>}
                 {data.advances.map((advance) => {
                   const checked = advances[advance.id] !== undefined;
@@ -221,7 +223,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
                   <div className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${otherUse !== null ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
                     <Checkbox checked={otherUse !== null} onCheckedChange={(value) => setOtherUse(value ? String(data.otherFavor.availableBase) : null)} aria-label="Usar devoluciones y saldo de apertura" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-black">Notas de crédito y saldo de apertura <Badge variant="secondary" className="ml-1">Otros</Badge></p>
+                      <p className="text-sm font-black">Cupones, notas de crédito y saldo de apertura <Badge variant="secondary" className="ml-1">Otros</Badge></p>
                       <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(data.otherFavor.availableBase, data.baseCurrency as any)}</p>
                     </div>
                     {otherUse !== null && (

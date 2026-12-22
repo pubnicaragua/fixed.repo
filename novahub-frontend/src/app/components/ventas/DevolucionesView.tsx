@@ -691,6 +691,11 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     const isCoupon = isCreating ? Boolean(localDoc.isCoupon) : isFavorCoupon(localDoc);
     const isDiscount = isCreating ? Boolean(localDoc.isDiscount) : isInvoiceDiscount(localDoc);
     const discountBalance = invoicePendingBalance(selectedInvoice);
+    const discountApplied = String(localDoc?.status || '').toUpperCase() === 'APPLIED';
+    // Descuentos ya aplicados antes: el total en que queda la factura los resta también.
+    const previousDiscounts = (((selectedInvoice as any)?.salesReturns || []) as Array<{ total: number; items?: unknown[] }>)
+      .filter((note) => !note.items?.length)
+      .reduce((sum, note) => sum + Number(note.total || 0), 0);
     const editorTotals = isCoupon || isDiscount
       ? { subtotal: Number(localDoc.total || 0), discountAmount: 0, taxAmount: 0, irAmount: 0, total: Number(localDoc.total || 0) }
       : returnTotalsFor(localDoc.items || [], selectedInvoice, selectedCharges);
@@ -734,10 +739,14 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             <CardContent className="p-6 space-y-3">
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Información General</p>
               <SalesAccountingLegend flow="return" />
-              {isCreating && <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="Tipo de nota de crédito">
-                {([['RETURN', 'Devolución de factura'], ['DISCOUNT', 'Descuento por monto'], ['COUPON', 'Cupón sin factura']] as const).map(([kind, label]) => { const active = kind === (isCoupon ? 'COUPON' : isDiscount ? 'DISCOUNT' : 'RETURN'); return <Button key={kind} type="button" size="sm" variant={active ? 'default' : 'outline'} aria-pressed={active} className="h-auto min-h-8 whitespace-normal rounded-xl text-[10px] font-black uppercase tracking-widest"
-                  onClick={() => { if (!active) setLocalDoc({ ...localDoc, isCoupon: kind === 'COUPON', isDiscount: kind === 'DISCOUNT', invoiceId: '', items: [], selectedCharges: [], total: 0 }); }}>{label}</Button>; })}
-              </div>}
+              {isCreating && <label className="block text-[10px] text-muted-foreground">Tipo de nota
+                <select aria-label="Tipo de nota de crédito" className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-bold text-foreground" value={isCoupon ? 'COUPON' : isDiscount ? 'DISCOUNT' : 'RETURN'}
+                  onChange={(event) => { const kind = event.target.value; setLocalDoc({ ...localDoc, isCoupon: kind === 'COUPON', isDiscount: kind === 'DISCOUNT', invoiceId: '', items: [], selectedCharges: [], total: 0 }); }}>
+                  <option value="RETURN">Devolución de factura</option>
+                  <option value="DISCOUNT">Descuento por monto</option>
+                  <option value="COUPON">Cupón sin factura</option>
+                </select>
+              </label>}
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div><p className="text-[10px] text-muted-foreground mb-1">Cliente</p>
                   <Combobox 
@@ -789,14 +798,14 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                       <option value="USD">Dólares (US$)</option>
                     </select></div>
                 </>}
-                <SalesWarehouseSelect
+                {!isDiscount && <SalesWarehouseSelect
                   warehouses={warehouses}
                   value={localDoc?.warehouseId || selectedInvoice?.warehouseId}
                   onChange={(warehouseId) => setLocalDoc({ ...localDoc, warehouseId })}
                   disabled={Boolean(selectedInvoice?.warehouseId)}
                   required={!isCoupon}
                   helpText={selectedInvoice?.warehouseId ? 'La devolución debe usar la bodega de la factura origen.' : isCoupon ? 'Bodega o sucursal que concede el cupón.' : 'Se usará para recibir los productos devueltos.'}
-                />
+                />}
                 <div><p className="text-[10px] text-muted-foreground mb-1">Fecha</p>
                   <Input type="date" value={localDoc?.date ? (typeof localDoc.date === 'string' && localDoc.date.includes('T') ? localDoc.date.split('T')[0] : localDoc.date) : ''} onChange={(e) => setLocalDoc({ ...localDoc, date: e.target.value })} className="h-8 text-xs" /></div>
                 {!isCreating && <div><p className="text-[10px] text-muted-foreground mb-1">Estado</p>
@@ -813,11 +822,15 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             <CardContent className="p-6 space-y-3">
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Resumen</p>
               <div className="flex justify-between items-center text-base border-b pb-3 border-border/50">
-                <span className="font-black">{favorTerms().Term}</span>
+                <span className="font-black">{isDiscount ? 'Descuento' : favorTerms().Term}</span>
                 <span className="text-rose-500 font-black text-lg">{formatConvertedAmount(editorTotals.total, editorCurrency, localDoc?.exchangeRate)}</span>
               </div>
+              {isDiscount && selectedInvoice && <div className="rounded-xl border border-primary/25 bg-primary/[0.06] p-3">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">La factura quedará en</p>
+                <p className="mt-1 text-2xl font-black tabular-nums text-primary">{formatConvertedAmount(Math.max(0, roundMoney(Number(selectedInvoice.total || 0) - previousDiscounts - (discountApplied ? 0 : editorTotals.total))), editorCurrency, localDoc?.exchangeRate)}</p>
+              </div>}
               {isDiscount && selectedInvoice && <dl className="space-y-1 text-xs">
-                {([['Total de la factura', Number(selectedInvoice.total || 0)], ['Saldo pendiente actual', discountBalance], ['Saldo con el descuento', String(localDoc?.status || '').toUpperCase() === 'APPLIED' ? discountBalance : Math.max(0, discountBalance - editorTotals.total)]] as const).map(([label, amount]) => <div key={label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-black tabular-nums">{formatConvertedAmount(amount, editorCurrency, localDoc?.exchangeRate)}</dd></div>)}
+                {([['Total original', Number(selectedInvoice.total || 0)], ['Saldo pendiente actual', discountBalance], ['Por cobrar con el descuento', discountApplied ? discountBalance : Math.max(0, discountBalance - editorTotals.total)]] as const).map(([label, amount]) => <div key={label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-black tabular-nums">{formatConvertedAmount(amount, editorCurrency, localDoc?.exchangeRate)}</dd></div>)}
               </dl>}
               {!isCoupon && !isDiscount && <div className="grid grid-cols-2 gap-2 text-[10px]">
                 <div className="rounded-lg border border-border/50 bg-muted/10 p-2"><p className="text-muted-foreground">Subtotal</p><p className="mt-1 font-black">{formatConvertedAmount(editorTotals.subtotal, editorCurrency, localDoc?.exchangeRate)}</p></div>

@@ -39,4 +39,16 @@ assert.equal(partial.receiptInvoices[0].concept, 'ABONA');
 assert.match(groupedReceiptData(partial, payments, 'Cliente', 'NIO').concept, /ABONA A FACTURA 25925/);
 
 assert.equal(group([...payments, { ...payments[0], id: 'unrelated', number: 'PAG-31783', receiptGroupId: 'group-2' }]).length, 2);
+// El cupón o anticipo usado para pagar no sale en el recibo oficial: solo el dinero recibido.
+const money = { ...shared, id: 'm1', receiptGroupId: undefined, notes: '', invoiceId: direct.id, invoice: direct, amount: 616000, method: 'TRANSFER' };
+const favor = { ...money, id: 'f1', amount: 8000, method: 'CUSTOMER_BALANCE', reference: undefined };
+const printed = groupedReceiptData({ ...favor, amount: 624000, payments: [favor, money] }, [], 'Cliente', 'NIO');
+assert.equal(printed.amount, 616000);
+assert.deepEqual(printed.methods, ['TRANSFER']);
+assert.equal(printed.method, 'TRANSFER');
+assert.equal(printed.concept, 'CANCELA FACTURA 25925');
+const mixedGroup = groupedReceiptData(payments[0], [...payments, { ...shared, id: 'f2', invoiceId: direct.id, invoice: direct, amount: 8000, method: 'CUSTOMER_BALANCE' }], 'Cliente', 'NIO');
+assert.equal(mixedGroup.amount, 1085000);
+assert.deepEqual([...new Set(mixedGroup.methods)], ['CHECK']);
+
 console.log('Recibos agrupados: facturas, créditos vinculados, anticipos reales y conceptos de impresión correctos.');

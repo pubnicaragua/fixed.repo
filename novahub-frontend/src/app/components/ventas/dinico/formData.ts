@@ -87,6 +87,13 @@ export function receiptConcept(payment: PaymentReceived, invoiceNumber?: string 
 }
 
 const isWithholdingRow = (row: PaymentReceived) => String(row.method || '').toUpperCase() === 'WITHHOLDING';
+/** Cupón, nota de crédito o anticipo usado para pagar: no es dinero recibido ahora y no sale en el recibo oficial. */
+const isFavorRow = (row: PaymentReceived) => String(row.method || '').toUpperCase() === 'CUSTOMER_BALANCE';
+/** Filas de dinero; si todo el cobro fue con saldo a favor se dejan como están, para no imprimir un recibo vacío. */
+const withoutFavor = (rows: PaymentReceived[]) => {
+  const money = rows.filter((row) => !isFavorRow(row));
+  return money.length ? money : rows;
+};
 
 /**
  * «Con retención DGI de 2% = C$ 28,080.00 · Retención IMI de 1% = C$ 14,040.00»: lo que el cliente retuvo, por tipo
@@ -105,17 +112,26 @@ export function withholdingNote(rows: PaymentReceived[], currency: string) {
   return segments.map((segment, index) => (index === 0 ? `Con retención ${segment}` : `Retención ${segment}`)).join(' · ');
 }
 
+/** Moneda, forma de pago, banco y referencia de las filas de dinero. */
+function receiptMeans(money: PaymentReceived[], baseCurrency: string) {
+  const data = receiptFormData({ ...money[0], payments: money } as PaymentReceived, '', baseCurrency);
+  const { currency, method, methods, bankName, bankAccountIds, reference, checkNumber } = data;
+  return { currency, method, methods, bankName, bankAccountIds, reference, checkNumber };
+}
+
 export function receiptFormData(payment: PaymentReceived, customerName: string, baseCurrency: string, history: PaymentReceived[] = []): ReceiptFormData {
   const invoiceNumber = receiptInvoice(payment)?.number || payment.invoiceNumber;
   const rate = Number(payment.exchangeRate) || 0;
   // Un pago mixto llega agrupado: cada línea trae su método, banco y referencia.
   const allActive = (payment.payments || []).filter((row) => row.isActive !== false);
   // La retención no es una forma de pago: se imprime aparte, en el concepto.
-  const active = allActive.filter((row) => !isWithholdingRow(row));
+  const active = withoutFavor(allActive.filter((row) => !isWithholdingRow(row)));
   const rows = active.length ? active : [payment];
-  const received = allActive.length > active.length && active.length && new Set(active.map((row) => row.currency)).size === 1
+  const summed = allActive.length > active.length && active.length > 0 && new Set(active.map((row) => row.currency)).size === 1;
+  const received = summed
     ? Math.round(active.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100
     : Number(payment.amount) || 0;
+  const receivedCurrency = (summed ? active[0].currency : payment.currency) || baseCurrency;
   const join = (values: Array<string | null | undefined>) => [...new Set(values.map((text) => String(text || '').trim()).filter(Boolean))].join(' / ');
   // En efectivo no se imprime banco ni número; el número del cheque va en su propia casilla.
   const banked = rows.filter((row) => methodGroup(String(row.method)) !== 'CASH');
@@ -124,11 +140,11 @@ export function receiptFormData(payment: PaymentReceived, customerName: string, 
     customer: customerName,
     date: dateOnly(payment.date),
     amount: received,
-    currency: payment.currency || baseCurrency,
+    currency: receivedCurrency,
     exchangeRate: rate > 1 ? rate : null,
     concept: receiptConcept(payment, invoiceNumber, history),
     withholdingNote: withholdingNote(allActive, payment.currency || baseCurrency),
-    method: String(payment.method || ''),
+    method: String((isFavorRow(payment) ? rows[0].method : payment.method) || ''),
     methods: rows.map((row) => String(row.method || '')),
     bankName: join(banked.map((row) => String(row.bankAccount?.bankName || ''))),
     bankAccountIds: banked.map((row) => String(row.bankAccountId || '')).filter(Boolean),
@@ -169,6 +185,7 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
   const allRows = siblings.some((row) => row.id === payment.id) ? siblings : [payment, ...siblings];
   const flat = [...new Map(allRows.flatMap((row) => (row.payments?.length ? row.payments : [row])).filter((row) => row.isActive !== false).map((row) => [row.id, row])).values()];
   const rows = flat.filter((row) => !isWithholdingRow(row));
+  const money = withoutFavor(rows);
   if (rows.length < 2) return single;
   const applications = receiptApplications(rows, (row) => receiptConcept(row, receiptInvoice(row)?.number || row.invoiceNumber, all).startsWith('CANCELA') ? 'CANCELA' : 'ABONA');
   const advances = rows.filter(isReceiptAdvance);
@@ -183,5 +200,5 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
   ].filter(Boolean);
   const concept = parts.join(' · ') || single.concept;
   const note = withholdingNote(flat, single.currency || 'NIO') || single.withholdingNote;
-  return { ...single, withholdingNote: note, number: displayReceiptNumber(rows.map((row) => row.number).sort()[0]) || single.number, amount: Math.round(rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100, concept };
+  return { ...single, withholdingNote: note, number: displayReceiptNumber(rows.map((row) => row.number).sort()[0]) || single.number, amount: Math.round(money.reduce((sum, row) => sum + (Number(row.amount) || 0), 0) * 100) / 100, concept, ...(money.length < rows.length ? receiptMeans(money, baseCurrency) : {}) };
 }

@@ -67,6 +67,7 @@ import { CustomerFavorPanel } from './CustomerFavorPanel';
 import { ApplyAdvanceDialog, getAdvanceAvailable } from './ApplyAdvanceDialog';
 import { splitFavorSurplus } from '../../utils/customerFavor';
 import { useCustomerFavorSurplus } from './CustomerFavorPanel';
+import { CustomerCouponRow } from './CustomerCouponRow';
 import { InvoicePickList, MultiInvoiceReceiptPanel, MultiInvoiceReceiptPrint, useMultiInvoicePayment } from './MultiInvoicePayment';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
@@ -1392,10 +1393,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       {hasPaymentReferenceField(line.method) && <div className="mt-2"><Label htmlFor={`received-payment-reference-${index}`} required={requiresPaymentReference(line.method)} className="mb-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">Referencia</Label><Input id={`received-payment-reference-${index}`} value={line.reference || ''} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, reference: event.target.value } : item))} placeholder="Transferencia, voucher o cheque..." required={requiresPaymentReference(line.method)} className="h-9 text-xs" /></div>}
                     </div>
                   ))}
+                  {!linkedPaymentDocument && localDoc.customerId && <CustomerCouponRow customerId={localDoc.customerId} hint="Selecciona una factura para poder usarlos." />}
                   {linkedPaymentDocument && !linkedLoanId && <CustomerFavorPanel
                     lines={paymentLines}
                     onChange={setPaymentLines}
                     availableBase={paymentCustomerFavorBase}
+                    customerId={localDoc.customerId}
                     balanceBase={linkedDocumentBalanceBase}
                     baseCurrency={baseCurrency}
                     globalRate={globalRate}

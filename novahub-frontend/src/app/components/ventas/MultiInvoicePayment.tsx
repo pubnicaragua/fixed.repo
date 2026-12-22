@@ -19,6 +19,7 @@ import { PaymentWithholdingFields } from './PaymentWithholdingFields';
 import { cn } from '../ui/utils';
 import { WITHHOLDING_METHOD, computeWithholding, emptyWithholding, isWithholdingActive, parseWithholdingPercent, splitWithheld, type WithholdingConfig } from '../../utils/paymentWithholding';
 import { favorTerms } from '../../utils/favorTerminology';
+import { CustomerCouponRow } from './CustomerCouponRow';
 
 const round = (value: number) => Math.round(value * 100) / 100;
 const fmt = (value: number, currency = 'NIO') => formatCurrencyAmount(Number.isFinite(value) ? value : 0, currency);
@@ -293,6 +294,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
   };
 
   return {
+    couponCustomerIds: [...new Set([customerId, ...groupMembers.map((member) => member.id)].filter(Boolean))],
     pending, shown, currency, payCurrency, payCurrencies, crossCurrency, isCross, rate, rateNum, tenantRate, changeRate, changePayCurrency,
     selectedIds, applied, appliedTotal, withholding, withholdingOn, withholdingPct, withheldTotal, changeWithholding, overBalance,
     favorAvailable, favorMax, favorUsed, useFavor, setUseFavor, favorInput, setFavorInput, moneyTotal, surplus, advanceAmount, keepSurplus, setKeepSurplus,
@@ -377,6 +379,7 @@ export function MultiInvoiceReceiptPanel({ m }: { m: MultiInvoiceState }) {
       </div>
       {m.bankMethod && <BankAccountSelect currency={m.payCurrency} allowUnlinked={!m.accountingRequired} required={m.accountingRequired} endpoint="/bank-accounts/payment-options" value={m.bankAccountId} onChange={m.setBankAccountId} label={m.accountingRequired ? 'Banco global de destino' : 'Banco destino (opcional)'} />}
       {m.method !== 'CUSTOMER_BALANCE' && <PaymentWithholdingFields value={m.withholding} onChange={m.changeWithholding} entered={m.withholding.mode === 'DEDUCTED' ? Number(m.total) || 0 : m.appliedTotal} currency={m.payCurrency} disabled={m.saving} idPrefix="multi-withholding" />}
+      {m.couponCustomerIds.map((id) => <CustomerCouponRow key={id} customerId={id} hint={`Para usarlos marca «Usar ${favorTerms().term}».`} />)}
       {m.favorAvailable > 0.01 && m.method !== 'CUSTOMER_BALANCE' && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3 text-xs">
           <label className="flex cursor-pointer items-center gap-2 font-bold">

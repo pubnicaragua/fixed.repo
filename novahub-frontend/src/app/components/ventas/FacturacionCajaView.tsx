@@ -3693,6 +3693,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                     lines={payments}
                     onChange={setPayments}
                     availableBase={selectedPaymentCustomerFavorBase}
+                    customerId={selectedPaymentCustomerId}
                     balanceBase={totalToPayBase}
                     baseCurrency={baseCurrency}
                     globalRate={globalRate}
@@ -3796,6 +3797,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                  lines={queuePayments}
                  onChange={setQueuePayments}
                  availableBase={getCustomerFavorBase(document.customerId)}
+                 customerId={document.customerId}
                  balanceBase={toBaseAmount(Number(document.balance || 0), document.currency, document.currency === baseCurrency ? 1 : Number(document.exchangeRate || activeSession?.exchangeRateUSD || globalRate || 1))}
                  baseCurrency={baseCurrency}
                  globalRate={globalRate}
