@@ -5339,7 +5339,14 @@ export const generateCashClosureReportPDF = async ({
   const primary = pdfDesignColor(settings.primaryColor, [16, 185, 129]);
   const dark: PdfRgb = [15, 55, 48];
   const text = pdfDesignColor(settings.textColor, [51, 65, 85]);
-  const line: PdfRgb = [218, 231, 225];
+  const line: PdfRgb = [210, 218, 228];
+  const pageMargin = { left: margin, right: margin, top: 16, bottom: 16 };
+  // Mismo encabezado que la descarga de facturas: línea de marca, empresa, logo,
+  // título y fecha de generación.
+  const companyName = String((settings as any).companyName || tenantName || 'NovaHub');
+  const logoSource = getPdfTemplateLogo(settings as any, tenantLogo, 'ventas.cash-historical-report');
+  const logo = logoSource ? (logoSource.startsWith('data:') ? logoSource : await getBase64Image(logoSource)) : '';
+  const generatedAt = `Generado: ${new Date().toLocaleString('es-NI')}`;
   const money = (value: unknown, currency = 'NIO') => formatCurrencyAmount(value, currency);
   const date = (value: unknown) => value ? new Date(String(value)).toLocaleDateString('es-NI') : 'No aplica';
   const time = (value: unknown) => value ? new Date(String(value)).toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' }) : 'No aplica';
@@ -5347,25 +5354,34 @@ export const generateCashClosureReportPDF = async ({
   const statusLabel = (value: unknown) => pdfStatusLabel(value);
 
   const drawChrome = (title: string, subtitle: string) => {
-    doc.setFillColor(...dark);
-    doc.rect(0, 0, width, 24, 'F');
-    doc.setFillColor(...primary);
-    doc.rect(0, 0, 7, 24, 'F');
-    doc.setTextColor(255, 255, 255);
+    doc.setDrawColor(...primary);
+    doc.setLineWidth(0.4);
+    doc.line(margin, 12, width - margin, 12);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(16);
-    doc.text(title, 15, 11);
+    doc.setTextColor(...primary);
+    doc.setFontSize(17);
+    doc.text(companyName, margin, 23, { maxWidth: contentWidth * 0.6 });
+    if (logo) {
+      try {
+        const size = doc.getImageProperties(logo);
+        const scale = Math.min(44 / size.width, 16 / size.height);
+        doc.addImage(logo, 'PNG', width - margin - size.width * scale, 17, size.width * scale, size.height * scale, undefined, 'FAST');
+      } catch {
+        // Un logo ilegible no debe impedir la descarga.
+      }
+    }
+    doc.setFontSize(13);
+    doc.text('CIERRE GERENCIAL DE CAJA', width - margin, 39, { align: 'right' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text(subtitle, 15, 18);
     doc.setTextColor(...text);
-    doc.setDrawColor(...line);
-    doc.setLineWidth(0.25);
-    doc.line(margin, height - 12, width - margin, height - 12);
-    doc.setFontSize(7);
-    doc.setTextColor(112, 132, 125);
-    doc.text(`${tenantName || 'NovaHub'} - Cierre gerencial de Caja`, margin, height - 6);
-    doc.text(`Página ${doc.getNumberOfPages()}`, width - margin, height - 6, { align: 'right' });
+    doc.text(generatedAt, width - margin, 45, { align: 'right' });
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.text(title, margin, 53);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(subtitle, margin, 58);
   };
   const sectionTitle = (value: string, _x: number, y: number) => {
     doc.setTextColor(...primary);
@@ -5387,11 +5403,11 @@ export const generateCashClosureReportPDF = async ({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(...text);
-  doc.text(`Cajero: ${session.openedBy?.name || 'No aplica'}    Cierre: ${session.closedBy?.name || 'Pendiente'}    Tipo de cambio: ${money(session.exchangeRateUSD, 'NIO')}/$`, margin, 32);
-  sectionTitle('Resumen de caja', margin, 43);
+  doc.text(`Cajero: ${session.openedBy?.name || 'No aplica'}    Cierre: ${session.closedBy?.name || 'Pendiente'}    Tipo de cambio: ${money(session.exchangeRateUSD, 'NIO')}/$`, margin, 64);
+  sectionTitle('Resumen de caja', margin, 73);
   autoTable(doc, {
-    startY: 48,
-    margin: { left: margin, right: margin },
+    startY: 78,
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Concepto', 'Córdobas', 'Dólares']],
     body: [
@@ -5405,10 +5421,10 @@ export const generateCashClosureReportPDF = async ({
     theme: 'grid', headStyles, bodyStyles: tableStyles, styles: tableStyles,
   });
 
-  sectionTitle('Facturación y pagos', margin, 105);
+  sectionTitle('Facturación y pagos', margin, 137);
   autoTable(doc, {
-    startY: 110,
-    margin: { left: margin, right: margin },
+    startY: 142,
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Indicador', 'Valor']],
     body: [
@@ -5425,7 +5441,7 @@ export const generateCashClosureReportPDF = async ({
 
   doc.addPage([width, height], 'portrait');
   drawChrome('DETALLE TRANSACCIONAL', `${session.register?.name || 'Caja'} · Facturas, estados, pagos y trazabilidad`);
-  sectionTitle('Facturas de la sesión', margin, 34);
+  sectionTitle('Facturas de la sesión', margin, 68);
   const invoiceRows = (invoices.rows || []).map((invoice: any) => [
     invoice.number,
     date(invoice.date),
@@ -5435,8 +5451,8 @@ export const generateCashClosureReportPDF = async ({
     money(invoice.total, invoice.currency),
   ]);
   autoTable(doc, {
-    startY: 39,
-    margin: { left: margin, right: margin },
+    startY: 73,
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Factura', 'Fecha', 'Cliente', 'Estado', 'Moneda', 'Total']],
     body: invoiceRows.length ? invoiceRows : [['No aplica', 'No aplica', 'No hay facturas asociadas', 'No aplica', 'No aplica', 'C$ 0.00']],
@@ -5444,14 +5460,14 @@ export const generateCashClosureReportPDF = async ({
     columnStyles: { 2: { cellWidth: 92 }, 5: { halign: 'right' } },
   });
 
-  const paymentStart = Math.min(Number((doc as any).lastAutoTable?.finalY || 88) + 8, 145);
+  const paymentStart = Math.min(Number((doc as any).lastAutoTable?.finalY || 122) + 8, 179);
   sectionTitle('Pagos registrados', margin, paymentStart);
   const paymentRows = (payments.rows || []).map((payment: any) => [
     payment.number || 'No aplica', date(payment.date), label(payment.method), payment.customer || 'Cliente general', payment.document || 'No aplica', money(payment.amount, payment.currency), payment.reference || 'No aplica',
   ]);
   autoTable(doc, {
     startY: paymentStart + 5,
-    margin: { left: margin, right: margin },
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Recibo', 'Fecha', 'Método', 'Cliente', 'Documento', 'Monto', 'Referencia']],
     body: paymentRows.length ? paymentRows : [['No aplica', 'No aplica', 'No aplica', 'Sin pagos', 'No aplica', 'C$ 0.00', 'No aplica']],
@@ -5460,31 +5476,31 @@ export const generateCashClosureReportPDF = async ({
 
   doc.addPage([width, height], 'portrait');
   drawChrome('ARQUEO Y MOVIMIENTOS', `${session.register?.name || 'Caja'} · Denominaciones, entradas, salidas y conceptos no registrados`);
-  sectionTitle('Denominaciones de apertura', margin, 34);
+  sectionTitle('Denominaciones de apertura', margin, 68);
   const denominationRows = (items: any[]) => items.map((item) => [label(item.currency), money(item.value, item.currency), String(item.quantity || 0), money(item.subtotal, item.currency)]);
   autoTable(doc, {
-    startY: 39,
-    margin: { left: margin, right: margin },
+    startY: 73,
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Moneda', 'Valor', 'Cantidad', 'Subtotal']],
     body: denominationRows(detail.denominations?.opening || []).length ? denominationRows(detail.denominations?.opening || []) : [['No aplica', 'C$ 0.00', '0', 'C$ 0.00']],
     theme: 'grid', headStyles, bodyStyles: tableStyles, styles: tableStyles,
   });
-  sectionTitle('Denominaciones de cierre', margin, 83);
+  sectionTitle('Denominaciones de cierre', margin, 107);
   autoTable(doc, {
-    startY: 88,
-    margin: { left: margin, right: margin },
+    startY: 112,
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Moneda', 'Valor', 'Cantidad', 'Subtotal']],
     body: denominationRows(detail.denominations?.closing || []).length ? denominationRows(detail.denominations?.closing || []) : [['No aplica', 'C$ 0.00', '0', 'C$ 0.00']],
     theme: 'grid', headStyles, bodyStyles: tableStyles, styles: tableStyles,
   });
-  const movementStart = Math.max(Number((doc as any).lastAutoTable?.finalY || 115), 115) + 8;
+  const movementStart = Math.max(Number((doc as any).lastAutoTable?.finalY || 135), 135) + 8;
   sectionTitle('Entradas y salidas', margin, movementStart);
   const movementRows = (detail.movements || []).map((item: any) => [label(item.type), date(item.createdAt), String(item.description || 'Sin descripción').slice(0, 45), label(item.paymentMethod), money(item.amountNIO), money(item.amountUSD, 'USD')]);
   autoTable(doc, {
     startY: movementStart + 5,
-    margin: { left: margin, right: margin },
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Tipo', 'Fecha', 'Descripción', 'Método', 'C$', '$']],
     body: movementRows.length ? movementRows : [['No aplica', 'No aplica', 'No hay movimientos manuales', 'No aplica', 'C$ 0.00', '$ 0.00']],
@@ -5495,12 +5511,24 @@ export const generateCashClosureReportPDF = async ({
   sectionTitle('Conceptos no registrados en la sesión', margin, unavailableStart - 5);
   autoTable(doc, {
     startY: unavailableStart,
-    margin: { left: margin, right: margin },
+    margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Concepto', 'Resultado']],
     body: (detail.unavailable || []).map((item: any) => [item.label, item.value]),
     theme: 'grid', headStyles, bodyStyles: { ...tableStyles, fontSize: 6.5 }, styles: { ...tableStyles, fontSize: 6.5 },
   });
+
+  const totalPages = doc.getNumberOfPages();
+  for (let page = 1; page <= totalPages; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(...line);
+    doc.setLineWidth(0.25);
+    doc.line(margin, height - 12, width - margin, height - 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(112, 132, 125);
+    doc.text(`Página ${page} de ${totalPages}`, width - margin, height - 6, { align: 'right' });
+  }
 
   savePdfBlob(doc.output('blob'), buildPdfFileName(['cierre_gerencial_de_caja', session.register?.code || 'sin_caja']));
 };
