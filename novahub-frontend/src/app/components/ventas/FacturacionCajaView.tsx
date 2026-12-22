@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   Calculator, Plus, Trash2, Loader2, Receipt, Search,
   CreditCard, Clock, CircleHelp, ShoppingCart, List, LayoutGrid,
-  AlertCircle, Bluetooth, Coins, Settings2, Store, MapPin, BellRing, RefreshCw, CheckCircle2, ChevronDown, ChevronUp, Download, FileText, Upload,
+  AlertCircle, Bluetooth, Coins, Settings2, Store, MapPin, BellRing, RefreshCw, CheckCircle2, Ban, Download, FileText, Upload,
 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
@@ -13,6 +13,7 @@ import { Input, MIN_DECIMAL_QUANTITY, QuantityInput } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { toast } from '@/app/services/toast';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { toastInsufficientStock } from '../../utils/stockAlert';
 import { Switch } from '../ui/switch';
 import { GuidedTour, type GuidedTourStep } from '../ui/GuidedTour';
@@ -54,6 +55,7 @@ import { VariantPickerModal } from './VariantPickerModal';
 import { AdministrarCajasModal } from './caja/AdministrarCajasModal';
 import { BranchAvailabilityModal, type HoldReservationSelection } from './caja/BranchAvailabilityModal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { RequiredReasonField } from '../ui/RequiredReasonField';
 import { brandingService } from '../../services/branding.service';
 import { createIdempotencyKey } from '../../services/api';
 import { Skeleton as BoneyardSkeleton } from 'boneyard-js/react';
@@ -474,6 +476,12 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   const canClaimPosQueue = canPerform('RETAIL_POS', 'claim');
   const canReleasePosQueue = canPerform('RETAIL_POS', 'release');
   const canReconcilePosQueue = canPerform('RETAIL_POS', 'reconcile');
+  const canRequestInvoiceCancellation = canPerform('SALES_INVOICES', 'cancel');
+  const [cancelInvoiceTarget, setCancelInvoiceTarget] = useState<PosInvoice | null>(null);
+  const [cancelInvoiceReason, setCancelInvoiceReason] = useState('');
+  const [cancelInvoiceReasonAttempted, setCancelInvoiceReasonAttempted] = useState(false);
+  const [cancelInvoiceLoading, setCancelInvoiceLoading] = useState(false);
+  const [cancellationRequestedIds, setCancellationRequestedIds] = useState<string[]>([]);
   const canCreatePosHold = canPerform('RETAIL_POS', 'create');
   const canManagePosRegisters = canPerform('RETAIL_CASH_CONTROL', 'manage');
   const canOpenRegisterManager = canManagePosRegisters
@@ -611,7 +619,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   const [companyLogo, setCompanyLogo] = useState('');
   const [duplicateMatches, setDuplicateMatches] = useState<PotentialDuplicateSale[]>([]);
   const [cashQueue, setCashQueue] = useState<InvoiceCashQueue[]>([]);
-  const [cashQueueExpanded, setCashQueueExpanded] = useState(true);
+  const [cashQueueOpen, setCashQueueOpen] = useState(false);
   const [cashQueueLoading, setCashQueueLoading] = useState(false);
   const [cashQueueError, setCashQueueError] = useState<string | null>(null);
   const [cashQueueLastSyncAt, setCashQueueLastSyncAt] = useState<Date | null>(null);
@@ -2409,41 +2417,28 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
 
   return (
     <div className="space-y-4">
-      {hasOpenCashSession && <Card className="overflow-hidden border-primary/20 bg-gradient-to-br from-primary/[0.07] via-card to-primary/[0.04] shadow-sm">
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <Dialog open={cashQueueOpen && hasOpenCashSession} onOpenChange={setCashQueueOpen}>
+        <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] !max-w-3xl overflow-y-auto p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pr-10">
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-primary/15 p-2.5 text-primary"><BellRing className="size-5" /></div>
               <div>
-                <h3 className="text-sm font-black uppercase tracking-tight">Documentos enviados a caja</h3>
-                <p className="mt-0.5 max-w-3xl text-[11px] text-muted-foreground">Toma una factura o crédito pendiente y registra el cobro desde esta sesión. Reconciliar libera reservas vencidas y retira documentos ya pagados o anulados.</p>
+                <DialogTitle className="text-sm font-black uppercase tracking-tight">Documentos enviados a caja</DialogTitle>
+                <DialogDescription className="mt-0.5 max-w-3xl text-[11px] text-muted-foreground">Toma una factura o crédito pendiente y registra el cobro desde esta sesión. Reconciliar libera reservas vencidas y retira documentos ya pagados o anulados.</DialogDescription>
               </div>
               <Badge className="border-none bg-primary/15 text-primary">{cashQueue.length}</Badge>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {canImportPosInvoices && <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 border-primary/30 text-xs font-bold text-primary" onClick={() => setSalesImportOpen(true)}>
+              {canImportPosInvoices && <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 border-primary/30 text-xs font-bold text-primary" onClick={() => { setCashQueueOpen(false); setSalesImportOpen(true); }}>
                 <Upload className="size-3.5" /> Importar Excel
               </Button>}
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-8 rounded-lg"
-                onClick={() => setCashQueueExpanded((expanded) => !expanded)}
-                aria-expanded={cashQueueExpanded}
-                aria-controls="cash-queue-content"
-                aria-label={cashQueueExpanded ? 'Contraer documentos enviados a caja' : 'Expandir documentos enviados a caja'}
-                title={cashQueueExpanded ? 'Contraer documentos enviados a caja' : 'Expandir documentos enviados a caja'}
-              >
-                {cashQueueExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-              </Button>
               {canReconcilePosQueue && (['ADMIN', 'SUPER_ADMIN', 'SUPERADMIN', 'ADMINISTRADOR'].includes(String(user?.role || '').toUpperCase()) || user?.isPlatformAdmin) && <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={() => void handleReconcileCashQueue()} disabled={reconcilingQueue} title="Libera reservas vencidas y marca como procesadas las entradas cuyo documento ya fue pagado" aria-label="Reconciliar cola de caja">{reconcilingQueue ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />} {reconcilingQueue ? 'Reconciliando…' : 'Reconciliar'}</Button>}
               <Button type="button" variant="ghost" size="sm" className="h-8 gap-1.5 text-xs font-bold" onClick={() => void loadCashQueue()} disabled={cashQueueLoading}>
                 <RefreshCw className={cn('size-3.5', cashQueueLoading && 'animate-spin')} /> Actualizar
               </Button>
             </div>
           </div>
-          {cashQueueExpanded && <div id="cash-queue-content">
+          <div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground" aria-live="polite">
              <span className={cn('inline-flex items-center gap-1.5', cashQueueConnection === 'ERROR' ? 'text-destructive' : 'text-primary')}>
                <span className={cn('size-1.5 rounded-full', cashQueueConnection === 'ERROR' ? 'bg-destructive' : cashQueueConnection === 'RECONNECTING' ? 'bg-primary animate-pulse' : 'bg-primary')} />
@@ -2478,7 +2473,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                     <div className="flex items-center gap-2">
                       {canClaimPosQueue && queue.status === 'PENDING' && <Button type="button" size="sm" className="h-9 rounded-lg bg-primary text-xs font-black text-primary-foreground hover:bg-primary/90" onClick={() => void handleClaimCashQueue(queue)} disabled={queueClaimingId !== null}><CheckCircle2 className={cn('mr-1.5 size-4', queueClaimingId === queue.id && 'animate-pulse')} /> {queueClaimingId === queue.id ? 'Tomando…' : `Tomar ${isCreditQueue ? 'crédito' : 'factura'}`}</Button>}
                        {canReleasePosQueue && queue.status === 'CLAIMED' && canRelease && <Button type="button" variant="outline" size="sm" className="h-9 rounded-lg border-primary/40 text-xs font-black text-primary" onClick={() => void handleReleaseCashQueue(queue)} disabled={queueReleasingId !== null}>{queueReleasingId === queue.id ? 'Liberando…' : 'Liberar'}</Button>}
-                      {canPayPosQueue && isMine && <Button type="button" size="sm" className="h-9 rounded-lg bg-primary text-xs font-black" onClick={() => { setQueueInvoice(queue); setQueuePayments([paymentLine('CASH', Number(document.balance || 0), document.currency)]); setQueueMixedPaymentEnabled(false); setQueuePartialPaymentEnabled(false); }}>Cobrar ahora</Button>}
+                      {canPayPosQueue && isMine && <Button type="button" size="sm" className="h-9 rounded-lg bg-primary text-xs font-black" onClick={() => { setCashQueueOpen(false); setQueueInvoice(queue); setQueuePayments([paymentLine('CASH', Number(document.balance || 0), document.currency)]); setQueueMixedPaymentEnabled(false); setQueuePartialPaymentEnabled(false); }}>Cobrar ahora</Button>}
                     </div>
                   </div>
                 );
@@ -2487,9 +2482,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
           ) : cashQueueError ? null : (
             <p className="mt-4 rounded-xl border border-dashed border-border/60 px-3 py-3 text-xs text-muted-foreground">No hay facturas pendientes enviadas a caja.</p>
           )}
-          </div>}
-        </CardContent>
-      </Card>}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {isRegisterDisabled ? (
         <div className="flex flex-col items-center justify-center py-24 px-4 text-center border-2 border-dashed border-border/50 rounded-2xl bg-muted/10">
@@ -2542,6 +2537,12 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                 <h3 className="mb-5 flex items-center gap-2 text-sm font-black uppercase tracking-tight">
                   <SalesAccountingLegend flow="pos" paymentMethod={payments[0]?.method} presentation="tooltip" />
                   <Receipt className="size-4 text-primary" /> Configuración de Emisión
+                  {hasOpenCashSession && (
+        <Button type="button" variant="outline" size="icon" className="relative ml-auto size-10 shrink-0 rounded-xl border-primary/30 text-primary" onClick={() => setCashQueueOpen(true)} aria-haspopup="dialog" aria-label={`Documentos enviados a caja: ${cashQueue.length}`} title="Documentos enviados a caja">
+          <BellRing className="size-5" />
+          {(cashQueue.length > 0 || cashQueueError) && <span aria-hidden="true" className={cn('absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-black', cashQueueError ? 'bg-destructive text-destructive-foreground' : 'bg-primary text-primary-foreground')}>{cashQueueError ? '!' : cashQueue.length}</span>}
+        </Button>
+                  )}
                 </h3>
                 <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
                   <div className="min-w-0 space-y-3" data-tour="pos-register">
@@ -2778,7 +2779,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                 </Badge>
                               ) : (
                                 prod.trackInventory && (
-                                  <Badge variant="outline" className={`text-[9px] px-1.5 py-0 font-mono ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-red-600 border-red-600 bg-red-600/10 font-black"}`}>
+                                  <Badge variant="outline" className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-black ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "border-primary bg-primary text-primary-foreground" : "border-destructive bg-destructive text-destructive-foreground"}`}>
                                     {getSalesStockOptionLabel(prod, selectedWarehouseId)}
                                   </Badge>
                                 )
@@ -2791,17 +2792,13 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                           <div>
                             <p className="text-xs font-bold text-foreground leading-snug">{prod.name}</p>
                             {prod.brand && <p className="text-[10px] font-bold text-primary uppercase mt-0.5">{prod.brand}{prod.brandCustomerName ? ` · ${prod.brandCustomerName}` : ''}</p>}
-                            {prod.itemType !== 'SERVICE' && prod.trackInventory && (
-                              <SalesWarehouseStockHint
-                                product={prod}
-                                warehouses={directWarehouseOptions}
-                                warehouseId={selectedWarehouseId}
-                                className="mt-1 px-0"
-                              />
-                            )}
-                            {prod.description && <p className="text-[10px] text-muted-foreground line-clamp-1 mt-0.5">{prod.description}</p>}
                           </div>
                           <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                            <Button size="sm" variant="default" onClick={() => handleAddOrCheck(prod)}
+                              disabled={isRegisterDisabled || (prod.itemType === 'SERVICE' ? prod.isActive === false : (!canViewPosOtherLocations && prod.trackInventory && prod.currentStock != null && prod.currentStock <= 0))}
+                              className="h-7 text-[10px] font-bold rounded-lg px-2.5">
+                              <Plus className="mr-1 size-3" /> {prod.itemType === 'SERVICE' ? (prod.isActive === false ? 'No Disp.' : 'Agregar') : (prod.trackInventory && (!prod.currentStock || prod.currentStock <= 0) ? (canViewPosOtherLocations ? 'Ver otras sucursales' : 'Sin existencias') : 'Agregar')}
+                            </Button>
                             {canViewPosOtherLocations && prod.itemType !== 'SERVICE' && prod.trackInventory && (
                               <Button size="sm" variant="ghost"
                                 onClick={() => setOtherLocationsProduct(prod)}
@@ -2820,11 +2817,6 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                 <Store className="mr-1 size-3" /> Disponibilidad
                               </Button>
                             )}
-                            <Button size="sm" variant="default" onClick={() => handleAddOrCheck(prod)}
-                              disabled={isRegisterDisabled || (prod.itemType === 'SERVICE' ? prod.isActive === false : (!canViewPosOtherLocations && prod.trackInventory && prod.currentStock != null && prod.currentStock <= 0))}
-                              className="h-7 text-[10px] font-bold rounded-lg px-2.5">
-                              <Plus className="mr-1 size-3" /> {prod.itemType === 'SERVICE' ? (prod.isActive === false ? 'No Disp.' : 'Agregar') : (prod.trackInventory && (!prod.currentStock || prod.currentStock <= 0) ? (canViewPosOtherLocations ? 'Ver otras sucursales' : 'Sin existencias') : 'Agregar')}
-                            </Button>
                           </div>
                         </div>
                       ))}
@@ -2868,21 +2860,12 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                   </Badge>
                                 ) : (
                                   prod.trackInventory && (
-                                    <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-red-600 border-red-600 bg-red-600/10 font-black"}`}>
+                                    <Badge variant="outline" className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-black ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "border-primary bg-primary text-primary-foreground" : "border-destructive bg-destructive text-destructive-foreground"}`}>
                                       {getSalesStockOptionLabel(prod, selectedWarehouseId)}
                                     </Badge>
                                   )
                                 )}
                               </div>
-                              {prod.itemType !== 'SERVICE' && prod.trackInventory && (
-                                <SalesWarehouseStockHint
-                                  product={prod}
-                                  warehouses={directWarehouseOptions}
-                                  warehouseId={selectedWarehouseId}
-                                  className="mt-1 px-0"
-                                />
-                              )}
-                              {prod.description && <p className="max-w-[320px] truncate text-[10px] text-muted-foreground">{prod.description}</p>}
                               {prod.commercialNote && <p className="max-w-[320px] truncate text-[10px] text-primary" title={prod.commercialNote}>Nota: {prod.commercialNote}</p>}
                             </td>
                             <td className="px-2 sm:px-3 py-2.5 text-right font-mono whitespace-nowrap">
@@ -2890,13 +2873,19 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                             </td>
                             <td data-actions-column="compact" className="px-2 sm:px-3 py-2.5 text-center">
                               <div className="flex flex-wrap items-center justify-center gap-1">
+                                <Button size="sm" variant="default" onClick={() => handleAddOrCheck(prod)}
+                                  disabled={isRegisterDisabled || (prod.itemType === 'SERVICE' ? prod.isActive === false : (!canViewPosOtherLocations && prod.trackInventory && prod.currentStock != null && prod.currentStock <= 0))}
+                                  className="h-8 max-w-full whitespace-nowrap rounded-lg px-3 text-[11px] font-black disabled:opacity-50">
+                                  <Plus className="mr-1 size-3" /> {prod.itemType === 'SERVICE' ? (prod.isActive === false ? 'No Disp.' : 'Agregar') : (prod.trackInventory && (!prod.currentStock || prod.currentStock <= 0) ? (canViewPosOtherLocations ? 'Ver otras sucursales' : 'Sin existencias') : 'Agregar')}
+                                </Button>
                                 {canViewPosOtherLocations && prod.itemType !== 'SERVICE' && prod.trackInventory && (
                                   <Button size="sm" variant="ghost"
                                     onClick={() => setOtherLocationsProduct(prod)}
                                     disabled={isRegisterDisabled}
                                     aria-label={`Ver existencias de ${prod.name} en otras ubicaciones`}
-                                    className="h-7 whitespace-nowrap rounded-lg px-1.5 sm:px-2 text-[10px] font-bold text-primary disabled:opacity-50">
-                                    <MapPin className="mr-1 size-3" /> Otras ubicaciones
+                                    title="Otras ubicaciones"
+                                    className="size-8 rounded-lg p-0 text-primary disabled:opacity-50">
+                                    <MapPin className="size-4" />
                                   </Button>
                                 )}
                                 {canViewPosOtherLocations && showAvailabilityAction && prod.itemType !== 'SERVICE' && prod.trackInventory && (
@@ -2908,11 +2897,6 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                     <Store className="mr-1 size-3" /> Disponibilidad
                                   </Button>
                                 )}
-                                <Button size="sm" variant="ghost" onClick={() => handleAddOrCheck(prod)}
-                                  disabled={isRegisterDisabled || (prod.itemType === 'SERVICE' ? prod.isActive === false : (!canViewPosOtherLocations && prod.trackInventory && prod.currentStock != null && prod.currentStock <= 0))}
-                                  className="h-7 max-w-full whitespace-nowrap rounded-lg px-1.5 sm:px-2 text-[10px] font-bold text-primary hover:bg-primary/10 disabled:opacity-50">
-                                  <Plus className="mr-1 size-3" /> {prod.itemType === 'SERVICE' ? (prod.isActive === false ? 'No Disp.' : 'Agregar') : (prod.trackInventory && (!prod.currentStock || prod.currentStock <= 0) ? (canViewPosOtherLocations ? 'Ver otras sucursales' : 'Sin existencias') : 'Agregar')}
-                                </Button>
                               </div>
                             </td>
                           </tr>
@@ -2948,7 +2932,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                       </Badge>
                                     ) : (
                                       prod.trackInventory && (
-                                        <Badge variant="outline" className={`text-[9px] px-1.5 py-0 font-mono ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "text-emerald-500 border-emerald-500/30" : "text-red-600 border-red-600 bg-red-600/10 font-black"}`}>
+                                        <Badge variant="outline" className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-black ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "border-primary bg-primary text-primary-foreground" : "border-destructive bg-destructive text-destructive-foreground"}`}>
                                           {getSalesStockOptionLabel(prod, selectedWarehouseId)}
                                         </Badge>
                                       )
@@ -2971,17 +2955,6 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                 </div>
                                 <h4 className="truncate text-sm font-black">{prod.name}</h4>
                                 {prod.brand && <p className="truncate text-[10px] font-bold uppercase tracking-wider text-primary">{prod.brand}{prod.brandCustomerName ? ` · ${prod.brandCustomerName}` : ''}</p>}
-                                <p className="mt-1 line-clamp-2 min-h-8 text-[11px] leading-4 text-muted-foreground">
-                                  {prod.description || (prod.itemType === 'SERVICE' ? 'Servicio disponible para facturación inmediata.' : 'Producto disponible para facturación inmediata.')}
-                                </p>
-                                {prod.itemType !== 'SERVICE' && prod.trackInventory && (
-                                  <SalesWarehouseStockHint
-                                    product={prod}
-                                    warehouses={directWarehouseOptions}
-                                    warehouseId={selectedWarehouseId}
-                                    className="mt-1 px-0"
-                                  />
-                                )}
                               </div>
                               <div className="mt-auto space-y-2">
                                 <Button
@@ -3371,19 +3344,23 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                     {recentInvoices.map((inv) => {
                       const statusLabel = inv.status === 'PAID' ? 'PAGADA' : inv.status === 'DRAFT' ? 'BORRADOR' : inv.status === 'VOIDED' ? 'ANULADA' : inv.status === 'CANCELLED' ? 'CANCELADA' : inv.status;
                       const isExportingThis = exportingInvoiceId === inv.id;
+                      const cancellationRequested = cancellationRequestedIds.includes(inv.id)
+                        || Boolean((inv as PosInvoice & { cancellationRequests?: { status?: string }[] }).cancellationRequests?.some((request) => ['PENDING', 'PROCESSING', 'FAILED'].includes(String(request.status || '').toUpperCase())));
+                      const canCancelThis = canRequestInvoiceCancellation && !cancellationRequested && ['PAID', 'PARTIAL', 'PENDING', 'CREDIT', 'OVERDUE'].includes(String(inv.status || '').toUpperCase());
                       return (
-                        <div key={inv.id} className="rounded-xl border border-border/30 px-3 py-2 flex items-center justify-between gap-2">
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[10px] text-muted-foreground">{inv.number}</span>
+                        <div key={inv.id} className="rounded-xl border border-border/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="basis-full min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="whitespace-nowrap font-mono text-[10px] text-muted-foreground">{inv.number}</span>
                               <Badge className={cn('border-none text-[9px]', getSalesInvoiceStatusColor(inv.status))}>{statusLabel}</Badge>
+                              {cancellationRequested && <Badge variant="outline" className="text-[9px]">Anulación solicitada</Badge>}
                             </div>
                             <p className="text-[10px] text-muted-foreground truncate">
                               {getInvoiceCustomerName(inv)} &middot; {formatInvoiceDate(inv.date, inv.createdAt)}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs font-black font-mono">{formatCurrency(inv.total)}</span>
+                          <div className="flex w-full items-center gap-2">
+                            <span className="mr-auto text-xs font-black font-mono">{formatCurrency(inv.total)}</span>
                             <PdfDownloadButton
                               size="sm"
                               className="h-7 px-2 text-[10px]"
@@ -3393,6 +3370,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                               includeRoll
                               onDownload={(format) => void handleExportInvoicePDF(inv, format)}
                             />
+                            {canCancelThis && <Button type="button" variant="ghost" size="icon" className="size-7 rounded-lg text-destructive hover:bg-destructive/10" aria-label={`Solicitar anulación de ${inv.number}`} title="Solicitar anulación" onClick={() => { setCancelInvoiceTarget(inv); setCancelInvoiceReason(''); setCancelInvoiceReasonAttempted(false); }}><Ban className="size-4" /></Button>}
                           </div>
                         </div>
                       )
@@ -3404,6 +3382,35 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
 </div>
           </div>
         )}
+      <ConfirmDialog
+        open={cancelInvoiceTarget !== null}
+        onOpenChange={(open) => { if (!open && !cancelInvoiceLoading) setCancelInvoiceTarget(null); }}
+        title={`¿Solicitar anulación de ${cancelInvoiceTarget?.number || 'la factura'}?`}
+        description="La factura no se anulará ahora. Contabilidad revisará la solicitud; si la aprueba, también se anulan sus pagos."
+        confirmLabel="Enviar solicitud"
+        variant="destructive"
+        loading={cancelInvoiceLoading}
+        onConfirm={async () => {
+          if (!canRequestInvoiceCancellation || !cancelInvoiceTarget) return false;
+          if (!cancelInvoiceReason.trim()) { setCancelInvoiceReasonAttempted(true); return false; }
+          const invoiceId = cancelInvoiceTarget.id;
+          setCancelInvoiceLoading(true);
+          try {
+            await invoicesService.requestCancellation(invoiceId, cancelInvoiceReason.trim(), createIdempotencyKey('pos-invoice-cancellation'), false, true);
+            setCancellationRequestedIds((ids) => [...ids, invoiceId]);
+            toast.success('Solicitud enviada a Contabilidad');
+            return true;
+          } catch (error: unknown) {
+            toast.error(getErrorMessage(error, 'No se pudo enviar la solicitud de anulación'));
+            return false;
+          } finally {
+            setCancelInvoiceLoading(false);
+          }
+        }}
+      >
+        <RequiredReasonField id="pos-invoice-cancellation-reason" label="Motivo de anulación" value={cancelInvoiceReason} onChange={setCancelInvoiceReason} attempted={cancelInvoiceReasonAttempted} disabled={cancelInvoiceLoading} placeholder="Ej.: cliente desistió o error al facturar" />
+      </ConfirmDialog>
+
       {createdInvoice && (
         <div className="nh-modal-root fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" role="dialog" aria-modal="true" aria-labelledby="invoice-result-title">
           <div className="nh-modal-surface max-h-[min(90vh,calc(100dvh-2rem))] w-full min-w-0 max-w-2xl overflow-y-auto rounded-3xl border border-border/60 bg-background p-4 shadow-2xl sm:p-6">
