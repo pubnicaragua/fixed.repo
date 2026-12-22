@@ -63,8 +63,15 @@ export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProd
   type Move = Omit<LedgerLine, 'balance'> & { currency: string; kind: number };
   const moves: Move[] = valid.map((invoice) => ({
     currency: String(invoice.currency || 'NIO'), kind: 0, date: day(invoice.date), number: String(invoice.number || ''),
-    detail: 'Factura', charge: Number(invoice.total || 0), credit: 0, invoice: String(invoice.number || ''),
+    detail: invoice.debitNote ? `Nota de débito · ${invoice.debitNote.concept}` : 'Factura', charge: Number(invoice.total || 0), credit: 0, invoice: String(invoice.number || ''),
   }));
+  // Una nota de débito pagada: su abono sale en la fecha y con la referencia con que se marcó.
+  for (const note of valid) {
+    if (!note.debitNote?.paidAt) continue;
+    const number = String(note.number || '');
+    moves.push({ currency: String(note.currency || 'NIO'), kind: 1, date: day(note.debitNote.paidAt), number, detail: `Pago de nota de débito${note.debitNote.reference ? ` · ref. ${note.debitNote.reference}` : ''}`, charge: 0, credit: Number(note.total || 0), invoice: number, settled: Number(note.total || 0) });
+    applied.set(note.id, Number(note.total || 0));
+  }
   // Anticipo aplicado: el dinero cuenta en la fecha del anticipo; la aplicación solo salda la factura.
   const known = new Map<string, string>(payments.filter((payment) => payment.isCustomerAdvance && !/^ANULADA/i.test(String(payment.number || ''))).map((payment) => [payment.id, day(payment.date)]));
   const used = new Map<string, Map<string, number>>();
@@ -162,7 +169,7 @@ export function filterLedger(groups: LedgerGroup[], from = '', to = ''): LedgerG
 export type LedgerDocKind = 'all' | 'invoice' | 'receipt' | 'adjustment';
 
 export const ledgerLineKind = (line: LedgerLine): Exclude<LedgerDocKind, 'all'> | 'opening' =>
-  line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' ? 'invoice' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
+  line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' || line.detail.startsWith('Nota de débito') ? 'invoice' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
 
 /** Deja solo las facturas de un combustible y sus recibos; el saldo corrido se recalcula con esas líneas (lo que se debe de ese producto). */
 export function filterLedgerProduct(groups: LedgerGroup[], product: LedgerProduct = 'all'): LedgerGroup[] {

@@ -1,3 +1,4 @@
+import { loadDebitNoteDocuments } from './debitNoteDocuments';
 import { previewExcelFile } from './filePreview';
 import { oldestFirst } from './reportOrder';
 import { ledgerReceiptLabel } from './receiptNumber';
@@ -82,6 +83,7 @@ export async function loadCustomerStatementRows(customerId: string): Promise<Sta
         receiptsByInvoice.set(invoiceId, [...(receiptsByInvoice.get(invoiceId) || []), text]);
     }
   } catch { /* el estado de cuenta se muestra aunque no carguen los recibos */ }
+  all.push(...await loadDebitNoteDocuments(customerId));
   const today = Date.now();
   return all
     .filter((invoice: any) => Number(invoice.balance) > 0.01 && OPEN.has(String(invoice.status).toUpperCase()))
@@ -157,6 +159,7 @@ export async function loadCustomerBilling(customerId: string): Promise<BillingRo
     all.push(...batch);
     if (batch.length < 200) break;
   }
+  all.push(...await loadDebitNoteDocuments(customerId));
   const today = Date.now();
   return all
     .filter((invoice) => !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(invoice.status).toUpperCase()))
@@ -244,11 +247,12 @@ export async function loadCustomerLedger(customerId: string): Promise<LedgerGrou
     }
     return all;
   };
-  const [invoices, payments, returns] = await Promise.all([
+  const [invoices, payments, returns, debitNotes] = await Promise.all([
     fetchAll((page) => invoicesService.getAll({ customerId, page, pageSize: 200 } as any)),
     fetchAll((page) => paymentsService.getAll({ customerId, page, pageSize: 200, light: true } as any)),
     // Sin permiso de notas de crédito (o sin el módulo) el historial se arma sin cupones.
     fetchAll((page) => salesReturnsService.getAll({ customerId, status: 'APPLIED', report: true, page, pageSize: 200 } as any)).catch(() => []),
+    loadDebitNoteDocuments(customerId),
   ]);
   // Las facturas traen solo el id del producto; el nombre (Diésel, Bunker, Gasolina) sale del catálogo.
   const fuelByProductId = new Map<string, string>();
@@ -258,7 +262,7 @@ export async function loadCustomerLedger(customerId: string): Promise<LedgerGrou
       for (const product of (Array.isArray(res) ? res : res?.data || [])) if (product?.id && new RegExp(term, 'i').test(String(product.name || ''))) fuelByProductId.set(String(product.id), key);
     } catch { /* si el catálogo no responde, se clasifica por el texto de la factura */ }
   }));
-  return buildCustomerLedger(invoices, payments, fuelByProductId, returns);
+  return buildCustomerLedger([...invoices, ...debitNotes], payments, fuelByProductId, returns);
 }
 
 const LEDGER_HEAD = ['Fecha', 'Documento', 'Detalle', 'Total', 'Abono', 'Saldo'];

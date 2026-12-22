@@ -1,3 +1,4 @@
+import { loadDebitNoteDocuments } from './debitNoteDocuments';
 import { resolvePdfLogo } from './export-utils';
 import { oldestFirst } from './reportOrder';
 import { freeAdvanceBase } from './advances';
@@ -46,7 +47,7 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; ten
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
-  const invoices = (await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any)))
+  const invoices = [...await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any)), ...await loadDebitNoteDocuments()]
     .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01 && (!input.customerFilter || input.customerFilter(invoice)));
   if (!invoices.length) return false;
   input.onProgress?.('Leyendo recibos…');
@@ -159,7 +160,7 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; tena
   ]);
   const autoTable: any = (autoTableModule as any).default || autoTableModule;
   input.onProgress?.('Leyendo facturas…');
-  const invoices = (await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any)))
+  const invoices = [...await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any)), ...await loadDebitNoteDocuments()]
     .filter((invoice) => OPEN.has(String(invoice.status).toUpperCase()) && Number(invoice.balance) > 0.01 && (!input.customerFilter || input.customerFilter(invoice)));
   if (!invoices.length) return false;
   const today = Date.now();

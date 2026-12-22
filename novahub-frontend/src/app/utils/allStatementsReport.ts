@@ -1,3 +1,4 @@
+import { loadDebitNoteDocuments } from './debitNoteDocuments';
 import { previewExcelFile } from './filePreview';
 import ExcelJS from 'exceljs';
 import { invoicesService, paymentsService } from '../services/ventas.service';
@@ -28,6 +29,7 @@ async function fetchAll(loader: (page: number) => Promise<any>) {
 async function loadCustomers(input: AllStatementsInput): Promise<Customer[]> {
   input.onProgress?.('Leyendo facturas…');
   const invoices = await fetchAll((page) => invoicesService.getAll({ page, pageSize: 200 } as any));
+  invoices.push(...await loadDebitNoteDocuments());
   input.onProgress?.('Leyendo recibos de caja…');
   const payments = await fetchAll((page) => paymentsService.getAll({ page, pageSize: 200, light: true } as any));
   const byName = new Map<string, { name: string; invoices: any[]; payments: any[] }>();

@@ -39,7 +39,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const { canPerform } = useAuth();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ number: '', concept: '', amount: '', date: today(), method: '', bankAccountId: '', debitAccountId: '', creditAccountId: '' });
+  const [form, setForm] = useState({ number: '', concept: '', amount: '', date: today(), creditAccountId: '' });
   const [collecting, setCollecting] = useState<{ id: string; method: string; bankAccountId: string; date: string; reference: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [reason, setReason] = useState('');
@@ -51,9 +51,8 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const total = Number(form.amount) || 0;
   // Se propone el método con el que se pagó la factura; si fue mixto o a crédito, transferencia.
   const invoicePayment = getInvoicePaymentPresentation(invoice);
-  const method = form.method || (NOTE_METHODS.includes(invoicePayment.method || '') ? String(invoicePayment.method) : 'TRANSFER');
-  const settlement = settlementFor(method);
-  const ready = total > 0 && form.concept.trim() && form.number.trim() && (settlement !== 'BANK' || bankOptional || form.bankAccountId || form.debitAccountId);
+  const method = (NOTE_METHODS.includes(invoicePayment.method || '') ? String(invoicePayment.method) : 'TRANSFER');
+  const ready = total > 0 && form.concept.trim() && form.number.trim();
   const printable = (note: Pick<CustomerDebitNote, 'number' | 'date' | 'concept' | 'amount' | 'currency'>) => noteFormData('debit', {
     number: note.number, date: String(note.date).slice(0, 10), currency: note.currency || invoice.currency || 'NIO', invoice: { number: invoice.number },
     items: [{ description: note.concept, quantity: 1, unitPrice: note.amount, total: note.amount }],
@@ -63,9 +62,9 @@ export function DebitNoteButton({ invoice, customer }: Props) {
     if (!invoice.customerId) { toast.error('La factura no tiene cliente.'); return; }
     setSaving(true);
     try {
-      await customerDebitNotesService.create({ number: form.number.trim(), customerId: invoice.customerId, invoiceId: invoice.id, date: form.date, concept: form.concept.trim(), amount: total, settlement, method: settlement === 'RECEIVABLE' ? undefined : method, bankAccountId: settlement === 'BANK' && !form.debitAccountId ? form.bankAccountId : undefined, debitAccountId: form.debitAccountId || undefined, creditAccountId: form.creditAccountId || undefined });
-      toast.success(settlement === 'RECEIVABLE' ? 'Nota de débito registrada: quedó sumada a la cartera del cliente' : 'Nota de débito registrada con su asiento');
-      setForm({ ...form, number: '', concept: '', amount: '', debitAccountId: '', creditAccountId: '' });
+      await customerDebitNotesService.create({ number: form.number.trim(), customerId: invoice.customerId, invoiceId: invoice.id, date: form.date, concept: form.concept.trim(), amount: total, settlement: 'RECEIVABLE', creditAccountId: form.creditAccountId || undefined });
+      toast.success('Nota de débito registrada: quedó sumada al saldo del cliente');
+      setForm({ ...form, number: '', concept: '', amount: '', creditAccountId: '' });
       await invalidateTenantQueries(client);
       await notes.refetch();
     } catch (error) { toast.error(errorMessage(error)); } finally { setSaving(false); }
@@ -92,7 +91,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
         <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto" data-no-action-lock>
           <DialogHeader>
             <DialogTitle>Notas de débito de la factura {invoice.number}</DialogTitle>
-            <DialogDescription>Registre el cargo que el cliente ya pagó (por ejemplo la comisión del POS). Se genera el asiento: débito al banco o a caja y crédito a la cuenta de comisiones bancarias. Luego imprima el formato oficial.</DialogDescription>
+            <DialogDescription>Registre el cargo que el cliente le debe (por ejemplo la comisión del POS). Suma a su saldo y se genera el asiento: débito a cuentas por cobrar y crédito a comisiones bancarias. Luego imprima el formato oficial.</DialogDescription>
           </DialogHeader>
           {canPerform('SALES_CREDIT_NOTES', 'create') && (
             <div className="space-y-2 rounded-xl border border-border/60 p-3">
@@ -101,17 +100,9 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                 <label className="block text-xs font-semibold">Fecha<DateField value={form.date} onChange={(date) => setForm({ ...form, date })} className="mt-1 h-9" placeholder="Fecha" title="Fecha" /></label>
                 <label className="col-span-2 block text-xs font-semibold">Concepto del cargo<Input value={form.concept} onChange={(event) => setForm({ ...form, concept: event.target.value })} className="mt-1 h-9" placeholder="Ej. Comisión por pago con tarjeta" /></label>
                 <label className="block text-xs font-semibold">Monto<Input type="number" min="0" step="0.01" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} className="mt-1 h-9"  currencyPrecision/></label>
-                <label className="block text-xs font-semibold">Método de pago
-                  <NativeSelect value={method} onChange={(event) => setForm({ ...form, method: event.target.value, bankAccountId: '' })} className="mt-1 h-9">{NOTE_METHODS.map((value) => <option key={value} value={value}>{paymentMethodLabel(value)}</option>)}<option value="RECEIVABLE">Pendiente de cobro (suma a la cartera)</option></NativeSelect>
-                  <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Factura: {invoicePayment.methodLabel || invoicePayment.modalityLabel}</span>
-                </label>
               </div>
-              {!bankOptional && <div className="grid grid-cols-2 gap-2 rounded-lg border border-dashed border-border/60 p-2">
-                <p className="col-span-2 text-[11px] text-muted-foreground">Opcional: elija las cuentas del asiento (catálogo abierto). Si las deja vacías se usan las predeterminadas: banco, caja o cuentas por cobrar al débito y comisiones bancarias al crédito.</p>
-                <AccountingAccountSelect searchable label="Cuenta del débito" required={false} placeholder="Predeterminada" value={form.debitAccountId} onChange={(debitAccountId) => setForm({ ...form, debitAccountId })} />
-                <AccountingAccountSelect searchable label="Cuenta del crédito" required={false} placeholder="Predeterminada" value={form.creditAccountId} onChange={(creditAccountId) => setForm({ ...form, creditAccountId })} />
-              </div>}
-              {!bankOptional && settlement === 'BANK' && !form.debitAccountId && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={form.bankAccountId} onChange={(bankAccountId) => setForm({ ...form, bankAccountId })} label="Banco donde entró el pago" required />}
+              <p className="text-[11px] text-muted-foreground">Queda como saldo pendiente del cliente (no modifica la factura) hasta marcarla como pagada con su referencia.</p>
+              {!bankOptional && <AccountingAccountSelect searchable label="Cuenta del crédito (opcional)" required={false} placeholder="Predeterminada: comisiones bancarias" value={form.creditAccountId} onChange={(creditAccountId) => setForm({ ...form, creditAccountId })} />}
               {bankOptional && <p className="text-[11px] text-muted-foreground">Pendiente de conciliación contable: la nota se registra sin elegir cuentas; el asiento queda en borrador para contabilidad.</p>}
               <Button type="button" onClick={() => void save()} disabled={saving || !ready}>{saving ? 'Registrando…' : 'Registrar nota de débito'}</Button>
             </div>
