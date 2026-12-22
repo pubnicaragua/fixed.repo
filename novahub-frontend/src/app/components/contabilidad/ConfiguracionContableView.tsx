@@ -117,6 +117,8 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
       { key: 'extraCost', label: 'Costes extra de venta', side: 'credit', description: 'Se acredita el importe de la descripción variable cobrada al cliente', defaultCode: '4010', defaultName: 'Costes extra de venta', defaultType: 'INCOME' },
       { key: 'delivery', label: 'Delivery', side: 'credit', description: 'Se acredita el importe cobrado por delivery', defaultCode: '4020', defaultName: 'Ingresos por Delivery', defaultType: 'INCOME' },
       { key: 'ivaPayable', label: 'IVA por Pagar', side: 'credit', description: 'Se acredita el IVA', defaultCode: '2100', defaultName: 'IVA por Pagar', defaultType: 'LIABILITY' },
+      { key: 'receivable', label: 'Cuenta por Cobrar', side: 'debit', description: 'Se debita cuando la factura queda a crédito', defaultCode: '1100', defaultName: 'Cuentas por Cobrar', defaultType: 'ASSET', anyType: true },
+      { key: 'cogs', label: 'Costo de ventas', side: 'debit', description: 'Se debita el costo del inventario vendido (presentación de ingreso completo)', defaultCode: '5810', defaultName: 'Costo de Ventas', defaultType: 'EXPENSE', anyType: true },
     ],
   },
   {
@@ -142,6 +144,7 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
       { key: 'extraCost', label: 'Costes extra de venta', side: 'credit', description: 'Se acredita el importe de la descripción variable cobrada en caja', defaultCode: '4010', defaultName: 'Costes extra de venta', defaultType: 'INCOME' },
       { key: 'delivery', label: 'Delivery', side: 'credit', description: 'Se acredita el importe cobrado por delivery en caja', defaultCode: '4020', defaultName: 'Ingresos por Delivery', defaultType: 'INCOME' },
       { key: 'ivaPayable', label: 'IVA por Pagar', side: 'credit', description: 'Se acredita el IVA de la venta POS', defaultCode: '2100', defaultName: 'IVA por Pagar', defaultType: 'LIABILITY' },
+      { key: 'cogs', label: 'Costo de ventas', side: 'debit', description: 'Se debita el costo del inventario vendido (presentación de ingreso completo)', defaultCode: '5810', defaultName: 'Costo de Ventas', defaultType: 'EXPENSE', anyType: true },
     ],
   },
   {
@@ -188,6 +191,10 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
     fields: [
       { key: 'payable', label: 'Cuenta por Pagar', side: 'debit', description: 'Se debita la deuda que disminuye con el crédito', defaultCode: '2000', defaultName: 'Cuentas por Pagar', defaultType: 'LIABILITY' },
       { key: 'inventory', label: 'Inventario / Compras', side: 'credit', description: 'Se acredita la reversión del inventario o la compra', defaultCode: '1200', defaultName: 'Inventario y compras', defaultType: 'ASSET' },
+      { key: 'ivaCreditable', label: 'IVA Acreditable', side: 'credit', description: 'Se revierte el IVA acreditado', defaultCode: '1130', defaultName: 'IVA Acreditable', defaultType: 'ASSET', anyType: true },
+      { key: 'irWithholdingPayable', label: 'IR retenido por pagar', side: 'debit', description: 'Se revierte el IR retenido', defaultCode: '2300', defaultName: 'IR Retenido por Pagar', defaultType: 'LIABILITY', anyType: true },
+      { key: 'ivaWithholdingPayable', label: 'IVA retenido por pagar', side: 'debit', description: 'Se revierte el IVA retenido', defaultCode: '2110', defaultName: 'IVA Retenido por Pagar', defaultType: 'LIABILITY', anyType: true },
+      { key: 'otherWithholdingPayable', label: 'Otras retenciones por pagar', side: 'debit', description: 'Se revierten otras retenciones', defaultCode: '2130', defaultName: 'Otras Retenciones por Pagar', defaultType: 'LIABILITY', anyType: true },
     ],
   },
   {
@@ -252,6 +259,7 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
       { key: 'delivery', label: 'Ingresos por Delivery', side: 'credit', description: 'Se acredita si el crédito incluye delivery', defaultCode: '4020', defaultName: 'Ingresos por Delivery', defaultType: 'INCOME' },
       { key: 'ivaPayable', label: 'IVA por Pagar', side: 'credit', description: 'Se acredita el IVA generado por la venta', defaultCode: '2100', defaultName: 'IVA por Pagar', defaultType: 'LIABILITY' },
       { key: 'receivable', label: 'Cuenta por Cobrar', side: 'debit', description: 'Se debita para aumentar el saldo pendiente del cliente', defaultCode: '1100', defaultName: 'Cuentas por Cobrar', defaultType: 'ASSET' },
+      { key: 'cogs', label: 'Costo de ventas', side: 'debit', description: 'Se debita el costo del inventario vendido (presentación de ingreso completo)', defaultCode: '5810', defaultName: 'Costo de Ventas', defaultType: 'EXPENSE', anyType: true },
     ],
   },
   {
@@ -260,6 +268,9 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
     fields: [
       { key: 'returns', label: 'Devoluciones', side: 'debit', description: 'Se debita devoluciones', defaultCode: '4100', defaultName: 'Devoluciones y Descuentos', defaultType: 'INCOME' },
       { key: 'receivable', label: 'Cuenta por Cobrar', side: 'credit', description: 'Se acredita CxC', defaultCode: '1100', defaultName: 'Cuentas por Cobrar', defaultType: 'ASSET' },
+      { key: 'ivaPayable', label: 'IVA por Pagar', side: 'debit', description: 'Se debita el IVA que se revierte', defaultCode: '2100', defaultName: 'IVA por Pagar', defaultType: 'LIABILITY', anyType: true },
+      { key: 'cogs', label: 'Costo de ventas', side: 'credit', description: 'Se revierte el costo del inventario devuelto (presentación de ingreso completo)', defaultCode: '5810', defaultName: 'Costo de Ventas', defaultType: 'EXPENSE', anyType: true },
+      { key: 'loss', label: 'Pérdida por devolución', side: 'debit', description: 'Costo de los productos devueltos que se desechan', defaultCode: '5300', defaultName: 'Pérdida por devolución', defaultType: 'EXPENSE', anyType: true },
     ],
   },
   {
@@ -277,6 +288,7 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
     fields: [
       { key: 'expense', label: 'Gasto de Formación', side: 'debit', description: 'Se debita el costo pagado de la capacitación', defaultCode: '5600', defaultName: 'Formación y capacitación', defaultType: 'EXPENSE' },
       { key: 'cash', label: 'Efectivo / Caja', side: 'credit', description: 'Se acredita el efectivo pagado en Formación', defaultCode: '1000', defaultName: 'Caja y Bancos', defaultType: 'ASSET' },
+      { key: 'ivaCreditable', label: 'IVA Acreditable', side: 'debit', description: 'Se debita el IVA del gasto que la empresa puede acreditar', defaultCode: '1130', defaultName: 'IVA Acreditable', defaultType: 'ASSET', anyType: true },
     ],
   },
   {
@@ -285,6 +297,7 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
     fields: [
       { key: 'expense', label: 'Gasto de Beneficios', side: 'debit', description: 'Se debita el costo pagado de los beneficios', defaultCode: '5700', defaultName: 'Beneficios de empleados', defaultType: 'EXPENSE' },
       { key: 'cash', label: 'Efectivo / Caja', side: 'credit', description: 'Se acredita el efectivo pagado en Beneficios', defaultCode: '1000', defaultName: 'Caja y Bancos', defaultType: 'ASSET' },
+      { key: 'ivaCreditable', label: 'IVA Acreditable', side: 'debit', description: 'Se debita el IVA del gasto que la empresa puede acreditar', defaultCode: '1130', defaultName: 'IVA Acreditable', defaultType: 'ASSET', anyType: true },
     ],
   },
   {
@@ -299,6 +312,7 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
     description: 'Gasto auxiliar genérico de RR. HH. cuando el proceso no tiene subvista propia',
     fields: [
       { key: 'expense', label: 'Cuenta de Gasto RR.HH.', side: 'debit', description: 'Se debita el gasto de personal no asociado a nómina ni subvista', defaultCode: '5700', defaultName: 'Gastos de Recursos Humanos', defaultType: 'EXPENSE' },
+      { key: 'ivaCreditable', label: 'IVA Acreditable', side: 'debit', description: 'Se debita el IVA del gasto que la empresa puede acreditar', defaultCode: '1130', defaultName: 'IVA Acreditable', defaultType: 'ASSET', anyType: true },
     ],
   },
   {
@@ -335,6 +349,7 @@ const BUILTIN_MODULES: { id: string; label: string; icon: typeof FileText; descr
       { key: 'control', label: 'Cuenta Control de Inventario', side: 'debit', description: 'Se debita al recibir mercancía y se acredita al salir; nunca se postea directamente (solo consolida)', defaultCode: '1200', defaultName: 'Inventario', defaultType: 'ASSET' },
       { key: 'serviceCostDebit', label: 'Costo de Servicios (Debe)', side: 'debit', description: 'Se debita al reconocer el costo de cada servicio vendido, incluso en ventas mixtas o cobros parciales', defaultCode: '5800', defaultName: 'Costos directos de operación', defaultType: 'EXPENSE' },
       { key: 'serviceCostCredit', label: 'Contrapartida de Servicios (Haber)', side: 'credit', description: 'Se acredita como contrapartida del costo del servicio; no representa stock ni una bodega', defaultCode: '1250', defaultName: 'Contrapartida de costos de servicios', defaultType: 'ASSET' },
+      { key: 'inTransit', label: 'Inventario en tránsito', side: 'debit', description: 'Cuenta puente de los traslados entre sucursal y almacén corporativo', defaultCode: '1205', defaultName: 'Inventario en tránsito', defaultType: 'ASSET', anyType: true },
     ],
   },
   {
