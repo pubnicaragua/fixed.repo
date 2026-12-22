@@ -2655,10 +2655,16 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       width: '150px',
       headerExtra: <ColumnFilterMenu label="Total Neto" sort={colFilters.state.total?.sort || null} onSort={(sort) => colFilters.setSort('total', sort)} />,
       render: (val, row) => {
-        const amount = Number(val || 0);
+        const originalAmount = Number(val || 0);
+        // La lista trae solo descuentos aplicados (notas sin productos).
+        const discount = (((row as any).salesReturns || []) as Array<{ total: number; items?: unknown[] }>)
+          .filter((note) => !note.items?.length)
+          .reduce((sum, note) => sum + Number(note.total || 0), 0);
+        const amount = Math.max(0, originalAmount - discount);
         const difference = getInvoiceExchangeDifference(amount, row.currency, row.exchangeRate);
         return (
           <div className="min-w-0">
+            {discount > 0 && <p className="text-[10px] tabular-nums text-muted-foreground line-through" title="Monto original antes del descuento">{formatConvertedAmount(originalAmount, row.currency, row.exchangeRate)}</p>}
             <span className="text-[13px] font-black tabular-nums text-foreground">
               {formatInvoiceAmount(amount, row.currency, row.exchangeRate)}
             </span>

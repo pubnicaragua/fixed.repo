@@ -140,6 +140,11 @@ export function InvoiceDetailSheet({
     ? Math.max(0, Number(invoice.total || 0) - Number(invoice.amountPaid || 0))
     : getBalance(invoice);
   const paymentPresentation = getInvoicePaymentPresentation(invoice);
+  // Los descuentos (notas sin productos) rebajan el total a cobrar; no son dinero recibido.
+  const discounts = (((invoice as any).salesReturns || []) as Array<{ id: string; number: string; total: number; appliedToInvoice?: number; reason: string; items?: unknown[] }>)
+    .filter((note) => !note.items?.length);
+  const discountTotal = discounts.reduce((sum, note) => sum + Number(note.appliedToInvoice || note.total || 0), 0);
+  const netTotal = Math.max(0, Number(invoice.total || 0) - discountTotal);
   const additionalCharges = getSalesAdditionalCharges(invoice);
 
   return (
@@ -174,8 +179,8 @@ export function InvoiceDetailSheet({
               <section className="rounded-2xl border border-primary/20 bg-primary/[0.06] p-4">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Total de la factura</p>
-                    <p className="mt-1 text-3xl font-black tabular-nums text-primary">{formatAmount(Number(invoice.total || 0), invoice.currency, invoice.exchangeRate)}</p>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{discountTotal > 0 ? 'Total con descuento' : 'Total de la factura'}</p>
+                    <p className="mt-1 text-3xl font-black tabular-nums text-primary">{formatAmount(netTotal, invoice.currency, invoice.exchangeRate)}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{isDraftInvoice ? 'Total por emitir' : 'Saldo pendiente'}</p>
@@ -185,9 +190,13 @@ export function InvoiceDetailSheet({
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
-                  <span>Pagado: <strong className="text-foreground">{formatAmount(Number(invoice.amountPaid || 0), invoice.currency, invoice.exchangeRate)}</strong></span>
+                  <span>Pagado: <strong className="text-foreground">{formatAmount(Math.max(0, Number(invoice.amountPaid || 0) - discountTotal), invoice.currency, invoice.exchangeRate)}</strong></span>
                   <span>Moneda: <strong className="text-foreground">{currencyLabels[String(invoice.currency || 'NIO').toUpperCase()] || 'No especificada'}</strong></span>
                 </div>
+                {discountTotal > 0 && <div className="mt-3 space-y-1.5 border-t border-primary/15 pt-2 text-xs">
+                  <div className="flex justify-between gap-3 text-muted-foreground"><span>Monto original</span><strong className="tabular-nums text-foreground">{formatAmount(Number(invoice.total || 0), invoice.currency, invoice.exchangeRate)}</strong></div>
+                  {discounts.map((note) => <div key={note.id} className="flex justify-between gap-3 text-muted-foreground"><span className="min-w-0 break-words">Nota de crédito {note.number}: {note.reason}</span><strong className="shrink-0 tabular-nums text-rose-500">-{formatAmount(Number(note.appliedToInvoice || note.total || 0), invoice.currency, invoice.exchangeRate)}</strong></div>)}
+                </div>}
                 <CurrencyRateDetails sourceCurrency={invoice.currency} sourceExchangeRate={invoice.exchangeRate} className="mt-3 border-t border-primary/15 pt-2" />
               </section>
 
