@@ -890,6 +890,7 @@ export function FinanzasPage({ activeSubModule, onSubModuleChange, isSidebarColl
                     exchangeRate={globalRate}
                     accountingEnabled={accountingConnectionEnabled}
                     accountingPolicyLoading={integrationPolicyQuery.isLoading}
+                    incomeAccountPending={(integrationPolicyQuery.data as { incomeAccountPending?: boolean } | undefined)?.incomeAccountPending === true}
                     onSaved={async () => {
                       await Promise.all([
                         queryClient.invalidateQueries({ queryKey: ['finance', 'income'] }),

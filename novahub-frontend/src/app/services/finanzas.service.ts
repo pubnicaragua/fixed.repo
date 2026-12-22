@@ -53,7 +53,7 @@ export const financeDashboardService = {
 
 export const financialIntegrationService = {
   getPolicy: (signal?: AbortSignal) =>
-    api.get<{ accountingEnabled: boolean; routes?: Record<string, unknown> }>(
+    api.get<{ accountingEnabled: boolean; incomeAccountPending?: boolean; routes?: Record<string, unknown> }>(
       '/financials/integration-policy',
       { signal },
     ),

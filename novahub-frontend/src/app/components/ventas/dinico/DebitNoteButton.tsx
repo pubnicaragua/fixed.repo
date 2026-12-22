@@ -44,7 +44,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const [saving, setSaving] = useState(false);
   const [reason, setReason] = useState('');
   const notes = useTenantQuery(['customer-debit-notes', invoice.id || ''], (signal) => customerDebitNotesService.list({ invoiceId: invoice.id }, signal), { enabled: enabled && open && Boolean(invoice.id) });
-  // Con la nota pendiente de conciliación contable no se exige banco: contabilidad completa el asiento.
+  // Con la nota pendiente de conciliación contable no se preguntan cuentas ni banco: contabilidad completa el asiento.
   const options = useTenantQuery(['customer-debit-notes-options'], (signal) => customerDebitNotesService.options(signal), { enabled: enabled && open });
   const bankOptional = options.data?.bankOptional === true;
   if (!enabled) return null;
@@ -106,13 +106,13 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                   <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Factura: {invoicePayment.methodLabel || invoicePayment.modalityLabel}</span>
                 </label>
               </div>
-              <div className="grid grid-cols-2 gap-2 rounded-lg border border-dashed border-border/60 p-2">
+              {!bankOptional && <div className="grid grid-cols-2 gap-2 rounded-lg border border-dashed border-border/60 p-2">
                 <p className="col-span-2 text-[11px] text-muted-foreground">Opcional: elija las cuentas del asiento (catálogo abierto). Si las deja vacías se usan las predeterminadas: banco, caja o cuentas por cobrar al débito y comisiones bancarias al crédito.</p>
                 <AccountingAccountSelect searchable label="Cuenta del débito" required={false} placeholder="Predeterminada" value={form.debitAccountId} onChange={(debitAccountId) => setForm({ ...form, debitAccountId })} />
                 <AccountingAccountSelect searchable label="Cuenta del crédito" required={false} placeholder="Predeterminada" value={form.creditAccountId} onChange={(creditAccountId) => setForm({ ...form, creditAccountId })} />
-              </div>
-              {settlement === 'BANK' && !form.debitAccountId && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={form.bankAccountId} onChange={(bankAccountId) => setForm({ ...form, bankAccountId })} label={bankOptional ? 'Banco donde entró el pago (opcional)' : 'Banco donde entró el pago'} required={!bankOptional} />}
-              {bankOptional && <p className="text-[11px] text-muted-foreground">Pendiente de conciliación contable: puede registrar la nota sin elegir cuentas; el asiento queda en borrador para contabilidad.</p>}
+              </div>}
+              {!bankOptional && settlement === 'BANK' && !form.debitAccountId && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={form.bankAccountId} onChange={(bankAccountId) => setForm({ ...form, bankAccountId })} label="Banco donde entró el pago" required />}
+              {bankOptional && <p className="text-[11px] text-muted-foreground">Pendiente de conciliación contable: la nota se registra sin elegir cuentas; el asiento queda en borrador para contabilidad.</p>}
               <Button type="button" onClick={() => void save()} disabled={saving || !ready}>{saving ? 'Registrando…' : 'Registrar nota de débito'}</Button>
             </div>
           )}
@@ -127,7 +127,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                       collecting?.id === note.id ? (
                         <div className="flex w-full flex-wrap items-end gap-2">
                           <NativeSelect value={collecting.method} onChange={(event) => setCollecting({ ...collecting, method: event.target.value, bankAccountId: '' })} className="h-8 w-40">{NOTE_METHODS.map((value) => <option key={value} value={value}>{paymentMethodLabel(value)}</option>)}</NativeSelect>
-                          {settlementFor(collecting.method) === 'BANK' && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={collecting.bankAccountId} onChange={(bankAccountId) => setCollecting({ ...collecting, bankAccountId })} label={bankOptional ? 'Banco (opcional)' : 'Banco'} required={!bankOptional} />}
+                          {!bankOptional && settlementFor(collecting.method) === 'BANK' && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={collecting.bankAccountId} onChange={(bankAccountId) => setCollecting({ ...collecting, bankAccountId })} label="Banco" required />}
                           <DateField value={collecting.date} onChange={(date) => setCollecting({ ...collecting, date })} className="h-8 w-36" placeholder="Fecha" title="Fecha del cobro" />
                           <Button type="button" size="sm" disabled={settlementFor(collecting.method) === 'BANK' && !bankOptional && !collecting.bankAccountId} onClick={() => void collect()}>Confirmar cobro</Button>
                           <Button type="button" size="sm" variant="outline" onClick={() => setCollecting(null)}>Cancelar</Button>

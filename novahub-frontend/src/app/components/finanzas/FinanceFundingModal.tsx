@@ -33,20 +33,22 @@ interface Props {
   exchangeRate?: number;
   accountingEnabled?: boolean;
   accountingPolicyLoading?: boolean;
+  /** La cuenta de ingreso está pendiente de conciliación contable: no se pregunta. */
+  incomeAccountPending?: boolean;
 }
 
 /** El formulario solo se monta con el diálogo abierto, así cada apertura empieza con valores limpios. */
-export function FinanceFundingModal({ open, onOpenChange, onSaved, exchangeRate, accountingEnabled = true, accountingPolicyLoading = false }: Props) {
+export function FinanceFundingModal({ open, onOpenChange, onSaved, exchangeRate, accountingEnabled = true, accountingPolicyLoading = false, incomeAccountPending = false }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        {open && <FundingForm onClose={() => onOpenChange(false)} onSaved={onSaved} exchangeRate={exchangeRate} accountingEnabled={accountingEnabled} accountingPolicyLoading={accountingPolicyLoading} />}
+        {open && <FundingForm onClose={() => onOpenChange(false)} onSaved={onSaved} exchangeRate={exchangeRate} accountingEnabled={accountingEnabled} accountingPolicyLoading={accountingPolicyLoading} incomeAccountPending={incomeAccountPending} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function FundingForm({ onClose, onSaved, exchangeRate, accountingEnabled = true, accountingPolicyLoading = false }: { onClose: () => void; onSaved: Props['onSaved']; exchangeRate?: number; accountingEnabled?: boolean; accountingPolicyLoading?: boolean }) {
+function FundingForm({ onClose, onSaved, exchangeRate, accountingEnabled = true, accountingPolicyLoading = false, incomeAccountPending = false }: { onClose: () => void; onSaved: Props['onSaved']; exchangeRate?: number; accountingEnabled?: boolean; accountingPolicyLoading?: boolean; incomeAccountPending?: boolean }) {
   const { user } = useAuth();
   const tenantKey = user?.clientTenantId || user?.tenantId || 'current';
   const [kind, setKind] = useState<IncomeKind>('PARTNER_CONTRIBUTION');
@@ -69,6 +71,8 @@ function FundingForm({ onClose, onSaved, exchangeRate, accountingEnabled = true,
 
   const option = INCOME_KIND_OPTIONS.find((item) => item.value === kind)!;
   const loan = isLoanKind(kind);
+  // Aportes y préstamos sí eligen su cuenta de patrimonio o pasivo: el check de ingresos no los cubre.
+  const asksAccount = accountingEnabled && !(incomeAccountPending && kind === 'OPERATING');
 
   const accountsQuery = useQuery({
     queryKey: ['finance', 'accounts', tenantKey, 'funding-modal'],
@@ -100,7 +104,7 @@ function FundingForm({ onClose, onSaved, exchangeRate, accountingEnabled = true,
   const save = async () => {
     if (saving) return;
     if (!(amountNumber > 0)) return toast.error('Ingresa un monto mayor a cero');
-    if (accountingEnabled && !accountId) return toast.error('Selecciona la cuenta contable');
+    if (asksAccount && !accountId) return toast.error('Selecciona la cuenta contable');
     if (kind !== 'OPERATING' && !counterparty.trim()) return toast.error(`Indica ${option.counterpartyLabel.toLowerCase()}`);
     if (kind !== 'OPERATING' && paymentMethod !== 'CASH' && !bankAccountId) return toast.error('Selecciona el banco destino');
     if (loan && withSchedule && (!Number.isInteger(Number(termMonths)) || Number(termMonths) < 1)) return toast.error('El plazo debe ser de al menos 1 mes');
@@ -117,7 +121,7 @@ function FundingForm({ onClose, onSaved, exchangeRate, accountingEnabled = true,
         category: kind === 'OPERATING' ? 'OTROS' : kind,
         notes: notes.trim() || undefined,
       };
-      if (accountingEnabled) payload.accountId = accountId;
+      if (asksAccount) payload.accountId = accountId;
       if (kind !== 'OPERATING') {
         Object.assign(payload, { counterpartyName: counterparty.trim(), paymentMethod, bankAccountId: paymentMethod === 'CASH' ? undefined : bankAccountId });
         if (evidence) {
@@ -163,7 +167,7 @@ function FundingForm({ onClose, onSaved, exchangeRate, accountingEnabled = true,
               </SelectContent>
             </Select>
           </div>
-          {accountingPolicyLoading ? <p className="sm:col-span-2 text-xs text-muted-foreground">Consultando la configuración de Contabilidad…</p> : accountingEnabled && <div>
+          {accountingPolicyLoading ? <p className="sm:col-span-2 text-xs text-muted-foreground">Consultando la configuración de Contabilidad…</p> : asksAccount && <div>
             <p className={fieldLabel}>Cuenta contable ({option.accountType === 'EQUITY' ? 'Patrimonio' : option.accountType === 'LIABILITY' ? 'Pasivo' : 'Ingreso'}) *</p>
             <Select value={accountId} onValueChange={setAccountOverride}>
               <SelectTrigger aria-label="Cuenta contable" className="h-8 text-xs"><SelectValue placeholder="Seleccionar cuenta" /></SelectTrigger>
