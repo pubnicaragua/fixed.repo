@@ -54,6 +54,8 @@ export function LeadImportDialog({ onClose, onDone }: { onClose: () => void; onD
     setResult({ created, errors });
     setItems([]);
     if (created) { toast.success(`${formatQuantityNumber(created)} lead${created === 1 ? '' : 's'} cargado${created === 1 ? '' : 's'}`); onDone(); }
+    // Se cierra sola solo si todo entró; con filas sin cargar se queda abierta para ver cuáles y por qué.
+    if (created && errors.length === 0) onClose();
   };
 
   return (
