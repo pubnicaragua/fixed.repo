@@ -95,8 +95,8 @@ export function DebitNoteButton({ invoice, customer }: Props) {
               </div>
               <div className="grid grid-cols-2 gap-2 rounded-lg border border-dashed border-border/60 p-2">
                 <p className="col-span-2 text-[11px] text-muted-foreground">Opcional: elija las cuentas del asiento (catálogo abierto). Si las deja vacías se usan las predeterminadas: banco, caja o cuentas por cobrar al débito y comisiones bancarias al crédito.</p>
-                <AccountingAccountSelect label="Cuenta del débito" required={false} placeholder="Predeterminada" value={form.debitAccountId} onChange={(debitAccountId) => setForm({ ...form, debitAccountId })} />
-                <AccountingAccountSelect label="Cuenta del crédito" required={false} placeholder="Predeterminada" value={form.creditAccountId} onChange={(creditAccountId) => setForm({ ...form, creditAccountId })} />
+                <AccountingAccountSelect searchable label="Cuenta del débito" required={false} placeholder="Predeterminada" value={form.debitAccountId} onChange={(debitAccountId) => setForm({ ...form, debitAccountId })} />
+                <AccountingAccountSelect searchable label="Cuenta del crédito" required={false} placeholder="Predeterminada" value={form.creditAccountId} onChange={(creditAccountId) => setForm({ ...form, creditAccountId })} />
               </div>
               {form.settlement === 'BANK' && !form.debitAccountId && <BankAccountSelect currency="NIO" endpoint="/bank-accounts/payment-options" value={form.bankAccountId} onChange={(bankAccountId) => setForm({ ...form, bankAccountId })} label="Banco donde entró la transferencia" required />}
               <Button type="button" onClick={() => void save()} disabled={saving || !ready}>{saving ? 'Registrando…' : 'Registrar nota de débito'}</Button>

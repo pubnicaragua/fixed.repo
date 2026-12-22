@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { accountsService } from '../../services/finanzas.service';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select';
+import { Combobox } from './Combobox';
 
 type AccountingAccountSelectProps = {
   value?: string;
@@ -11,6 +12,7 @@ type AccountingAccountSelectProps = {
   assetOnly?: boolean;
   incomeOnly?: boolean;
   disabled?: boolean;
+  searchable?: boolean;
 };
 
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
@@ -30,6 +32,7 @@ export function AccountingAccountSelect({
   assetOnly = false,
   incomeOnly = false,
   disabled = false,
+  searchable = false,
 }: AccountingAccountSelectProps) {
   const [accounts, setAccounts] = useState<any[]>([]);
 
@@ -49,32 +52,50 @@ export function AccountingAccountSelect({
     return () => { active = false; };
   }, [assetOnly, incomeOnly]);
 
+  const options = accounts.map((account) => {
+    const type = String(account.type || '').toUpperCase();
+    const isUsable = account.isActive !== false
+      && account.acceptsPostings !== false
+      && account.allowManualEntry !== false;
+    const statusLabel = account.isActive === false ? 'Inactiva' : 'Activa';
+    const usabilityLabel = isUsable ? '' : ' · No acepta registros';
+
+    return {
+      value: String(account.id),
+      label: `${account.code} · ${account.name} · ${ACCOUNT_TYPE_LABELS[type] || type || 'Sin tipo'} · ${statusLabel}${usabilityLabel}`,
+      disabled: !isUsable,
+    };
+  });
+
   return (
-    <div>
+    <div className="min-w-0">
       <p className="mb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
         {label}{required && <span className="text-destructive" aria-hidden="true"> *</span>}
       </p>
-      <Select value={value || ''} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger className="h-8 text-xs">
-          <SelectValue placeholder={placeholder} />
-        </SelectTrigger>
-        <SelectContent>
-          {accounts.map((account) => {
-            const type = String(account.type || '').toUpperCase();
-            const isUsable = account.isActive !== false
-              && account.acceptsPostings !== false
-              && account.allowManualEntry !== false;
-            const statusLabel = account.isActive === false ? 'Inactiva' : 'Activa';
-            const usabilityLabel = isUsable ? '' : ' · No acepta registros';
-
-            return (
-              <SelectItem key={account.id} value={account.id} disabled={!isUsable}>
-                {account.code} · {account.name} · {ACCOUNT_TYPE_LABELS[type] || type || 'Sin tipo'} · {statusLabel}{usabilityLabel}
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
+      {searchable ? (
+        <Combobox
+          options={options}
+          value={value || ''}
+          onChange={onChange}
+          disabled={disabled}
+          ariaLabel={label}
+          placeholder={placeholder}
+          searchPlaceholder="Buscar por código o nombre..."
+          emptyMessage="No se encontraron cuentas."
+          contentClassName="w-[min(28rem,calc(100vw-3rem))]"
+        />
+      ) : (
+        <Select value={value || ''} onValueChange={onChange} disabled={disabled}>
+          <SelectTrigger className="h-8 text-xs">
+            <SelectValue placeholder={placeholder} />
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((option) => (
+              <SelectItem key={option.value} value={option.value} disabled={option.disabled}>{option.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
     </div>
   );
 }
