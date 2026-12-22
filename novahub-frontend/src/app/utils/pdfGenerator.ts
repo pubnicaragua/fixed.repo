@@ -5364,8 +5364,8 @@ export const generateCashClosureReportPDF = async ({
     if (logo) {
       try {
         const size = doc.getImageProperties(logo);
-        const scale = Math.min(44 / size.width, 16 / size.height);
-        doc.addImage(logo, 'PNG', width - margin - size.width * scale, 17, size.width * scale, size.height * scale, undefined, 'FAST');
+        const scale = Math.min(56 / size.width, 22 / size.height);
+        doc.addImage(logo, 'PNG', width - margin - size.width * scale, 15, size.width * scale, size.height * scale, undefined, 'FAST');
       } catch {
         // Un logo ilegible no debe impedir la descarga.
       }
