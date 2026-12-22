@@ -1,6 +1,6 @@
 import { formatQuantityNumber } from '../../../utils/currency';
 import { useMemo, useState } from 'react';
-import { ClipboardPaste, Eye, Plus } from 'lucide-react';
+import { ClipboardPaste, Download, Eye, FileSpreadsheet, Plus } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { SalesActionTooltip } from '../SalesActionTooltip';
 import { Input } from '../../ui/input';
@@ -9,6 +9,8 @@ import { EditableDataTable, type ColumnDef } from '../../ui/EditableDataTable';
 import { toast } from '../../../services/toast';
 import { SOURCE_LABEL, STAGES, businessLeadsService, formatMoney, type LeadInput, type LeadRow, type LeadSource, type LeadStage } from '../../../services/business-leads.service';
 import { failure, parsePastedLeads } from './leadUtils';
+import { LeadImportDialog } from './LeadImportDialog';
+import { downloadLeadsWorkbook } from './leadExcel';
 
 const CURRENCIES = ['USD', 'NIO', 'EUR'];
 const fieldClass = 'h-9 rounded-lg border border-border/60 bg-background px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary';
@@ -63,6 +65,7 @@ export function LeadsTable({ items, canCreate, canEdit, countries, businessLines
   const [draft, setDraft] = useState({ company: '', country: '', businessLine: '', value: '', currency: 'USD' });
   const [adding, setAdding] = useState(false);
   const [pasting, setPasting] = useState(false);
+  const [importing, setImporting] = useState(false);
   const rows = useMemo<TableRow[]>(() => items.map((lead) => ({ ...lead, nextActionAt: lead.nextActionAt ? lead.nextActionAt.slice(0, 10) : '' })), [items]);
 
   const addRow = async () => {
@@ -117,8 +120,12 @@ export function LeadsTable({ items, canCreate, canEdit, countries, businessLines
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Haz clic en cualquier celda para editarla; se guarda sola. Para varios a la vez, pega desde Excel.</p>
-        {canCreate && <Button type="button" variant="outline" size="sm" onClick={() => setPasting(true)}><ClipboardPaste className="mr-1.5 size-4" />Pegar desde Excel</Button>}
+        <p className="text-xs text-muted-foreground">Haz clic en cualquier celda para editarla; se guarda sola. Para varios a la vez, usa la carga masiva o pega desde Excel.</p>
+        <div className="flex flex-wrap gap-2">
+          {canCreate && <Button type="button" size="sm" onClick={() => setImporting(true)}><FileSpreadsheet className="mr-1.5 size-4" />Carga masiva</Button>}
+          {canCreate && <Button type="button" variant="outline" size="sm" onClick={() => setPasting(true)}><ClipboardPaste className="mr-1.5 size-4" />Pegar desde Excel</Button>}
+          {items.length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => void downloadLeadsWorkbook(items).catch((error) => toast.error(failure(error)))}><Download className="mr-1.5 size-4" />Exportar</Button>}
+        </div>
       </div>
 
       {canCreate && (
@@ -134,6 +141,7 @@ export function LeadsTable({ items, canCreate, canEdit, countries, businessLines
       {rows.length === 0
         ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Aún no hay leads. Escribe el primero arriba o pega varios desde Excel.</p>
         : <EditableDataTable<TableRow> preferenceKey="sales.leads" showViewLayoutControl data={rows} columns={columns} idField="id" onRowUpdate={update} canEdit={canEdit} allowInlineEditing showRowEditAction={false} layoutMode="table" actions={(row) => <SalesActionTooltip label="Abrir ficha del lead"><Button type="button" variant="ghost" size="icon" aria-label={`Ver detalle del lead ${row.company}`} onClick={() => onOpen(row.id)}><Eye className="size-4" /></Button></SalesActionTooltip>} />}
+      {importing && <LeadImportDialog onClose={() => setImporting(false)} onDone={onChanged} />}
       {pasting && <PasteDialog onClose={() => setPasting(false)} onDone={onChanged} />}
     </div>
   );

@@ -7,7 +7,7 @@ export const failure = (error: unknown): string => {
 };
 
 /** Minúsculas y sin acentos, para reconocer encabezados escritos de varias formas. */
-const plain = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+export const plain = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 
 const HEADER_FIELDS: Record<string, keyof LeadInput> = {
   empresa: 'company', prospecto: 'company', cliente: 'company', negocio: 'company', compania: 'company',
@@ -20,7 +20,7 @@ const HEADER_FIELDS: Record<string, keyof LeadInput> = {
   origen: 'source', fuente: 'source', 'siguiente paso': 'nextAction', 'proximo paso': 'nextAction', estrategia: 'strategy',
 };
 
-const SOURCE_WORDS: Record<string, LeadSource> = {
+export const SOURCE_WORDS: Record<string, LeadSource> = {
   referido: 'REFERRAL', referencia: 'REFERRAL', recomendado: 'REFERRAL', redes: 'SOCIAL', 'redes sociales': 'SOCIAL', social: 'SOCIAL', instagram: 'SOCIAL', facebook: 'SOCIAL', linkedin: 'SOCIAL',
   evento: 'EVENT', feria: 'EVENT', visita: 'WALK_IN', 'en frio': 'COLD', frio: 'COLD', 'contacto en frio': 'COLD', web: 'WEB', 'sitio web': 'WEB', otro: 'OTHER',
 };
@@ -28,7 +28,7 @@ const SOURCE_WORDS: Record<string, LeadSource> = {
 /** Orden de columnas cuando lo pegado no trae encabezados. */
 const DEFAULT_ORDER: Array<keyof LeadInput> = ['company', 'contactName', 'phone', 'email', 'country', 'businessLine', 'estimatedValue'];
 
-const parseMoney = (raw: string): { amount: number | null; currency?: string } => {
+export const parseMoney = (raw: string): { amount: number | null; currency?: string } => {
   const text = raw.trim();
   if (!text) return { amount: null };
   const currency = /c\$|nio|c[oó]rdoba/i.test(text) ? 'NIO' : /usd|\$|d[oó]lar/i.test(text) ? 'USD' : undefined;
