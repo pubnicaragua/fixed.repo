@@ -5352,6 +5352,15 @@ export const generateCashClosureReportPDF = async ({
   const time = (value: unknown) => value ? new Date(String(value)).toLocaleTimeString('es-NI', { hour: '2-digit', minute: '2-digit' }) : 'No aplica';
   const label = (value: unknown) => String(value || 'No aplica').replace(/_/g, ' ');
   const statusLabel = (value: unknown) => pdfStatusLabel(value);
+  const methodLabel = (value: unknown) => value ? paymentMethodLabel(String(value).toUpperCase()) : 'No aplica';
+  // La fecha es la del documento; la hora, la de su registro. Si se registró otro día, se dice cuál.
+  const dateWithTime = (row: any) => {
+    if (!row.createdAt) return date(row.date);
+    const registered = date(row.createdAt);
+    return registered === date(row.date)
+      ? `${registered}\n${time(row.createdAt)}`
+      : `${date(row.date)}\nReg. ${registered.replace(/\/\d{4}$/, '')} ${time(row.createdAt)}`;
+  };
 
   const drawChrome = (title: string, subtitle: string) => {
     doc.setDrawColor(...primary);
@@ -5444,7 +5453,7 @@ export const generateCashClosureReportPDF = async ({
   sectionTitle('Facturas de la sesión', margin, 68);
   const invoiceRows = (invoices.rows || []).map((invoice: any) => [
     invoice.number,
-    date(invoice.date),
+    dateWithTime(invoice),
     String(invoice.customer || 'Cliente general').slice(0, 28),
     statusLabel(invoice.status),
     label(invoice.currency),
@@ -5457,16 +5466,26 @@ export const generateCashClosureReportPDF = async ({
     head: [['Factura', 'Fecha', 'Cliente', 'Estado', 'Moneda', 'Total']],
     body: invoiceRows.length ? invoiceRows : [['No aplica', 'No aplica', 'No hay facturas asociadas', 'No aplica', 'No aplica', 'C$ 0.00']],
     theme: 'grid', headStyles, bodyStyles: tableStyles, styles: tableStyles,
-    columnStyles: { 2: { cellWidth: 92 }, 5: { halign: 'right' } },
+    columnStyles: { 1: { cellWidth: 30 }, 2: { cellWidth: 70 }, 5: { halign: 'right' } },
   });
 
-  const paymentStart = Math.min(Number((doc as any).lastAutoTable?.finalY || 122) + 8, 179);
-  sectionTitle('Pagos registrados', margin, paymentStart);
+  // Cada bloque empieza donde terminó el anterior; si ya no cabe, pasa a una hoja nueva.
+  const nextBlock = (heading: string, title: string) => {
+    let y = Number((doc as any).lastAutoTable?.finalY || 122) + 9;
+    if (y > height - 45) {
+      doc.addPage([width, height], 'portrait');
+      drawChrome(heading, session.register?.name || 'Caja');
+      y = 68;
+    }
+    sectionTitle(title, margin, y);
+    return y + 5;
+  };
+  const paymentStart = nextBlock('DETALLE TRANSACCIONAL', 'Pagos registrados');
   const paymentRows = (payments.rows || []).map((payment: any) => [
-    payment.number || 'No aplica', date(payment.date), label(payment.method), payment.customer || 'Cliente general', payment.document || 'No aplica', money(payment.amount, payment.currency), payment.reference || 'No aplica',
+    payment.number || 'No aplica', dateWithTime(payment), methodLabel(payment.method), payment.customer || 'Cliente general', payment.document || 'No aplica', money(payment.amount, payment.currency), payment.reference || 'No aplica',
   ]);
   autoTable(doc, {
-    startY: paymentStart + 5,
+    startY: paymentStart,
     margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Recibo', 'Fecha', 'Método', 'Cliente', 'Documento', 'Monto', 'Referencia']],
@@ -5474,30 +5493,28 @@ export const generateCashClosureReportPDF = async ({
     theme: 'grid', headStyles, bodyStyles: { ...tableStyles, fontSize: 6.5 }, styles: { ...tableStyles, fontSize: 6.5 },
   });
 
-  doc.addPage([width, height], 'portrait');
-  drawChrome('ARQUEO Y MOVIMIENTOS', `${session.register?.name || 'Caja'} · Denominaciones, entradas, salidas y conceptos no registrados`);
-  sectionTitle('Denominaciones de apertura', margin, 68);
   const denominationRows = (items: any[]) => items.map((item) => [label(item.currency), money(item.value, item.currency), String(item.quantity || 0), money(item.subtotal, item.currency)]);
   autoTable(doc, {
-    startY: 73,
+    startY: nextBlock('DETALLE TRANSACCIONAL', 'Denominaciones de apertura'),
     margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Moneda', 'Valor', 'Cantidad', 'Subtotal']],
     body: denominationRows(detail.denominations?.opening || []).length ? denominationRows(detail.denominations?.opening || []) : [['No aplica', 'C$ 0.00', '0', 'C$ 0.00']],
     theme: 'grid', headStyles, bodyStyles: tableStyles, styles: tableStyles,
   });
-  sectionTitle('Denominaciones de cierre', margin, 107);
   autoTable(doc, {
-    startY: 112,
+    startY: nextBlock('DETALLE TRANSACCIONAL', 'Denominaciones de cierre'),
     margin: pageMargin,
     tableWidth: contentWidth,
     head: [['Moneda', 'Valor', 'Cantidad', 'Subtotal']],
     body: denominationRows(detail.denominations?.closing || []).length ? denominationRows(detail.denominations?.closing || []) : [['No aplica', 'C$ 0.00', '0', 'C$ 0.00']],
     theme: 'grid', headStyles, bodyStyles: tableStyles, styles: tableStyles,
   });
-  const movementStart = Math.max(Number((doc as any).lastAutoTable?.finalY || 135), 135) + 8;
+  doc.addPage([width, height], 'portrait');
+  drawChrome('MOVIMIENTOS', `${session.register?.name || 'Caja'} · Entradas, salidas y conceptos no registrados`);
+  const movementStart = 68;
   sectionTitle('Entradas y salidas', margin, movementStart);
-  const movementRows = (detail.movements || []).map((item: any) => [label(item.type), date(item.createdAt), String(item.description || 'Sin descripción').slice(0, 45), label(item.paymentMethod), money(item.amountNIO), money(item.amountUSD, 'USD')]);
+  const movementRows = (detail.movements || []).map((item: any) => [label(item.type), dateWithTime({ date: item.createdAt, createdAt: item.createdAt }), String(item.description || 'Sin descripción').slice(0, 45), methodLabel(item.paymentMethod), money(item.amountNIO), money(item.amountUSD, 'USD')]);
   autoTable(doc, {
     startY: movementStart + 5,
     margin: pageMargin,
