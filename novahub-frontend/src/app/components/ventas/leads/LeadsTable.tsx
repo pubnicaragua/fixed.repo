@@ -87,7 +87,7 @@ export function LeadsTable({ items, canCreate, canEdit, countries, businessLines
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Haz clic en cualquier celda para editarla; se guarda sola. Para varios a la vez, usa la carga masiva.</p>
         <div className="flex flex-wrap gap-2">
-          {canCreate && <Button type="button" size="sm" onClick={() => setImporting(true)}><FileSpreadsheet className="mr-1.5 size-4" />Carga masiva</Button>}
+          {canCreate && <Button type="button" variant="outline" size="sm" onClick={() => setImporting(true)}><FileSpreadsheet className="mr-1.5 size-4" />Carga masiva</Button>}
           {items.length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => void downloadLeadsWorkbook(items).catch((error) => toast.error(failure(error)))}><Download className="mr-1.5 size-4" />Exportar</Button>}
         </div>
       </div>
@@ -98,13 +98,13 @@ export function LeadsTable({ items, canCreate, canEdit, countries, businessLines
           <div><label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground" htmlFor="lt-country">País</label><input id="lt-country" list="lt-countries" className={`${fieldClass} w-36`} value={draft.country} maxLength={80} onChange={(e) => setDraft({ ...draft, country: e.target.value })} /><datalist id="lt-countries">{countries.map((name) => <option key={name} value={name} />)}</datalist></div>
           <div><label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground" htmlFor="lt-line">Línea</label><input id="lt-line" list="lt-lines" className={`${fieldClass} w-36`} value={draft.businessLine} maxLength={80} onChange={(e) => setDraft({ ...draft, businessLine: e.target.value })} /><datalist id="lt-lines">{businessLines.map((name) => <option key={name} value={name} />)}</datalist></div>
           <div><label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-muted-foreground" htmlFor="lt-value">Valor</label><div className="flex gap-1"><Input id="lt-value" type="number" min="0" inputMode="decimal" className="w-28" value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} currencyPrecision /><select aria-label="Moneda" className={fieldClass} value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value })}>{CURRENCIES.map((code) => <option key={code} value={code}>{code}</option>)}</select></div></div>
-          <Button type="submit" disabled={adding || !draft.company.trim()}><Plus className="mr-1.5 size-4" />Agregar lead</Button>
+          <Button type="submit" variant="outline" disabled={adding || !draft.company.trim()}><Plus className="mr-1.5 size-4" />Agregar lead</Button>
         </form>
       )}
 
       {rows.length === 0
         ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Aún no hay leads. Escribe el primero arriba o usa la carga masiva.</p>
-        : <EditableDataTable<TableRow> preferenceKey="sales.leads" showViewLayoutControl data={rows} columns={columns} idField="id" onRowUpdate={update} canEdit={canEdit} allowInlineEditing showRowEditAction={false} layoutMode="table" actions={(row) => <SalesActionTooltip label="Abrir ficha del lead"><Button type="button" variant="ghost" size="icon" aria-label={`Ver detalle del lead ${row.company}`} onClick={() => onOpen(row.id)}><Eye className="size-4" /></Button></SalesActionTooltip>} />}
+        : <EditableDataTable<TableRow> preferenceKey="sales.leads" showViewLayoutControl data={rows} columns={columns} idField="id" onRowUpdate={update} canEdit={canEdit} allowInlineEditing showRowEditAction={false} layoutMode="table" keepTable actions={(row) => <SalesActionTooltip label="Abrir ficha del lead"><Button type="button" variant="ghost" size="icon" aria-label={`Ver detalle del lead ${row.company}`} onClick={() => onOpen(row.id)}><Eye className="size-4" /></Button></SalesActionTooltip>} />}
       {importing && <LeadImportDialog onClose={() => setImporting(false)} onDone={onChanged} />}
     </div>
   );

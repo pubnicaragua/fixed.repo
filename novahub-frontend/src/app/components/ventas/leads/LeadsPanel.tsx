@@ -132,7 +132,7 @@ export function LeadsPanel() {
             {capabilities.data?.canManageAll && <label className="inline-flex items-center gap-1.5 text-xs font-semibold"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Solo los míos</label>}
           </>
         )}
-        {canCreate && <Button type="button" data-toolbar-role="primary" className="ml-auto" onClick={() => setDialog({ id: null })}><Plus className="mr-1.5 size-4" /> Nuevo lead</Button>}
+        {canCreate && <Button type="button" variant="outline" className="ml-auto" onClick={() => setDialog({ id: null })}><Plus className="mr-1.5 size-4" /> Nuevo lead</Button>}
       </div>
 
       {view === 'prospect' ? <ProspectPanel isAdmin={isAdmin} onNavigate={(next) => setView(next)} />
