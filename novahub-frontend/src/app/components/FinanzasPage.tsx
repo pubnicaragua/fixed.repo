@@ -16,6 +16,9 @@ import { FinanceBalanceView } from './finanzas/FinanceBalanceView';
 import { FinanceCashView } from './finanzas/FinanceCashView';
 import { FinanceReceivablesView } from './finanzas/FinanceReceivablesView';
 import { FinancePayablesView } from './finanzas/FinancePayablesView';
+import { SupplierLoansView } from './finanzas/SupplierLoansView';
+import { hasFinanceModule } from '../utils/financeModule';
+import { Banknote } from 'lucide-react';
 import { FinanceCalendarView } from './finanzas/FinanceCalendarView';
 import { FinanceGeneralBalanceView } from './finanzas/FinanceGeneralBalanceView';
 import { FinanceLossesView } from './finanzas/FinanceLossesView';
@@ -152,6 +155,7 @@ export function FinanzasPage({ activeSubModule, onSubModuleChange, isSidebarColl
     'caja-bancos': 'caja-bancos',
     'cuentas-cobrar': 'cuentas-cobrar',
     'cuentas-pagar': 'cuentas-pagar',
+    'prestamos-proveedores': 'prestamos-proveedores',
     'ingresos': 'ingresos', 
     'gastos': 'gastos',
     'egresos': 'gastos', 
@@ -702,6 +706,7 @@ export function FinanzasPage({ activeSubModule, onSubModuleChange, isSidebarColl
     { id: 'caja-bancos', label: 'Caja y Bancos', icon: Landmark, module: 'finanzas', permission: ['FINANCIAL_BANK', 'FINANCIAL_ACCOUNTS'] },
     { id: 'cuentas-cobrar', label: 'CxC', icon: TrendingUp, module: 'finanzas', permission: ['FINANCIAL_RECEIVABLES', 'FINANCIAL_INCOMES'] },
     { id: 'cuentas-pagar', label: 'CxP', icon: TrendingDown, module: 'finanzas', permission: ['FINANCIAL_PAYABLES', 'FINANCIAL_EXPENSES'] },
+    { id: 'prestamos-proveedores', label: 'Préstamos recibidos', icon: Banknote, module: 'finanzas', permission: ['FINANCIAL_SUPPLIER_LOANS'] },
     { id: 'ingresos', label: 'Ingresos', icon: TrendingUp, module: 'finanzas', permission: ['FINANCIAL_INCOMES'] },
     { id: 'gastos', label: 'Gastos', icon: Wallet, module: 'finanzas', permission: ['FINANCIAL_EXPENSES'] },
     { id: 'recurrentes', label: 'Recurrentes', icon: RotateCcw, module: 'finanzas', permission: ['FINANCIAL_EXPENSES_REC'] },
@@ -723,7 +728,7 @@ export function FinanzasPage({ activeSubModule, onSubModuleChange, isSidebarColl
 
       <Tabs value={activeTab} className="w-full" onValueChange={handleTabChange}>
         <ModuleSubnavigation
-          items={tabs.filter((tab) => hasAccess(tab.module) && tab.permission.some((module) => canPerform(module, 'view'))).map((tab) => ({ id: tab.id, label: tab.label, icon: <tab.icon className="size-4" /> }))}
+          items={tabs.filter((tab) => (tab.id === 'prestamos-proveedores' ? hasFinanceModule(user?.enabledModules) : hasAccess(tab.module)) && tab.permission.some((module) => canPerform(module, 'view'))).map((tab) => ({ id: tab.id, label: tab.label, icon: <tab.icon className="size-4" /> }))}
           value={activeTab}
           onValueChange={handleTabChange}
           isSidebarCollapsed={isSidebarCollapsed}
@@ -731,7 +736,8 @@ export function FinanzasPage({ activeSubModule, onSubModuleChange, isSidebarColl
           className="mb-2"
         />
 
-        <div className="w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-xl border border-border/40 bg-card/50 custom-scrollbar">
+        {/* Préstamos recibidos tiene sus propios filtros: los de fecha no lo afectan. */}
+        <div hidden={activeTab === 'prestamos-proveedores'} className="w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-xl border border-border/40 bg-card/50 custom-scrollbar">
           <div role="group" aria-label="Filtros globales de Finanzas" className="flex min-w-max items-center gap-1.5 p-1.5">
             <CalendarDays className="mx-1 size-4 shrink-0 text-primary" aria-hidden="true" />
             {PERIOD_PRESETS.map((preset) => (
@@ -837,6 +843,12 @@ export function FinanzasPage({ activeSubModule, onSubModuleChange, isSidebarColl
               <TabsContent value="cuentas-pagar" className="m-0" asChild>
                 <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
                   <FinancePayablesView />
+                </motion.div>
+              </TabsContent>
+
+              <TabsContent value="prestamos-proveedores" className="m-0" asChild>
+                <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
+                  <SupplierLoansView branchId={selectedBranchId} branches={accessibleBranches as any} />
                 </motion.div>
               </TabsContent>
 

@@ -13,6 +13,7 @@ import { cn } from './ui/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { useBranchScope } from '../hooks/useBranchScope';
+import { hasFinanceModule } from '../utils/financeModule';
 import { BranchScopeFilter } from './ui/BranchScopeFilter';
 import { CurrencyValuationBanner } from './ui/CurrencyValuation';
 import {
@@ -77,7 +78,7 @@ type ComprasData = {
 };
 
 export function ComprasPage({ activeSubModule, onSubModuleChange, isSidebarCollapsed}: ComprasPageProps) {
-  const { user, canPerform } = useAuth();
+  const { user, canPerform, hasAccess } = useAuth();
   const { isRestricted, accessibleBranches, selectedBranchId } = useBranchScope();
   const normalize = (s?: string) => {
     if (!s) return 'solicitudes';
@@ -564,7 +565,9 @@ export function ComprasPage({ activeSubModule, onSubModuleChange, isSidebarColla
           }}>
         <ModuleSubnavigation
           listRef={tabsRef}
-          items={COMPRAS_SECTIONS.filter((section) => canViewPurchasesSection(section.id)).map((section) => ({ id: section.id, label: section.label, icon: <section.icon className="size-4" /> }))}
+          items={COMPRAS_SECTIONS.filter((section) => canViewPurchasesSection(section.id)
+            && (section.id !== 'prestamos-proveedores' || activeSection === section.id
+              || !(hasAccess('finanzas') && hasFinanceModule(user?.enabledModules)))).map((section) => ({ id: section.id, label: section.label, icon: <section.icon className="size-4" /> }))}
           value={activeSection}
           onValueChange={(value) => {
             if (!canViewPurchasesSection(value)) return;

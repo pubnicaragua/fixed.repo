@@ -100,6 +100,7 @@ import { businessLeadsService } from '../services/business-leads.service';
 import { customerLoansService } from '../services/ventas.service';
 import { useSalesGeneralSettings } from '../hooks/useSalesGeneralSettings';
 import { HIDDEN_DEFERRED_SALES_VIEW_IDS, hasSalesSettingsAccess, SIDEBAR_SUBMENU_MODULE_REQUIREMENTS, SIDEBAR_SUBMENU_PERMISSION_MODULES } from '../utils/sidebarPermissions';
+import { hasFinanceModule } from '../utils/financeModule';
 import { canAccessModuleView } from '../utils/moduleViewAccess';
 
 interface SidebarProps {
@@ -313,6 +314,7 @@ const menuItems: MenuItem[] = [
       { id: 'caja-bancos', label: 'Caja y Bancos', icon: <Landmark className="size-4" /> },
       { id: 'cuentas-cobrar', label: 'Cuentas por Cobrar', icon: <BarChart3 className="size-4" /> },
       { id: 'cuentas-pagar', label: 'Cuentas por Pagar', icon: <BarChart3 className="size-4" /> },
+      { id: 'prestamos-proveedores', label: 'Préstamos recibidos', icon: <Banknote className="size-4" /> },
       { id: 'ingresos', label: 'Ingresos', icon: <TrendingUp className="size-4" /> },
       { id: 'egresos', label: 'Gastos', icon: <Wallet className="size-4" /> },
       { id: 'movimientos-recurrentes', label: 'Movimientos Recurrentes', icon: <RotateCcw className="size-4" /> },
@@ -937,7 +939,14 @@ export function Sidebar({ activeModule, activeSubModule, onModuleChange, isOpen,
     const hrPaymentWorkflowEnabled = parentId !== 'rh'
       || subItem.id !== 'solicitudes-pago-interno'
       || usesInternalHrPaymentWorkflow;
+    // Préstamos recibidos se muestra en un solo sitio: Finanzas, o Compras si no hay Finanzas.
+    const loansPlacement = subItem.id !== 'prestamos-proveedores' || (() => {
+      const inFinance = hasAccess('finanzas') && hasFinanceModule(user?.enabledModules)
+        && hasSubmenuAccess('finanzas', subItem.id);
+      return parentId === 'finanzas' ? inFinance : !inFinance;
+    })();
     return tenantFeatureEnabled
+      && loansPlacement
       && hrPaymentWorkflowEnabled
       && !subItem.hidden
       && !HIDDEN_DEFERRED_SALES_VIEW_IDS.has(subItem.id)
