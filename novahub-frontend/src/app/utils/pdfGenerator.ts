@@ -5510,31 +5510,6 @@ export const generateCashClosureReportPDF = async ({
     body: denominationRows(detail.denominations?.closing || []).length ? denominationRows(detail.denominations?.closing || []) : [['No aplica', 'C$ 0.00', '0', 'C$ 0.00']],
     theme: 'grid', headStyles, bodyStyles: tableStyles, styles: tableStyles,
   });
-  doc.addPage([width, height], 'portrait');
-  drawChrome('MOVIMIENTOS', `${session.register?.name || 'Caja'} · Entradas, salidas y conceptos no registrados`);
-  const movementStart = 68;
-  sectionTitle('Entradas y salidas', margin, movementStart);
-  const movementRows = (detail.movements || []).map((item: any) => [label(item.type), dateWithTime({ date: item.createdAt, createdAt: item.createdAt }), String(item.description || 'Sin descripción').slice(0, 45), methodLabel(item.paymentMethod), money(item.amountNIO), money(item.amountUSD, 'USD')]);
-  autoTable(doc, {
-    startY: movementStart + 5,
-    margin: pageMargin,
-    tableWidth: contentWidth,
-    head: [['Tipo', 'Fecha', 'Descripción', 'Método', 'C$', '$']],
-    body: movementRows.length ? movementRows : [['No aplica', 'No aplica', 'No hay movimientos manuales', 'No aplica', 'C$ 0.00', '$ 0.00']],
-    theme: 'grid', headStyles, bodyStyles: { ...tableStyles, fontSize: 6.5 }, styles: { ...tableStyles, fontSize: 6.5 },
-  });
-  const movementEnd = Number((doc as any).lastAutoTable?.finalY || movementStart + 45);
-  const unavailableStart = Math.min(movementEnd + 13, height - 42);
-  sectionTitle('Conceptos no registrados en la sesión', margin, unavailableStart - 5);
-  autoTable(doc, {
-    startY: unavailableStart,
-    margin: pageMargin,
-    tableWidth: contentWidth,
-    head: [['Concepto', 'Resultado']],
-    body: (detail.unavailable || []).map((item: any) => [item.label, item.value]),
-    theme: 'grid', headStyles, bodyStyles: { ...tableStyles, fontSize: 6.5 }, styles: { ...tableStyles, fontSize: 6.5 },
-  });
-
   const totalPages = doc.getNumberOfPages();
   for (let page = 1; page <= totalPages; page += 1) {
     doc.setPage(page);
