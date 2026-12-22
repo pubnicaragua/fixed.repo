@@ -1,14 +1,12 @@
-import { formatQuantityNumber } from '../../../utils/currency';
 import { useMemo, useState } from 'react';
-import { ClipboardPaste, Download, Eye, FileSpreadsheet, Plus } from 'lucide-react';
+import { Download, Eye, FileSpreadsheet, Plus } from 'lucide-react';
 import { Button } from '../../ui/button';
 import { SalesActionTooltip } from '../SalesActionTooltip';
 import { Input } from '../../ui/input';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog';
 import { EditableDataTable, type ColumnDef } from '../../ui/EditableDataTable';
 import { toast } from '../../../services/toast';
 import { SOURCE_LABEL, STAGES, businessLeadsService, formatMoney, type LeadInput, type LeadRow, type LeadSource, type LeadStage } from '../../../services/business-leads.service';
-import { failure, parsePastedLeads } from './leadUtils';
+import { failure } from './leadUtils';
 import { LeadImportDialog } from './LeadImportDialog';
 import { downloadLeadsWorkbook } from './leadExcel';
 
@@ -28,43 +26,10 @@ interface Props {
   onChanged: () => void;
 }
 
-/** Pegar desde Excel o Google Sheets: se leen las filas, se muestra cuántas entran y se cargan todas de una vez. */
-function PasteDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<Array<{ row: number; message: string }>>([]);
-  const parsed = useMemo(() => parsePastedLeads(text), [text]);
-  const submit = async () => {
-    setBusy(true);
-    try {
-      const result = await businessLeadsService.bulkCreate(parsed.leads);
-      if (result.created) toast.success(`${formatQuantityNumber(result.created)} lead${result.created === 1 ? '' : 's'} cargado${result.created === 1 ? '' : 's'}`);
-      setErrors(result.errors);
-      onDone();
-      if (result.errors.length === 0) onClose();
-    } catch (error) { toast.error(failure(error)); } finally { setBusy(false); }
-  };
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="nh-module-title">Pegar leads desde Excel</DialogTitle>
-          <DialogDescription>Copia las filas de tu hoja y pégalas aquí. Si la primera fila trae encabezados (Empresa, Contacto, Teléfono, Correo, País, Línea, Valor, Origen…) se usan; si no, se asume ese orden.</DialogDescription>
-        </DialogHeader>
-        <textarea aria-label="Filas pegadas" className="h-52 w-full rounded-xl border border-border/60 bg-background p-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary" value={text} onChange={(e) => { setText(e.target.value); setErrors([]); }} placeholder={'Empresa\tContacto\tTeléfono\tPaís\tLínea\tValor\nStarcell\tLuis Solís\t8888-0000\tNicaragua\tPáginas web\t$1,200'} />
-        <p className="text-xs text-muted-foreground" role="status">{parsed.leads.length ? `${parsed.leads.length} lead${parsed.leads.length === 1 ? '' : 's'} listo${parsed.leads.length === 1 ? '' : 's'} para cargar${parsed.skipped ? ` · ${parsed.skipped} fila${parsed.skipped === 1 ? '' : 's'} sin empresa se omiten` : ''}.` : 'Aún no hay filas válidas.'}</p>
-        {errors.length > 0 && <ul className="max-h-28 overflow-y-auto rounded-lg bg-destructive/5 p-2 text-xs text-destructive">{errors.map((error) => <li key={error.row}>Fila {error.row}: {error.message}</li>)}</ul>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cerrar</Button><Button type="button" onClick={() => void submit()} disabled={busy || parsed.leads.length === 0}>Cargar {parsed.leads.length || ''} lead{parsed.leads.length === 1 ? '' : 's'}</Button></div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Los leads como hoja de cálculo: se edita cada celda con un clic, se agregan filas al vuelo y se pega desde Excel. */
+/** Los leads como hoja de cálculo: se edita cada celda con un clic, se agregan filas al vuelo y se cargan en masa desde Excel. */
 export function LeadsTable({ items, canCreate, canEdit, countries, businessLines, onStageChange, onOpen, onChanged }: Props) {
   const [draft, setDraft] = useState({ company: '', country: '', businessLine: '', value: '', currency: 'USD' });
   const [adding, setAdding] = useState(false);
-  const [pasting, setPasting] = useState(false);
   const [importing, setImporting] = useState(false);
   const rows = useMemo<TableRow[]>(() => items.map((lead) => ({ ...lead, nextActionAt: lead.nextActionAt ? lead.nextActionAt.slice(0, 10) : '' })), [items]);
 
@@ -120,10 +85,9 @@ export function LeadsTable({ items, canCreate, canEdit, countries, businessLines
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Haz clic en cualquier celda para editarla; se guarda sola. Para varios a la vez, usa la carga masiva o pega desde Excel.</p>
+        <p className="text-xs text-muted-foreground">Haz clic en cualquier celda para editarla; se guarda sola. Para varios a la vez, usa la carga masiva.</p>
         <div className="flex flex-wrap gap-2">
           {canCreate && <Button type="button" size="sm" onClick={() => setImporting(true)}><FileSpreadsheet className="mr-1.5 size-4" />Carga masiva</Button>}
-          {canCreate && <Button type="button" variant="outline" size="sm" onClick={() => setPasting(true)}><ClipboardPaste className="mr-1.5 size-4" />Pegar desde Excel</Button>}
           {items.length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => void downloadLeadsWorkbook(items).catch((error) => toast.error(failure(error)))}><Download className="mr-1.5 size-4" />Exportar</Button>}
         </div>
       </div>
@@ -139,10 +103,9 @@ export function LeadsTable({ items, canCreate, canEdit, countries, businessLines
       )}
 
       {rows.length === 0
-        ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Aún no hay leads. Escribe el primero arriba o pega varios desde Excel.</p>
+        ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Aún no hay leads. Escribe el primero arriba o usa la carga masiva.</p>
         : <EditableDataTable<TableRow> preferenceKey="sales.leads" showViewLayoutControl data={rows} columns={columns} idField="id" onRowUpdate={update} canEdit={canEdit} allowInlineEditing showRowEditAction={false} layoutMode="table" actions={(row) => <SalesActionTooltip label="Abrir ficha del lead"><Button type="button" variant="ghost" size="icon" aria-label={`Ver detalle del lead ${row.company}`} onClick={() => onOpen(row.id)}><Eye className="size-4" /></Button></SalesActionTooltip>} />}
       {importing && <LeadImportDialog onClose={() => setImporting(false)} onDone={onChanged} />}
-      {pasting && <PasteDialog onClose={() => setPasting(false)} onDone={onChanged} />}
     </div>
   );
 }
