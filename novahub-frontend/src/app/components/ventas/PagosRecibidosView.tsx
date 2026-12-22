@@ -10,8 +10,10 @@ import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkCheck,
-  Plus, TrendingUp, Clock, CheckCircle2, Wallet, Eye, ChevronLeft, Trash2, Layers
+  Plus, TrendingUp, Clock, CheckCircle2, Wallet, Eye, ChevronLeft, Trash2, Layers, Download, FileText, FileSpreadsheet
 } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
+import { buildPaymentExportRows, exportPaymentsExcel, exportPaymentsPdf } from '../../utils/paymentsListExport';
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -545,6 +547,35 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   };
   const filteredData = colFilters.applyTo(filtered, filterGetters);
   const hasColumnValueFilters = Object.values(colFilters.state).some((filter) => Boolean(filter.values?.length));
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportingPayments, setExportingPayments] = useState(false);
+  const handleExportPayments = async (format: 'excel' | 'pdf') => {
+    if (exportingPayments) return;
+    setExportingPayments(true);
+    try {
+      // Trae todas las páginas con búsqueda, fechas, sucursal y origen; luego aplica los filtros de columna.
+      const all = await fetchAllReportPages<PaymentReceived>(
+        (filters) => paymentsService.getAll(filters),
+        { pageSize: 5000, report: true, search: searchTerm, dateFrom, dateTo, branchId: selectedBranchId || undefined, paymentSource },
+      );
+      const rows = colFilters.applyTo(groupReceivedPayments(all, baseCurrency, globalRate, toBaseAmount), filterGetters);
+      if (rows.length === 0) { toast.info('No hay pagos para exportar con los filtros actuales.'); return; }
+      const exportRows = buildPaymentExportRows(rows, baseCurrency);
+      const sourceText = paymentSources.find((option) => option.value === paymentSource)?.label || paymentSource;
+      const filtersSummary = [
+        paymentSource !== 'ALL' ? `Origen: ${sourceText}` : '',
+        dateFrom || dateTo ? `Fechas: ${dateFrom || '…'} a ${dateTo || '…'}` : '',
+        searchTerm ? `Búsqueda: ${searchTerm}` : '',
+      ].filter(Boolean).join(' · ');
+      if (format === 'excel') await exportPaymentsExcel(exportRows, { filtersSummary }); else await exportPaymentsPdf(exportRows, { filtersSummary });
+      toast.success(`${exportRows.length} recibo${exportRows.length === 1 ? '' : 's'} exportado${exportRows.length === 1 ? '' : 's'}.`);
+      setExportDialogOpen(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo exportar los pagos.');
+    } finally {
+      setExportingPayments(false);
+    }
+  };
   const columnFilterSummaryQuery = useQuery({
     queryKey: ['sales', 'payments-kpi-filtered-rows', user?.tenantId, searchTerm, dateFrom, dateTo, selectedBranchId, paymentSource],
     queryFn: ({ signal }) => fetchAllReportPages<PaymentReceived>(
@@ -1498,6 +1529,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           onSearchChange={(value) => { setSearchTerm(value); onSearchChange?.(value); }}
           moreLabel="Pagos recibidos"
           moreOptions={<>
+            {canPerform('SALES_PAYMENTS', 'export') && <DropdownMenuItem onSelect={() => setExportDialogOpen(true)}><Download className="size-4" /> Exportar</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => setReservationsOpen(true)}><BookmarkCheck className="size-4" /> Números reservados</DropdownMenuItem>
             <VoidPaymentNumbersButton onSaved={() => onRefresh()} asMenuItem />
           </>}
@@ -1528,6 +1560,19 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                 <Plus className="size-4" /> Registrar Pago</Button></div>
           )}
         />
+        <Dialog open={exportDialogOpen} onOpenChange={(open) => { if (!exportingPayments) setExportDialogOpen(open); }}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Exportar pagos recibidos</DialogTitle>
+              <DialogDescription>Se exportan los recibos según la búsqueda y los filtros aplicados. Elige el formato.</DialogDescription>
+            </DialogHeader>
+            <div className="grid grid-cols-2 gap-3">
+              <Button type="button" variant="outline" className="h-20 flex-col gap-2" disabled={exportingPayments} onClick={() => void handleExportPayments('pdf')}><FileText className="size-5" /> PDF</Button>
+              <Button type="button" variant="outline" className="h-20 flex-col gap-2" disabled={exportingPayments} onClick={() => void handleExportPayments('excel')}><FileSpreadsheet className="size-5" /> Excel</Button>
+            </div>
+            {exportingPayments && <p className="text-center text-xs font-bold text-muted-foreground">Generando archivo…</p>}
+          </DialogContent>
+        </Dialog>
         <EditableDataTable preferenceKey="sales.received-payments" data={filteredData}
           showColumnVisibility={false}
           applySavedColumnVisibility
