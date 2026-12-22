@@ -103,7 +103,10 @@ export function useCajaSession(selectedRegister: string) {
 
   const closeSession = async (dto: any) => {
     if (!session) return;
-    await cajaService.closeSession(session.id, dto);
+    const result: any = await cajaService.closeSession(session.id, dto);
+    if (result?.depositSkipReason && result.depositSkipReason !== 'omitido al cerrar') {
+      toast.warning(`La caja se cerró sin depósito a banco: ${result.depositSkipReason}.`);
+    }
     await loadSessionData();
   };
 

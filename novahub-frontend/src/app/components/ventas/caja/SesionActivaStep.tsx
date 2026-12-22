@@ -64,6 +64,7 @@ export function SesionActivaStep({
   const [modalOpen, setModalOpen] = useState(false);
   const [isCloseAlertOpen, setIsCloseAlertOpen] = useState(false);
   const [isRecounting, setIsRecounting] = useState(false);
+  const [depositToBank, setDepositToBank] = useState(true);
   const [closeConfig, setCloseConfig] = useState<{ norms: any; protocol: any; bankAccounts: any[] } | null>(null);
   const [protocolValues, setProtocolValues] = useState<Record<string, any>>({});
   const [closing, setClosing] = useState(false);
@@ -208,12 +209,14 @@ export function SesionActivaStep({
   const norms = closeConfig?.norms || {};
   const protocol = closeConfig?.protocol || { enabled: false, fields: [] as any[] };
   const protocolFields: any[] = protocol.enabled && Array.isArray(protocol.fields) ? protocol.fields : [];
-  const depositEnabled = Boolean(norms.bankTransferEnabled && norms.bankAccountId);
+  const depositConfigured = Boolean(norms.bankTransferEnabled && norms.bankAccountId);
+  const depositBank = closeConfig?.bankAccounts.find((b: any) => b.id === norms.bankAccountId);
+  const depositBankInactive = depositBank?.isActive === false;
+  const depositEnabled = depositConfigured && depositToBank && !depositBankInactive;
   const keepInCashNIO = depositEnabled ? Math.max(0, Number(norms.keepInCashNIO || 0)) : 0;
   const keepInCashUSD = depositEnabled ? Math.max(0, Number(norms.keepInCashUSD || 0)) : 0;
   const depositNIO = Math.max(0, contadoNIO - keepInCashNIO);
   const depositUSD = Math.max(0, contadoUSD - keepInCashUSD);
-  const depositBank = closeConfig?.bankAccounts.find((b: any) => b.id === norms.bankAccountId);
 
   const confirmCloseAction = async () => {
     const missing = protocolFields.filter((field) => field.required && (protocolValues[field.id] === undefined || protocolValues[field.id] === null || String(protocolValues[field.id]).trim() === ''));
@@ -232,6 +235,7 @@ export function SesionActivaStep({
         notes: diferencia !== 0 ? `Diferencia de ${symbol} ${formatSalesAmount(diferencia)}` : 'Cuadre exacto',
         countAttempt: latestCount?.attempt,
         protocolData: protocolFields.length > 0 ? protocolValues : undefined,
+        skipBankDeposit: depositConfigured && !depositEnabled ? true : undefined,
       });
       setIsCloseAlertOpen(false);
     } catch (err: any) {
@@ -647,11 +651,15 @@ export function SesionActivaStep({
               )}
             </div>
 
-            {depositEnabled && (
+            {depositConfigured && (
               <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3">
                 <p className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-indigo-600">
                   <Landmark className="size-4" /> Depósito del cierre a banco
                 </p>
+                <label className="flex items-center justify-between gap-3 text-xs">
+                  <span className="font-bold">Depositar a banco al cerrar</span>
+                  <Switch checked={depositEnabled} onCheckedChange={setDepositToBank} disabled={depositBankInactive} />
+                </label>
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">Cuenta destino</span>
                   <span className="font-bold">{depositBank ? `${depositBank.bankName} · ${depositBank.accountNumber}` : 'Cuenta no encontrada'}</span>
@@ -664,7 +672,13 @@ export function SesionActivaStep({
                   <span className="font-bold text-indigo-600">Monto a depositar</span>
                   <span className="font-mono font-black text-indigo-600">C$ {formatSalesAmount(depositNIO)} | $ {formatSalesAmount(depositUSD)}</span>
                 </div>
-                <p className="text-[10px] text-muted-foreground">Se generará un asiento contable DEBE Banco / HABER Caja.</p>
+                <p className="text-[10px] text-muted-foreground">
+                  {depositEnabled
+                    ? 'Se generará un asiento contable DEBE Banco / HABER Caja.'
+                    : depositBankInactive
+                      ? 'La cuenta está inactiva: la caja se cerrará sin depósito.'
+                      : 'No se depositará: el efectivo queda en caja.'}
+                </p>
               </div>
             )}
 
