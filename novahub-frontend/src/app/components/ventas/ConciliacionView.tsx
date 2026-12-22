@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import { ArrowLeftRight, Ban, CheckCircle2, Download, Eye, FileSpreadsheet, FileText, HandCoins, Plus, Printer, Receipt } from 'lucide-react';
 import { toast } from '@/app/services/toast';
 import { Button } from '../ui/button';
+import { CompactDocumentList } from './CompactDocumentList';
 import { Badge } from '../ui/badge';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -148,33 +149,13 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
     {
       key: 'invoiceNumbers', header: 'Facturas', copyValue: (row) => row.invoiceNumbers.join(', '), render: (_value, row) => {
         const invoices = [...new Map(row.lines.map((line) => [line.invoiceId, line])).values()];
-        if (!invoices.length) return <span className="text-xs">—</span>;
-        return (
-          <div className="flex min-w-0 flex-col gap-1.5">
-            {invoices.map((line) => (
-              <div key={line.invoiceId} className="min-w-0">
-                <span className="font-mono text-xs font-bold">{line.invoiceNumber || '—'}</span>
-                <span className="block text-[10px] text-muted-foreground">{invoiceSummary(line)}</span>
-              </div>
-            ))}
-          </div>
-        );
+        return <CompactDocumentList title="facturas" items={invoices.map((line) => ({ key: String(line.invoiceId), label: line.invoiceNumber || '—', detail: invoiceSummary(line) }))} />;
       },
     },
     {
       key: 'lines', header: 'Origen del saldo', copyValue: (row) => [...new Set(row.lines.map((line) => line.sourceNumber || 'Notas de crédito / apertura'))].join(', '), render: (_value, row) => {
         const sources = [...new Map(row.lines.map((line) => [line.sourcePaymentId || `other-${line.sourceType}`, line])).values()];
-        if (!sources.length) return <span className="text-xs text-muted-foreground">—</span>;
-        return (
-          <div className="flex min-w-0 flex-col gap-1.5">
-            {sources.map((line) => (
-              <div key={line.sourcePaymentId || `other-${line.sourceType}`} className="min-w-0">
-                <span className="font-mono text-xs font-bold">{line.sourceNumber || 'Notas de crédito / apertura'}</span>
-                <span className="block text-[10px] text-muted-foreground">{sourceSummary(line)}</span>
-              </div>
-            ))}
-          </div>
-        );
+        return <CompactDocumentList title="orígenes" items={sources.map((line) => ({ key: line.sourcePaymentId || `other-${line.sourceType}`, label: line.sourceNumber || 'Notas de crédito / apertura', detail: sourceSummary(line) }))} />;
       },
     },
     {

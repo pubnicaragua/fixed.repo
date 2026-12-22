@@ -4,6 +4,7 @@ import { displayReceiptNumber, receiptNumberLabel } from '../../utils/receiptNum
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { groupedReceiptData, receiptFormData } from './dinico/formData';
 import { groupReceivedPayments, isReceiptAdvance, receiptDocumentNumber, receiptInvoice } from '../../utils/paymentReceiptDocuments';
+import { CompactDocumentList } from './CompactDocumentList';
 import { EditableDocumentNumber } from './EditableDocumentNumber';
 import { RequestOrderCancellationButton, useOrderCancellations, ReleaseNumberCheckbox } from '../ui/OrderCancellation';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
@@ -1134,8 +1135,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           const advance = Number((row as any).receiptAdvance || 0);
           return (
             <div className="flex min-w-0 flex-col gap-1">
-              <Badge className="w-fit border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">{receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas'}</Badge>
-              {receiptInvoices.map((item) => <span key={`${item.kind}:${item.number}`} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
+              <CompactDocumentList title={receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'documentos' : 'facturas'} items={receiptInvoices.map((item) => ({ key: `${item.kind}:${item.number}`, label: item.number, detail: <><b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</> }))} />
               {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
