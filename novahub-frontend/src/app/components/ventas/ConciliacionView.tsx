@@ -7,6 +7,7 @@ import { CompactDocumentList } from './CompactDocumentList';
 import { Badge } from '../ui/badge';
 import { Input } from '../ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '../ui/sheet';
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '../ui/dropdown-menu';
 import { EditableDataTable, type ColumnDef } from '../ui/EditableDataTable';
 import { ViewLayoutSelect } from '../ui/ViewLayoutSelect';
@@ -275,12 +276,18 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
 
       <SaldosFavorDialog open={favorOpen} onOpenChange={setFavorOpen} canReconcile={canCreate} onReconcile={(customerId) => openNew(customerId)} />
 
-      <Dialog open={Boolean(detailId)} onOpenChange={(next) => { if (!next) setDetailId(null); }}>
-        <DialogContent className="max-h-[92vh] w-[calc(100vw-1rem)] max-w-3xl overflow-y-auto p-4 sm:p-6">
-          <DialogHeader>
-            <DialogTitle className="flex flex-wrap items-center gap-2"><ArrowLeftRight className="size-5 text-primary" /> {detail ? `Conciliación ${detail.number}` : 'Conciliación'} {detail && statusBadge(detail.status)}</DialogTitle>
-            <DialogDescription>{detail ? `${detail.customer?.name || ''} · ${String(detail.date).slice(0, 10)}` : 'Cargando…'}</DialogDescription>
-          </DialogHeader>
+      <Sheet open={Boolean(detailId)} onOpenChange={(next) => { if (!next) setDetailId(null); }}>
+        <SheetContent side="right" className="erp-detail-panel flex w-full min-w-0 flex-col gap-0 overflow-hidden border-l border-border/50 bg-background p-0">
+          <SheetHeader className="space-y-3 border-b border-border/50 px-5 py-5 pr-12 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary"><ArrowLeftRight className="size-5" /></div>
+              <div className="min-w-0">
+                <SheetTitle className="flex flex-wrap items-center gap-2 text-lg font-black uppercase tracking-tight">{detail ? `Conciliación ${detail.number}` : 'Conciliación'} {detail && statusBadge(detail.status)}</SheetTitle>
+                <SheetDescription className="mt-1 truncate text-xs">{detail ? `${detail.customer?.name || ''} · ${String(detail.date).slice(0, 10)}` : 'Cargando…'}</SheetDescription>
+              </div>
+            </div>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
           {detailQuery.isError && <p role="alert" className="text-sm text-destructive">No se pudo cargar el detalle.</p>}
           {detail && (
             <div className="space-y-3">
@@ -308,12 +315,14 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
               <p className="text-sm font-black">Total aplicado: <span className="text-emerald-600">{formatBase(detail.totalBase)}</span></p>
             </div>
           )}
-          <DialogFooter>
+          </div>
+          <SheetFooter className="flex-row flex-wrap justify-end gap-2 border-t border-border/50 px-5 py-3 sm:px-6">
+            <Button type="button" variant="outline" onClick={() => setDetailId(null)}>Cerrar</Button>
             {detail && canExport && <Button type="button" variant="outline" className="gap-2" onClick={() => { if (!printReconciliation(detail, (amount, code) => formatExplicitAmount(amount, code as any))) toast.error('El navegador bloqueó la ventana de impresión.'); }}><Printer className="size-4" /> Imprimir</Button>}
             {detail && canVoid && detail.status === 'ACTIVE' && <Button type="button" variant="destructive" className="gap-2" onClick={() => { setVoidReason(''); setVoidTarget(detail); }}><Ban className="size-4" /> Anular</Button>}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       <Dialog open={Boolean(voidTarget)} onOpenChange={(next) => { if (!next && !voiding) setVoidTarget(null); }}>
         <DialogContent className="max-w-md">
