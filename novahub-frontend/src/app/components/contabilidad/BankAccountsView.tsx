@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Combobox } from '../ui/Combobox';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { toast } from '@/app/services/toast';
 import { api, getApiErrorMessage } from '../../services/api';
 import { contabilidadService } from '../../services/contabilidad.service';
@@ -46,7 +47,8 @@ export function BankAccountsView() {
   const [editing, setEditing] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [detailAccount, setDetailAccount] = useState<any>(null);
-  const [form, setForm] = useState({ bankName: '', accountNumber: '', accountType: 'CHECKING', currency: 'NIO', notes: '', accountId: '', cardCommissionPercent: 0, cardCommissionAccountId: '' });
+  const [accountToDelete, setAccountToDelete] = useState<any>(null);
+  const [form, setForm] = useState({ bankName: '', accountNumber: '', accountType: 'CHECKING', currency: 'NIO', notes: '', accountId: '', cardCommissionPercent: 0, cardCommissionAccountId: '', isActive: true });
 
   const accountsQuery = useAccountingQuery<any[]>(['bank-accounts'], async (signal) => accountingList(await api.get('/bank-accounts', { signal })));
   const accounts = accountsQuery.data || [];
@@ -114,14 +116,14 @@ export function BankAccountsView() {
   const openCreate = () => {
     if (!canCreateBankAccount) return;
     setEditing(null);
-    setForm({ bankName: '', accountNumber: '', accountType: 'CHECKING', currency: 'NIO', notes: '', accountId: '', cardCommissionPercent: 0, cardCommissionAccountId: '' });
+    setForm({ bankName: '', accountNumber: '', accountType: 'CHECKING', currency: 'NIO', notes: '', accountId: '', cardCommissionPercent: 0, cardCommissionAccountId: '', isActive: true });
     setFormOpen(true);
   };
 
   const openEdit = (a: any) => {
     if (!canEditBankAccount) return;
     setEditing(a);
-    setForm({ bankName: a.bankName, accountNumber: a.accountNumber, accountType: a.accountType, currency: a.currency, notes: a.notes || '', accountId: a.accountId || '', cardCommissionPercent: Number(a.cardCommissionPercent || 0), cardCommissionAccountId: a.cardCommissionAccountId || '' });
+    setForm({ bankName: a.bankName, accountNumber: a.accountNumber, accountType: a.accountType, currency: a.currency, notes: a.notes || '', accountId: a.accountId || '', cardCommissionPercent: Number(a.cardCommissionPercent || 0), cardCommissionAccountId: a.cardCommissionAccountId || '', isActive: a.isActive !== false });
     setFormOpen(true);
   };
 
@@ -220,7 +222,7 @@ export function BankAccountsView() {
                   <TableCell className="text-right">
                     <Button variant="ghost" size="icon" className="size-7 text-primary" title="Ver movimientos del banco" aria-label={`Ver movimientos de ${a.bankName}`} onClick={() => setDetailAccount(a)}><Eye className="size-3.5" /></Button>
                     {canEditBankAccount && <Button variant="ghost" size="icon" className="size-7" onClick={() => openEdit(a)}><Edit2 className="size-3.5" /></Button>}
-                    {canDeleteBankAccount && <Button variant="ghost" size="icon" aria-label={`Eliminar cuenta bancaria de ${a.bankName}`} title="Eliminar cuenta bancaria" className="size-7 text-red-500" onClick={() => handleDelete(a.id)}><Trash2 className="size-3.5" /></Button>}
+                    {canDeleteBankAccount && <Button variant="ghost" size="icon" aria-label={`Eliminar cuenta bancaria de ${a.bankName}`} title="Eliminar cuenta bancaria" className="size-7 text-red-500" onClick={() => setAccountToDelete(a)}><Trash2 className="size-3.5" /></Button>}
                   </TableCell>
                 </TableRow>
                 );
@@ -244,7 +246,7 @@ export function BankAccountsView() {
                 <span className="shrink-0">
                   <Button variant="ghost" size="icon" className="size-7 text-primary" title="Ver movimientos del banco" aria-label={`Ver movimientos de ${a.bankName}`} onClick={() => setDetailAccount(a)}><Eye className="size-3.5" /></Button>
                   {canEditBankAccount && <Button variant="ghost" size="icon" className="size-7" onClick={() => openEdit(a)}><Edit2 className="size-3.5" /></Button>}
-                  {canDeleteBankAccount && <Button variant="ghost" size="icon" aria-label={`Eliminar cuenta bancaria de ${a.bankName}`} title="Eliminar cuenta bancaria" className="size-7 text-red-500" onClick={() => handleDelete(a.id)}><Trash2 className="size-3.5" /></Button>}
+                  {canDeleteBankAccount && <Button variant="ghost" size="icon" aria-label={`Eliminar cuenta bancaria de ${a.bankName}`} title="Eliminar cuenta bancaria" className="size-7 text-red-500" onClick={() => setAccountToDelete(a)}><Trash2 className="size-3.5" /></Button>}
                 </span>
               </div>
               <div className="mt-2 border-t border-border/20 pt-2 text-[10px] text-muted-foreground">
@@ -366,6 +368,10 @@ export function BankAccountsView() {
               <label className="text-xs font-bold">Notas</label>
               <textarea className="w-full min-h-[50px] rounded-lg border border-input bg-background p-2 text-sm" value={form.notes} onChange={e => setForm({...form, notes: e.target.value})} placeholder="Opcional" />
             </div>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={form.isActive} onChange={e => setForm({ ...form, isActive: e.target.checked })} />
+              <span>Cuenta activa<span className="block text-xs text-muted-foreground">Desmárquela para que no se siga usando en cobros y pagos; su historial se conserva.</span></span>
+            </label>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setFormOpen(false)} disabled={saving}>Cancelar</Button>
@@ -420,11 +426,19 @@ export function BankAccountsView() {
           </div>
           <DialogFooter className="flex-wrap gap-2">
             {canEditBankAccount && detailAccount && <Button type="button" variant="outline" onClick={() => { const account = detailAccount; setDetailAccount(null); openEdit(account); }}><Edit2 className="mr-1.5 size-4" />Editar</Button>}
-            {canDeleteBankAccount && detailAccount && <Button type="button" variant="outline" className="border-rose-500/30 text-rose-600 hover:bg-rose-500/10" onClick={() => { const account = detailAccount; setDetailAccount(null); void handleDelete(account.id); }}><Trash2 className="mr-1.5 size-4" />Eliminar</Button>}
+            {canDeleteBankAccount && detailAccount && <Button type="button" variant="outline" className="border-rose-500/30 text-rose-600 hover:bg-rose-500/10" onClick={() => { const account = detailAccount; setDetailAccount(null); setAccountToDelete(account); }}><Trash2 className="mr-1.5 size-4" />Eliminar</Button>}
             <Button variant="outline" onClick={() => setDetailAccount(null)}>Cerrar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={Boolean(accountToDelete)}
+        onOpenChange={(open) => { if (!open) setAccountToDelete(null); }}
+        title="¿Eliminar cuenta bancaria?"
+        description={accountToDelete ? `Se eliminará ${accountToDelete.bankName} · ${accountToDelete.accountNumber} (${accountToDelete.currency}) Solo se puede eliminar si no tiene cobros, pagos ni movimientos. Esta acción no se puede deshacer.` : ''}
+        confirmLabel="Eliminar cuenta"
+        onConfirm={() => { if (accountToDelete) void handleDelete(accountToDelete.id); }}
+      />
     </Card>
   );
 }

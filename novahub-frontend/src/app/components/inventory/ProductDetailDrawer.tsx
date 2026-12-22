@@ -1204,7 +1204,10 @@ export function ProductDetailDrawer({
                                   )}
                                  </TableCell>}
                                 <TableCell className="max-w-[220px] whitespace-normal break-words text-xs font-mono text-muted-foreground [overflow-wrap:anywhere]" title={reference.full || undefined}>
-                                  <span className="block break-words">{reference.label}</span>
+                                  <span className="block break-words">{move.referenceLabel || reference.label}</span>
+                                  {move.salesOrderNumber && !String(move.referenceLabel || reference.label).includes(move.salesOrderNumber) && <span className="block font-semibold text-foreground">Orden de venta {move.salesOrderNumber}</span>}
+                                  {move.purchaseOrderNumber && <span className="block font-semibold text-foreground">Orden de compra {move.purchaseOrderNumber}</span>}
+                                  {(move.remisionNumbers || []).length > 0 && <span className="block font-semibold text-foreground">Remisión {move.remisionNumbers.join(', ')}</span>}
                                 </TableCell>
                                 <TableCell className="text-xs">{warehouseName}</TableCell>
                                 <TableCell>
