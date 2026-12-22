@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { Eye, Loader2, Pencil, Save, Users } from 'lucide-react';
+import { Eye, Loader2, Pencil, Save, UserPlus, Users } from 'lucide-react';
 import { toast } from '@/app/services/toast';
 import { tenantsService } from '../../services/tenants.service';
 import { storageService } from '../../services/storage.service';
@@ -42,6 +42,8 @@ export function GroupBranchSupportDialog({ branch, onChanged, initialTab = 'summ
   const [userForm, setUserForm] = useState({ name: '', email: '', password: '' });
   const [userFormError, setUserFormError] = useState('');
   const [savingUser, setSavingUser] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [newUserRole, setNewUserRole] = useState<'EMPLOYEE' | 'ADMIN'>('EMPLOYEE');
 
   useEffect(() => {
     if (!open) return;
@@ -129,6 +131,14 @@ export function GroupBranchSupportDialog({ branch, onChanged, initialTab = 'summ
     }
   };
 
+  const openUserCreator = () => {
+    setEditingUser(null);
+    setUserForm({ name: '', email: '', password: '' });
+    setNewUserRole('EMPLOYEE');
+    setUserFormError('');
+    setCreatingUser(true);
+  };
+
   const openUserEditor = (user: any) => {
     setEditingUser(user);
     setUserForm({ name: user?.name || '', email: user?.email || '', password: '' });
@@ -137,6 +147,7 @@ export function GroupBranchSupportDialog({ branch, onChanged, initialTab = 'summ
 
   const closeUserEditor = () => {
     if (savingUser) return;
+    setCreatingUser(false);
     setEditingUser(null);
     setUserForm({ name: '', email: '', password: '' });
     setUserFormError('');
@@ -146,14 +157,23 @@ export function GroupBranchSupportDialog({ branch, onChanged, initialTab = 'summ
     const name = safeTrim(userForm.name);
     const email = safeTrim(userForm.email).toLowerCase();
     const password = userForm.password;
-    const passwordError = getPasswordError(password, false);
-    if (!editingUser?.id || !name || !isValidEmail(email) || passwordError) {
+    const passwordError = getPasswordError(password, creatingUser);
+    if ((!creatingUser && !editingUser?.id) || !name || !isValidEmail(email) || passwordError) {
       setUserFormError(passwordError || (!name ? 'Escribe el nombre completo.' : 'Escribe un correo válido.'));
       return;
     }
     try {
       setSavingUser(true);
       setUserFormError('');
+      if (creatingUser) {
+        const created: any = await tenantsService.addUser({ clientTenantId: branch.id, name, email, password, role: newUserRole });
+        setUsers((current) => [...current, { ...created, userType: newUserRole === 'ADMIN' ? 'ADMIN' : 'COLLABORATOR' }]);
+        toast.success('Usuario creado correctamente');
+        setCreatingUser(false);
+        setUserForm({ name: '', email: '', password: '' });
+        await onChanged?.();
+        return;
+      }
       const updated = await tenantsService.updateUser(branch.id, editingUser.id, {
         name,
         email,
@@ -167,7 +187,7 @@ export function GroupBranchSupportDialog({ branch, onChanged, initialTab = 'summ
       setUserForm({ name: '', email: '', password: '' });
       await onChanged?.();
     } catch (error: any) {
-      const message = error?.message || 'No se pudo actualizar el usuario';
+      const message = error?.message || (creatingUser ? 'No se pudo crear el usuario' : 'No se pudo actualizar el usuario');
       setUserFormError(message);
       toast.error(message);
     } finally {
@@ -260,17 +280,18 @@ export function GroupBranchSupportDialog({ branch, onChanged, initialTab = 'summ
           )}
 
           <DialogFooter className="flex-wrap gap-2">
+            {tab === 'users' && !loading && <Button className="rounded-xl" onClick={openUserCreator}><UserPlus className="size-4" /> Nuevo usuario</Button>}
             {tab === 'summary' && <Button className="rounded-xl" disabled={savingDetails || !isValidEmail(details?.users?.[0]?.email || 'support@example.com')} onClick={saveDetails}><Save className="mr-2 size-4" /> {savingDetails ? 'Guardando…' : 'Guardar detalles'}</Button>}
             <Button variant="outline" className="rounded-xl" onClick={() => setOpen(false)} disabled={savingDetails}>Cerrar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!editingUser} onOpenChange={(nextOpen) => { if (!nextOpen) closeUserEditor(); }}>
+      <Dialog open={creatingUser || !!editingUser} onOpenChange={(nextOpen) => { if (!nextOpen) closeUserEditor(); }}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] w-[min(92vw,36rem)] max-w-none overflow-y-auto rounded-3xl p-5 sm:p-7">
           <DialogHeader>
-            <DialogTitle className="break-words font-black uppercase italic tracking-tight">Editar usuario de sucursal</DialogTitle>
-            <DialogDescription className="break-all">Actualiza nombre y correo. Deja la contraseña en blanco para conservar la actual. Se mantienen las reglas de acceso de la cuenta.</DialogDescription>
+            <DialogTitle className="break-words font-black uppercase italic tracking-tight">{creatingUser ? 'Nuevo usuario de sucursal' : 'Editar usuario de sucursal'}</DialogTitle>
+            <DialogDescription>{creatingUser ? `La cuenta se crea en ${branch.name}. Los permisos de un colaborador se asignan luego dentro de la sucursal.` : 'Actualiza nombre y correo. Deja la contraseña en blanco para conservar la actual. Se mantienen las reglas de acceso de la cuenta.'}</DialogDescription>
           </DialogHeader>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             <label className="min-w-0 space-y-1 text-xs font-bold text-muted-foreground">Nombre completo
@@ -279,15 +300,21 @@ export function GroupBranchSupportDialog({ branch, onChanged, initialTab = 'summ
             <label className="min-w-0 space-y-1 text-xs font-bold text-muted-foreground">Correo de acceso
               <input type="email" value={userForm.email} onChange={(event) => setUserForm((current) => ({ ...current, email: event.target.value }))} placeholder="usuario@empresa.com" className="mt-2 h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary" />
             </label>
-            <label className="min-w-0 space-y-1 text-xs font-bold text-muted-foreground sm:col-span-2">Nueva contraseña <span className="font-normal">(opcional)</span>
-              <input type="password" autoComplete="new-password" value={userForm.password} onChange={(event) => setUserForm((current) => ({ ...current, password: event.target.value }))} placeholder="Deja en blanco para conservarla" className="mt-2 h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary" />
+            <label className="min-w-0 space-y-1 text-xs font-bold text-muted-foreground sm:col-span-2">{creatingUser ? 'Contraseña' : <>Nueva contraseña <span className="font-normal">(opcional)</span></>}
+              <input type="password" autoComplete="new-password" value={userForm.password} onChange={(event) => setUserForm((current) => ({ ...current, password: event.target.value }))} placeholder={creatingUser ? 'Contraseña inicial' : 'Deja en blanco para conservarla'} className="mt-2 h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary" />
             </label>
             <PasswordRequirements value={userForm.password} className="sm:col-span-2" />
+            {creatingUser && <label className="min-w-0 space-y-1 text-xs font-bold text-muted-foreground sm:col-span-2">Tipo de usuario
+              <select value={newUserRole} onChange={(event) => setNewUserRole(event.target.value as 'EMPLOYEE' | 'ADMIN')} className="mt-2 h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm text-foreground">
+                <option value="EMPLOYEE">Colaborador</option>
+                <option value="ADMIN">Administrador de sucursal</option>
+              </select>
+            </label>}
           </div>
           {userFormError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{userFormError}</p>}
           <DialogFooter className="flex-col gap-2 sm:flex-row">
             <Button variant="outline" className="w-full rounded-xl sm:w-auto" onClick={closeUserEditor} disabled={savingUser}>Cancelar</Button>
-            <Button className="w-full rounded-xl sm:w-auto" disabled={savingUser} onClick={saveUser}>{savingUser ? <><Loader2 className="mr-2 size-4 animate-spin" />Guardando…</> : <><Save className="mr-2 size-4" />Guardar cambios</>}</Button>
+            <Button className="w-full rounded-xl sm:w-auto" disabled={savingUser} onClick={saveUser}>{savingUser ? <><Loader2 className="mr-2 size-4 animate-spin" />Guardando…</> : <><Save className="mr-2 size-4" />{creatingUser ? 'Crear usuario' : 'Guardar cambios'}</>}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
