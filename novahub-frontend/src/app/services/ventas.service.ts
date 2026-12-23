@@ -506,7 +506,6 @@ export const reconciliationsService = {
   getFavorBalanceDetail: (customerId: string, signal?: AbortSignal) =>
     api.get<{ customerId: string; baseCurrency: string; totalBase: number; byCurrency: Array<{ currency: string; amount: number }>; items: FavorBalanceItem[] }>(`/sales/reconciliations/favor-balances/${customerId}`, { signal }),
   create: (data: CreateReconciliationPayload, idempotencyKey?: string) => api.idempotentPost<Reconciliation>('/sales/reconciliations', data, idempotencyKey),
-  void: (id: string, reason: string) => api.post<Reconciliation>(`/sales/reconciliations/${id}/void`, { reason }),
 };
 
 export const invoicesService = {

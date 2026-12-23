@@ -8,7 +8,7 @@ import { Button } from './button';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RequiredReasonField } from './RequiredReasonField';
 
-export type OrderCancellationType = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'PAYMENT_RECEIVED' | 'DEBIT_NOTE';
+export type OrderCancellationType = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'PAYMENT_RECEIVED' | 'DEBIT_NOTE' | 'RECONCILIATION';
 
 export interface OrderCancellationRequest {
   id: string;
@@ -31,10 +31,10 @@ export function ReleaseNumberCheckbox({ id, checked, onChange, disabled }: { id:
   </label>;
 }
 
-const MODULE = { SALES_ORDER: 'SALES_ORDERS', PURCHASE_ORDER: 'PURCHASES_ORDERS', PAYMENT_RECEIVED: 'SALES_PAYMENTS', DEBIT_NOTE: 'SALES_CREDIT_NOTES' } as const;
-const REQUEST_ACTION = { SALES_ORDER: 'cancel', PURCHASE_ORDER: 'reject', PAYMENT_RECEIVED: 'cancel', DEBIT_NOTE: 'cancel' } as const;
-/** Recibos y notas de débito los aprueba quien aprueba anulaciones de factura. */
-const REVIEW_MODULE = { SALES_ORDER: 'SALES_ORDERS', PURCHASE_ORDER: 'PURCHASES_ORDERS', PAYMENT_RECEIVED: 'ACCOUNTING_INVOICE_AUDIT', DEBIT_NOTE: 'ACCOUNTING_INVOICE_AUDIT' } as const;
+const MODULE = { SALES_ORDER: 'SALES_ORDERS', PURCHASE_ORDER: 'PURCHASES_ORDERS', PAYMENT_RECEIVED: 'SALES_PAYMENTS', DEBIT_NOTE: 'SALES_CREDIT_NOTES', RECONCILIATION: 'SALES_PAYMENTS' } as const;
+const REQUEST_ACTION = { SALES_ORDER: 'cancel', PURCHASE_ORDER: 'reject', PAYMENT_RECEIVED: 'cancel', DEBIT_NOTE: 'cancel', RECONCILIATION: 'cancel' } as const;
+/** Recibos, notas de débito y conciliaciones los aprueba quien aprueba anulaciones de factura. */
+const REVIEW_MODULE = { SALES_ORDER: 'SALES_ORDERS', PURCHASE_ORDER: 'PURCHASES_ORDERS', PAYMENT_RECEIVED: 'ACCOUNTING_INVOICE_AUDIT', DEBIT_NOTE: 'ACCOUNTING_INVOICE_AUDIT', RECONCILIATION: 'ACCOUNTING_INVOICE_AUDIT' } as const;
 /** Documentos cuyo número se puede dejar libre al anular. */
 const releasesNumber = (type: OrderCancellationType) => type === 'PAYMENT_RECEIVED' || type === 'DEBIT_NOTE';
 
@@ -120,7 +120,7 @@ export function OrderCancellationPanel({ documentType, onChanged }: { documentTy
   const who = (row: OrderCancellationRequest) => `Pidió: ${row.requestedByName || 'usuario'} · Motivo: ${row.reason}`;
 
   return <section className="space-y-2 rounded-xl border bg-card p-3 text-sm text-foreground" aria-label="Solicitudes de anulación">
-    {pending.length > 0 && <h3 className="font-bold">{documentType === 'PAYMENT_RECEIVED' ? 'Recibos de caja por anular' : documentType === 'DEBIT_NOTE' ? 'Notas de débito por anular' : 'Anulaciones por aprobar'} ({pending.length})</h3>}
+    {pending.length > 0 && <h3 className="font-bold">{documentType === 'PAYMENT_RECEIVED' ? 'Recibos de caja por anular' : documentType === 'DEBIT_NOTE' ? 'Notas de débito por anular' : documentType === 'RECONCILIATION' ? 'Conciliaciones por anular' : 'Anulaciones por aprobar'} ({pending.length})</h3>}
     {pending.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
       <p className="min-w-0"><strong>{row.documentNumber}</strong> · {who(row)}{row.releaseNumber ? ' · Libera el número' : ''}</p>
       <span className="flex gap-2">
@@ -141,7 +141,7 @@ export function OrderCancellationPanel({ documentType, onChanged }: { documentTy
       onOpenChange={(next) => { if (!next && !loading) close(); }}
       title={`${rejecting ? 'Rechazar' : 'Aprobar'} anulación de ${decision?.row.documentNumber || ''}`}
       description={rejecting ? 'Queda como está y quien lo pidió verá el motivo.' : `Quedará anulado. No se borra: queda en el historial.${decision?.row.releaseNumber ? ' Su número quedará libre para volver a usarse.' : ''}`}
-      confirmLabel={rejecting ? 'Rechazar solicitud' : documentType === 'PAYMENT_RECEIVED' ? 'Anular recibo' : documentType === 'DEBIT_NOTE' ? 'Anular nota de débito' : 'Anular orden'}
+      confirmLabel={rejecting ? 'Rechazar solicitud' : documentType === 'PAYMENT_RECEIVED' ? 'Anular recibo' : documentType === 'DEBIT_NOTE' ? 'Anular nota de débito' : documentType === 'RECONCILIATION' ? 'Anular conciliación' : 'Anular orden'}
       variant={rejecting ? undefined : 'destructive'}
       loading={loading}
       children={rejecting ? <RequiredReasonField id="order-cancellation-review" label="Motivo del rechazo" value={reason} onChange={setReason} attempted={attempted} disabled={loading} /> : undefined}
@@ -152,7 +152,7 @@ export function OrderCancellationPanel({ documentType, onChanged }: { documentTy
         try {
           await api.patch(`/order-cancellations/${decision.row.id}/review`, { decision: decision.action, reason: reason.trim() });
           await queryClient.invalidateQueries({ queryKey: ['order-cancellations', documentType] });
-          toast.success(rejecting ? 'Solicitud rechazada' : documentType === 'PAYMENT_RECEIVED' ? 'Recibo anulado' : documentType === 'DEBIT_NOTE' ? 'Nota de débito anulada' : 'Orden anulada');
+          toast.success(rejecting ? 'Solicitud rechazada' : documentType === 'PAYMENT_RECEIVED' ? 'Recibo anulado' : documentType === 'DEBIT_NOTE' ? 'Nota de débito anulada' : documentType === 'RECONCILIATION' ? 'Conciliación anulada' : 'Orden anulada');
           close();
           await onChanged();
         } catch (error) {

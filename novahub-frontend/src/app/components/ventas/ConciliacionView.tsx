@@ -16,10 +16,11 @@ import { SalesKpiCard } from './SalesKpiCard';
 import { SalesDateRangeFilter } from './SalesDateRangeFilter';
 import { SaldosFavorDialog } from './SaldosFavorDialog';
 import { NuevaConciliacionView } from './NuevaConciliacionView';
+import { useOrderCancellations } from '../ui/OrderCancellation';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCurrency } from '../../contexts/CurrencyContext';
 import { useBranchScope } from '../../hooks/useBranchScope';
-import { getApiErrorMessage } from '../../services/api';
+import { api, getApiErrorMessage } from '../../services/api';
 import { paymentsService, reconciliationsService, type Reconciliation } from '../../services/ventas.service';
 import { exportReconciliationsCsv, exportReconciliationsXlsx, printReconciliation, reconciliationModeLabel, reconciliationStatusLabel } from '../../utils/reconciliationExport';
 import type { SalesPageSize } from '../../types';
@@ -89,6 +90,9 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
     enabled: Boolean(detailId),
   });
 
+  const cancellations = useOrderCancellations('RECONCILIATION');
+  const pendingVoidIds = new Set((cancellations.data || []).filter((item) => item.status === 'PENDING').map((item) => item.documentId));
+
   const rows = listQuery.data?.data || [];
   const meta = listQuery.data?.meta;
   const summary = summaryQuery.data;
@@ -132,12 +136,12 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
     if (voidReason.trim().length < 3) { toast.error('Indica el motivo de la anulación.'); return; }
     setVoiding(true);
     try {
-      await reconciliationsService.void(voidTarget.id, voidReason.trim());
-      toast.success(`Conciliación ${voidTarget.number} anulada. Los saldos volvieron a su origen.`);
-      setVoidTarget(null); setVoidReason(''); setDetailId(null);
-      await refreshAll();
+      await api.post('/order-cancellations', { documentType: 'RECONCILIATION', documentId: voidTarget.id, reason: voidReason.trim() });
+      await queryClient.invalidateQueries({ queryKey: ['order-cancellations', 'RECONCILIATION'] });
+      toast.success(`Solicitud enviada. ${voidTarget.number} sigue vigente hasta que Contabilidad la apruebe.`);
+      setVoidTarget(null); setVoidReason('');
     } catch (error) {
-      toast.error(getApiErrorMessage(error, 'No se pudo anular la conciliación.'));
+      toast.error(getApiErrorMessage(error, 'No se pudo enviar la solicitud.'));
     } finally {
       setVoiding(false);
     }
@@ -171,7 +175,14 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
         );
       },
     },
-    { key: 'status', header: 'Estado', width: '110px', render: (value) => statusBadge(String(value)) },
+    {
+      key: 'status', header: 'Estado', width: '110px', render: (value, row) => (
+        <div className="flex flex-col items-start gap-1">
+          {statusBadge(String(value))}
+          {value === 'ACTIVE' && pendingVoidIds.has(row.id) && <span className="text-[10px] font-bold text-amber-600">Anulación por aprobar</span>}
+        </div>
+      ),
+    },
   ];
 
   const detail = detailQuery.data;
@@ -268,7 +279,7 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
           actions={(row) => (
             <div className="flex items-center gap-1">
               <Button aria-label={`Ver conciliación ${row.number}`} variant="ghost" size="icon" className="size-8 rounded-lg text-muted-foreground hover:bg-primary/10 hover:text-primary" onClick={() => setDetailId(row.id)}><Eye className="size-4" /></Button>
-              {canVoid && row.status === 'ACTIVE' && <Button aria-label={`Anular conciliación ${row.number}`} variant="ghost" size="icon" className="size-8 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive" onClick={() => { setVoidReason(''); setVoidTarget(row); }}><Ban className="size-4" /></Button>}
+              {canVoid && row.status === 'ACTIVE' && !pendingVoidIds.has(row.id) && <Button aria-label={`Solicitar anulación de la conciliación ${row.number}`} variant="ghost" size="icon" className="size-8 rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive" onClick={() => { setVoidReason(''); setVoidTarget(row); }}><Ban className="size-4" /></Button>}
             </div>
           )}
         />
@@ -320,7 +331,7 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
           <SheetFooter className="flex-row flex-wrap justify-end gap-2 border-t border-border/50 px-5 py-3 sm:px-6">
             <Button type="button" variant="outline" onClick={() => setDetailId(null)}>Cerrar</Button>
             {detail && canExport && <Button type="button" variant="outline" className="gap-2" onClick={() => { if (!printReconciliation(detail, (amount, code) => formatExplicitAmount(amount, code as any))) toast.error('El navegador bloqueó la ventana de impresión.'); }}><Printer className="size-4" /> Imprimir</Button>}
-            {detail && canVoid && detail.status === 'ACTIVE' && <Button type="button" variant="destructive" className="gap-2" onClick={() => { setVoidReason(''); setVoidTarget(detail); }}><Ban className="size-4" /> Anular</Button>}
+            {detail && canVoid && detail.status === 'ACTIVE' && <Button type="button" variant="destructive" className="gap-2" disabled={pendingVoidIds.has(detail.id)} onClick={() => { setVoidReason(''); setVoidTarget(detail); }}><Ban className="size-4" /> {pendingVoidIds.has(detail.id) ? 'Anulación pendiente de aprobación' : 'Solicitar anulación'}</Button>}
           </SheetFooter>
         </SheetContent>
       </Sheet>
@@ -328,8 +339,8 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
       <Dialog open={Boolean(voidTarget)} onOpenChange={(next) => { if (!next && !voiding) setVoidTarget(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Anular conciliación {voidTarget?.number}</DialogTitle>
-            <DialogDescription>Se revierten los cobros generados: el saldo vuelve a cada {favorTerms().term} con su tasa original y las facturas recuperan su saldo.</DialogDescription>
+            <DialogTitle>Solicitar anulación de {voidTarget?.number}</DialogTitle>
+            <DialogDescription>La conciliación sigue vigente hasta que Contabilidad la apruebe. Al aprobarse se revierten sus cobros: el saldo vuelve a cada {favorTerms().term} con su tasa original y las facturas recuperan su saldo.</DialogDescription>
           </DialogHeader>
           <label className="space-y-1.5">
             <span className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Motivo de la anulación</span>
@@ -337,7 +348,7 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
           </label>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setVoidTarget(null)} disabled={voiding}>Cancelar</Button>
-            <Button type="button" variant="destructive" onClick={() => void submitVoid()} disabled={voiding || voidReason.trim().length < 3}>{voiding ? 'Anulando…' : 'Anular conciliación'}</Button>
+            <Button type="button" variant="destructive" onClick={() => void submitVoid()} disabled={voiding || voidReason.trim().length < 3}>{voiding ? 'Enviando…' : 'Enviar solicitud'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
