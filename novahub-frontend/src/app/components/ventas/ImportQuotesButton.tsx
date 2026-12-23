@@ -134,8 +134,8 @@ export function ImportQuotesButton({ onImported }: { onImported: () => void }) {
 
   return (
     <>
-      <Button type="button" variant="outline" className="h-11 rounded-xl border-white/30 bg-white/10 text-white hover:bg-white/20" onClick={downloadTemplate}><Download className="mr-2 size-4" /> Plantilla Excel</Button>
-      <Button type="button" variant="outline" className="h-11 rounded-xl border-white/30 bg-white/10 text-white hover:bg-white/20" disabled={busy} onClick={() => inputRef.current?.click()}>
+      <Button type="button" variant="outline" className="h-10 rounded-xl border-border/50 px-3 text-[10px] font-black uppercase tracking-widest" onClick={downloadTemplate}><Download className="mr-2 size-4" /> Plantilla Excel</Button>
+      <Button type="button" variant="outline" className="h-10 rounded-xl border-border/50 px-3 text-[10px] font-black uppercase tracking-widest" disabled={busy} onClick={() => inputRef.current?.click()}>
         {busy ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileUp className="mr-2 size-4" />} Importar anteriores
       </Button>
       <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label="Archivo de cotizaciones anteriores" onChange={(event) => void handleFile(event.target.files?.[0])} />

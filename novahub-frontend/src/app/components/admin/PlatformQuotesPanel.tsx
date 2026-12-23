@@ -10,6 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useTenantQuery } from '../../hooks/useTenantQuery';
 import { enterpriseGroupsService, type PlatformQuote, type PlatformQuoteBillingOption, type PlatformQuoteItem } from '../../services/enterprise-groups.service';
 import { calculatePlatformQuoteTotals, downloadPlatformQuoteCommercialReport, downloadPlatformQuotePdf, type CommercialReportOptions } from '../../utils/platformQuotePdf';
+import { SalesKpiCard } from '../ventas/SalesKpiCard';
 import { NovaHubLogoFull } from '../NovaHubLogo';
 import { formatCurrencyAmount, getCurrencySymbol } from '../../utils/currency';
 
@@ -228,7 +229,14 @@ export function PlatformQuotesPanel({ groups = [], api = platformQuoteApi, varia
   const remove = async (quote: PlatformQuote) => { if (!window.confirm(`¿Eliminar ${quote.number}?`)) return; try { await api.remove(quote.id); toast.success('Cotización eliminada.'); await quotesQuery.refetch(); } catch (error: any) { toast.error(error?.message || 'Solo se pueden eliminar borradores.'); } };
 
   return <div className="min-w-0 space-y-5">
-    <div className="rounded-3xl bg-[#0f4b3a] p-5 text-white shadow-lg sm:p-7"><div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between"><div><p className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em] text-emerald-200"><Sparkles className="size-3.5" /> {isTenant ? 'Comercial de la empresa' : 'Comercial de plataforma'}</p><h2 className="nh-module-title mt-2">{isTenant ? 'Propuestas ' : 'Cotizaciones '}<span className="text-emerald-300">{isTenant ? 'COMERCIALES' : 'NOVA'}</span></h2><p className="mt-2 max-w-xl text-sm text-emerald-50/75">Propuestas claras, editables y listas para entregar a cada prospecto.</p></div><div className="flex flex-wrap gap-2">{extraActions}{canCreate && <Button className="h-11 rounded-xl bg-emerald-400 px-5 text-[#063b2d] hover:bg-emerald-300" onClick={openNew}><Plus className="mr-2 size-4" /> Nueva cotización</Button>}</div></div><div className="mt-6 grid gap-3 sm:grid-cols-3"><Kpi label="Oportunidades" value={totals.total} /><Kpi label="Enviadas" value={totals.sent} /><Kpi label="Valor cotizado" value={money(totals.value, 'USD')} /></div></div>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="nh-module-title flex items-center gap-2"><FileText className="size-5 text-primary" aria-hidden /> {isTenant ? 'Propuestas comerciales' : 'Cotizaciones NOVA'}</h2>
+        <p className="text-xs text-muted-foreground">Propuestas claras, editables y listas para entregar a cada prospecto.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{extraActions}{canCreate && <Button type="button" className="h-10 gap-2 rounded-xl border border-primary/20 bg-primary px-4 text-[10px] font-black uppercase tracking-widest text-primary-foreground hover:bg-primary/90" onClick={openNew}><Plus className="size-4" /> Nueva cotización</Button>}</div>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-3"><SalesKpiCard title="Oportunidades" value={totals.total} /><SalesKpiCard title="Enviadas" value={totals.sent} /><SalesKpiCard title="Valor cotizado" value={money(totals.value, 'USD')} /></div>
     {draft && <QuoteEditor draft={draft} setDraft={setDraft} editingId={editingId} groups={groups} showAssociations={!isTenant} ownerOptions={ownerOptions} preview={preview} onSaveQuote={saveQuote} onClose={() => { setDraft(null); setEditingId(null); }} />}
     {reportEdit && <CommercialReportEditor value={reportEdit.draft} onChange={(value) => setReportEdit((current) => current ? { ...current, draft: value } : current)} onSave={saveStandaloneReport} onClose={() => setReportEdit(null)} />}
      <Card className="rounded-3xl border-border/60 shadow-sm">
@@ -287,7 +295,6 @@ function QuoteCardField({ label, children }: { label: string; children: ReactNod
   return <div className="grid grid-cols-[minmax(5.5rem,34%)_minmax(0,1fr)] items-start gap-3 px-4 py-3"><p className="min-w-0 text-left text-[10px] font-black uppercase tracking-widest text-muted-foreground">{label}</p><div className="min-w-0 text-right">{children}</div></div>;
 }
 
-function Kpi({ label, value }: { label: string; value: string | number }) { return <div className="rounded-2xl border border-white/10 bg-white/[0.08] p-3"><p className="text-[10px] font-black uppercase tracking-widest text-emerald-100/70">{label}</p><p className="mt-1 text-xl font-black">{value}</p></div>; }
 
 function CommercialReportEditor({ value, onChange, onSave, onClose }: { value: CommercialReport; onChange: (value: CommercialReport) => void; onSave: () => Promise<void>; onClose: () => void }) {
   const update = <K extends keyof CommercialReport,>(key: K, nextValue: CommercialReport[K]) => onChange({ ...value, [key]: nextValue });
