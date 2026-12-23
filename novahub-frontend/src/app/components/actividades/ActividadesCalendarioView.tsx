@@ -44,6 +44,8 @@ import { ActivityDetailSheet } from './ActivityDetailSheet';
 import { ActivityViewHeader } from './ActivityViewHeader';
 import { CalendarTimeGrid, type CalItem } from './CalendarTimeGrid';
 import { formatWorked } from './calendarLayout';
+import { ScheduleTaskDialog, type ScheduleDraft } from './ScheduleTaskDialog';
+import { scheduledRange } from './taskSchedule';
 import { SalesKpiCard } from '../ventas/SalesKpiCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { usersService } from '../../services/users.service';
@@ -62,6 +64,9 @@ interface ActividadesCalendarioViewProps {
   onRefresh?: () => void;
   onNewEventClick?: () => void;
   onNewMeetingClick?: () => void;
+  canCreateTask?: boolean;
+  canEditTask?: boolean;
+  currentUserId?: string;
 }
 
 type ViewMode = 'month' | 'week' | 'day' | 'agenda';
@@ -83,7 +88,11 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
   onRefresh,
   onNewEventClick,
   onNewMeetingClick,
+  canCreateTask = false,
+  canEditTask = false,
+  currentUserId,
 }) => {
+  const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft | null>(null);
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [selectedDay, setSelectedDay] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('week');
@@ -130,14 +139,16 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
       const assigneeNames = (t.assignments || []).map((a: any) => a.user?.name).filter(Boolean).join(', ');
 
       if (showTasks && matchesPerson) {
-        const due = parseDate(t.dueDate || t.startDate || t.createdAt);
+        const range = scheduledRange(t);
+        const due = range?.end ?? parseDate(t.dueDate || t.startDate || t.createdAt);
         if (due) {
           list.push({
             id: String(t.id),
             kind: 'task-due',
             title: t.title || 'Tarea sin título',
-            start: due,
+            start: range?.start ?? due,
             end: due,
+            scheduled: Boolean(range),
             raw: t,
             status,
             overdue: ['PENDING', 'IN_PROGRESS', 'WAITING_APPROVAL'].includes(status) && due.getTime() < now.getTime(),
@@ -213,6 +224,14 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
   const step = (direction: 1 | -1) => setCurrentDate((prev) => (
     viewMode === 'day' ? addDays(prev, direction) : viewMode === 'week' ? addDays(prev, 7 * direction) : direction === 1 ? addMonths(prev, 1) : subMonths(prev, 1)
   ));
+  /** «Nueva tarea» desde el botón: hoy (o el día que se está viendo), en la próxima media hora. */
+  const newTaskFromButton = () => {
+    const base = viewMode === 'day' ? currentDate : viewMode === 'month' ? selectedDay : new Date();
+    const now = new Date();
+    const minutes = Math.min(22 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30);
+    const start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, minutes);
+    setScheduleDraft({ start, end: new Date(start.getTime() + 60 * 60_000) });
+  };
   const goToToday = () => {
     const today = new Date();
     setCurrentDate(today);
@@ -322,8 +341,7 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
             ))}
           </div>
 
-          {(onNewEventClick || onNewMeetingClick) && (
-            onNewEventClick && onNewMeetingClick ? (
+          {(canCreateTask || onNewEventClick || onNewMeetingClick) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" size="sm" data-toolbar-role="primary" className="h-8 gap-1.5 rounded-xl bg-primary px-3 text-xs font-black uppercase tracking-wider text-primary-foreground">
@@ -332,22 +350,26 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44 rounded-xl">
-                  <DropdownMenuItem onClick={onNewEventClick} className="cursor-pointer gap-2 text-xs font-bold">
-                    <CalendarDays className="size-4 text-emerald-600" />
-                    Nuevo Evento
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={onNewMeetingClick} className="cursor-pointer gap-2 text-xs font-bold">
-                    <Video className="size-4 text-violet-600" />
-                    Nueva Reunión
-                  </DropdownMenuItem>
+                  {canCreateTask && (
+                    <DropdownMenuItem onClick={newTaskFromButton} className="cursor-pointer gap-2 text-xs font-bold">
+                      <ListTodo className="size-4 text-primary" />
+                      Nueva Tarea
+                    </DropdownMenuItem>
+                  )}
+                  {onNewEventClick && (
+                    <DropdownMenuItem onClick={onNewEventClick} className="cursor-pointer gap-2 text-xs font-bold">
+                      <CalendarDays className="size-4 text-emerald-600" />
+                      Nuevo Evento
+                    </DropdownMenuItem>
+                  )}
+                  {onNewMeetingClick && (
+                    <DropdownMenuItem onClick={onNewMeetingClick} className="cursor-pointer gap-2 text-xs font-bold">
+                      <Video className="size-4 text-violet-600" />
+                      Nueva Reunión
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : (
-              <Button type="button" onClick={onNewEventClick || onNewMeetingClick} size="sm" data-toolbar-role="primary" className="h-8 gap-1.5 rounded-xl bg-primary px-3 text-xs font-black uppercase tracking-wider text-primary-foreground">
-                <Plus className="size-3.5" />
-                Nuevo
-              </Button>
-            )
           )}
         </div>
       </div>
@@ -359,12 +381,14 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
             <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border-l-4 border-violet-500 bg-violet-500/20" />Reunión</span>
             <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border-l-4 border-blue-500 bg-blue-500/20" />Vence una tarea</span>
             <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border-l-4 border-destructive bg-destructive/15" />Vencida sin cerrar</span>
+            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border-l-4 border-primary bg-primary/15" />Tarea con horario</span>
             <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border-l-4 border-dashed border-sky-500 bg-sky-500/15" />Trabajo registrado</span>
           </div>
           <CalendarTimeGrid
             days={gridDays}
             items={allItems}
             onOpen={handleOpenItem}
+            onCreateRange={canCreateTask ? (start, end) => setScheduleDraft({ start, end }) : undefined}
             onSelectDay={(day) => { setCurrentDate(day); setSelectedDay(day); setViewMode('day'); }}
           />
           {rangeItems.length === 0 && (
@@ -476,7 +500,7 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
                         <span className="flex items-center gap-1 font-medium">
                           <Clock className="size-3 text-primary" />
                           {format(act.start, 'hh:mm a')}
-                          {(act.kind === 'event' || act.kind === 'meeting') && act.end.getTime() > act.start.getTime() && ` - ${format(act.end, 'hh:mm a')}`}
+                          {(act.kind === 'event' || act.kind === 'meeting' || act.scheduled) && act.end.getTime() > act.start.getTime() && ` - ${format(act.end, 'hh:mm a')}`}
                         </span>
                         {act.subtitle && (
                           <span className="flex max-w-[140px] items-center gap-1 truncate">
@@ -556,6 +580,31 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
           if (!open) setSelectedItem(null);
         }}
         onUpdate={onRefresh}
+        extraActions={canEditTask && selectedKind === 'task' && selectedItem && scheduledRange(tareas.find((task) => String(task.id) === String(selectedItem.id))) ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-xl text-xs font-bold"
+            onClick={() => {
+              const task = tareas.find((entry) => String(entry.id) === String(selectedItem.id));
+              const range = scheduledRange(task);
+              if (!range) return;
+              setSelectedItem(null);
+              setScheduleDraft({ ...range, task });
+            }}
+          >
+            <Clock className="mr-1.5 size-3.5" /> Cambiar horario
+          </Button>
+        ) : undefined}
+      />
+
+      <ScheduleTaskDialog
+        draft={scheduleDraft}
+        people={people}
+        currentUserId={currentUserId}
+        onClose={() => setScheduleDraft(null)}
+        onSaved={() => onRefresh?.()}
       />
     </div>
   );

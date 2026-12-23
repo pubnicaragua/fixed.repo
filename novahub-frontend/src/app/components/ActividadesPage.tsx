@@ -294,6 +294,9 @@ export const ActividadesPage = ({ activeSubModule, onSubModuleChange, isSidebarC
                     tareas={data.tareas}
                     loading={loading}
                     onRefresh={fetchData}
+                    canCreateTask={canPerform('ACTIVITIES_TASKS', 'create')}
+                    canEditTask={canPerform('ACTIVITIES_TASKS', 'edit')}
+                    currentUserId={user?.id ? String(user.id) : undefined}
                     onNewEventClick={canPerform('ACTIVITIES_EVENTS', 'create') ? () => {
                       setInternalActiveTab('eventos');
                       onSubModuleChange?.('eventos');
