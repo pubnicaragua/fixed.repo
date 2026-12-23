@@ -158,13 +158,16 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
         <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">{favorTerms().Term}</Badge></p>
-          <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data!.baseCurrency && ` · tasa ${advance.exchangeRate}`}</p>
+          <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data!.baseCurrency && ` (${formatExplicitAmount(toBase(advance.available, advance.currency, advance.exchangeRate), data!.baseCurrency as any)}) · tasa ${advance.exchangeRate}`}</p>
         </div>
         {checked && (
+          <div className="flex flex-col items-end gap-1">
           <label className="flex items-center gap-2 text-xs font-bold">Usar
             <Input type="number" min="0" step="0.01" value={advances[advance.id]} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} className="h-9 w-32 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
             <span className="text-muted-foreground">{advance.currency}</span>
           </label>
+          {advance.currency !== data!.baseCurrency && <p className="text-xs font-bold tabular-nums text-primary" data-testid="advance-base-equivalent">Equivale a {formatExplicitAmount(toBase(Number(advances[advance.id]) || 0, advance.currency, advance.exchangeRate), data!.baseCurrency as any)}</p>}
+          </div>
         )}
       </div>
     );
