@@ -350,8 +350,12 @@ export function NominasView({ payrolls, employees, onRefresh, scopeControl }: an
 
   const toDateInputValue = (value: unknown) => {
     if (!value) return '';
-    const date = new Date(String(value));
-    return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+    const raw = String(value);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    // El fin se guarda a las 23:59 hora local, que en UTC ya es el día siguiente: hay que leerlo en hora local
+    // o cada guardado corre la fecha un día.
+    const date = new Date(raw);
+    return Number.isNaN(date.getTime()) ? '' : toLocalDateInput(date);
   };
 
   const handleOpenEditPayroll = (payroll: any) => {
