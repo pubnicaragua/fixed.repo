@@ -43,6 +43,23 @@ export function receiptApplications(rows: PaymentReceived[], conceptOf: (payment
   return [...applications.values()].sort((a, b) => a.number.localeCompare(b.number));
 }
 
+/** Retenciones de un recibo, agrupadas por tipo (DGI/IMI) y porcentaje. Las anuladas no cuentan. */
+export function receiptWithholdings(rows: PaymentReceived[]) {
+  const lines = new Map<string, { key: string; kind: 'DGI' | 'IMI'; percent: number; currency: PaymentReceived['currency']; exchangeRate: number; amount: number; documents: string[] }>();
+  for (const row of rows) {
+    if (String(row.method || '').toUpperCase() !== 'WITHHOLDING' || row.isActive === false || !(Number(row.amount) > 0)) continue;
+    const kind = String(row.withholdingKind || '').toUpperCase() === 'IMI' ? 'IMI' : 'DGI';
+    const percent = Number(row.withholdingPercent || 0);
+    const key = `${kind}|${percent}|${row.currency || ''}`;
+    const line = lines.get(key) || { key, kind, percent, currency: row.currency, exchangeRate: Number(row.exchangeRate || 1), amount: 0, documents: [] };
+    line.amount = Number((line.amount + Number(row.amount)).toFixed(getCurrencyDecimalPlaces()));
+    const document = receiptDocumentNumber(row);
+    if (document && !line.documents.includes(document)) line.documents.push(document);
+    lines.set(key, line);
+  }
+  return [...lines.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.percent - b.percent);
+}
+
 export function groupReceivedPayments(
   rows: PaymentReceived[],
   baseCurrency: string,

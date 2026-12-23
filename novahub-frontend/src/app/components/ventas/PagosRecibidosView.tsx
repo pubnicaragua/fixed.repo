@@ -3,7 +3,7 @@ import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvai
 import { displayReceiptNumber, receiptNumberLabel } from '../../utils/receiptNumber';
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { groupedReceiptData, receiptFormData } from './dinico/formData';
-import { groupReceivedPayments, isReceiptAdvance, receiptDocumentNumber, receiptInvoice } from '../../utils/paymentReceiptDocuments';
+import { groupReceivedPayments, isReceiptAdvance, receiptDocumentNumber, receiptInvoice, receiptWithholdings } from '../../utils/paymentReceiptDocuments';
 import { CompactDocumentList } from './CompactDocumentList';
 import { EditableDocumentNumber } from './EditableDocumentNumber';
 import { RequestOrderCancellationButton, useOrderCancellations, ReleaseNumberCheckbox } from '../ui/OrderCancellation';
@@ -1688,6 +1688,45 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                   {canPerform('SALES_PAYMENTS', 'export') && <SalesActionTooltip label={`Imprimir comprobante del pago ${detailPayment.number}`}><span className="inline-flex"><PdfDownloadButton onDownload={(format) => { void handleExportPDF(detailPayment, format); }} includePageSizes includeRoll label="Imprimir" action="print" /></span></SalesActionTooltip>}
                 </div>
               </div>
+
+              {(() => {
+                const rows = detailPayment.payments?.length ? detailPayment.payments : [detailPayment];
+                const withholdings = receiptWithholdings(rows);
+                if (!withholdings.length) return null;
+                const currencies = [...new Set(withholdings.map((line) => line.currency))];
+                const totalOf = (currency: typeof currencies[number]) => withholdings.filter((line) => line.currency === currency).reduce((sum, line) => sum + line.amount, 0);
+                // Recibido + retención = lo abonado a los documentos (solo si todo está en la misma moneda).
+                const received = rows.filter((row) => String(row.method || '').toUpperCase() !== 'WITHHOLDING' && row.isActive !== false && Number(row.amount) > 0);
+                const applied = currencies.length === 1 && received.length && received.every((row) => row.currency === currencies[0])
+                  ? received.reduce((sum, row) => sum + Number(row.amount), totalOf(currencies[0]))
+                  : null;
+                return (
+                  <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-amber-500/[0.05] p-4">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Retención del cliente</p>
+                    {withholdings.map((line) => (
+                      <div key={line.key} className="flex items-start justify-between gap-3 text-sm">
+                        <div>
+                          <span className="font-black">{line.kind === 'IMI' ? 'IMI (alcaldía)' : 'DGI'}{line.percent > 0 ? ` · ${line.percent}%` : ''}</span>
+                          {Boolean(detailPayment.receiptInvoices && line.documents.length) && <span className="block text-[10px] text-muted-foreground">{line.documents.join(', ')}</span>}
+                        </div>
+                        <span className="font-semibold tabular-nums">{formatConvertedAmount(line.amount, line.currency, line.exchangeRate)}</span>
+                      </div>
+                    ))}
+                    {currencies.map((currency) => (
+                      <div key={currency} className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-sm">
+                        <span className="font-black">Total retenido</span>
+                        <span className="font-black tabular-nums text-amber-700 dark:text-amber-400">{formatConvertedAmount(totalOf(currency), currency, withholdings.find((line) => line.currency === currency)?.exchangeRate)}</span>
+                      </div>
+                    ))}
+                    {applied !== null && (
+                      <div className="flex items-center justify-between gap-3 text-xs">
+                        <span className="text-muted-foreground">Recibido + retención</span>
+                        <span className="font-semibold tabular-nums">{formatConvertedAmount(applied, currencies[0], withholdings[0].exchangeRate)}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {detailPayment.receiptInvoices && (
                 <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
