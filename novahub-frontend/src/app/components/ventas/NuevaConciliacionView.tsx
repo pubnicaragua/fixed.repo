@@ -17,7 +17,7 @@ import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { getApiErrorMessage } from '../../services/api';
 import { reconciliationsService, type CreateReconciliationPayload, type Reconciliation, type ReconciliationMode } from '../../services/ventas.service';
 import { favorTerms } from '../../utils/favorTerminology';
-import { resolveAdvanceUses, type AdvanceUseMode } from '../../utils/reconciliationUses';
+import { planReconciliation, resolveAdvanceUses, type AdvanceUseMode } from '../../utils/reconciliationUses';
 import { CustomerCouponRow } from './CustomerCouponRow';
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -130,6 +130,25 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     return { uses, originsBase: round2(originsBase), targetsBase: round2(targetsBase), valid: problems.length === 0, problems, originCurrencies, targetCurrencies };
   }, [data, advances, useModes, otherUse, targets, allowCross, toBaseAmount]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // El mismo orden del envío: completos y montos, otros saldos y «El resto» al final.
+  const chosenIds = Object.keys(advances).filter((id) => summary.uses[id] > 0);
+  const orderedIds = { fixed: chosenIds.filter((id) => useModes[id] !== 'REST'), rest: chosenIds.filter((id) => useModes[id] === 'REST') };
+  const plan = (() => {
+    if (!data || !summary.valid) return null;
+    const source = (id: string) => {
+      const advance = data.advances.find((item) => item.id === id)!;
+      return { key: id, currency: advance.currency, rate: advance.exchangeRate || 1, use: summary.uses[id] };
+    };
+    return planReconciliation(
+      [...orderedIds.fixed.map(source), ...(otherUse !== null ? [{ key: 'other', currency: data.baseCurrency, rate: 1, use: Number(otherUse) }] : []), ...orderedIds.rest.map(source)],
+      data.invoices.filter((invoice) => targets[invoice.id]).map((invoice) => ({ currency: invoice.currency, rate: invoice.exchangeRate || 1, amount: targets[invoice.id].mode === 'CANCEL' ? invoice.balance : Number(targets[invoice.id].amount) })),
+      data.baseCurrency,
+    );
+  })();
+  // Los centavos de convertir entre monedas no son sobrante: se muestran como ajuste.
+  const roundingBase = plan ? round2(summary.targetsBase - plan.totalBase) : 0;
+  const isRounding = Math.abs(roundingBase) >= 0.01 && Math.abs(roundingBase) < 1;
+
   const submit = async () => {
     if (!data || !summary.valid || saving) return;
     const payload: CreateReconciliationPayload = {
@@ -138,12 +157,11 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
       notes: notes.trim() || undefined,
       branchId: selectedBranchId || undefined,
       origins: (() => {
-        const chosen = Object.keys(advances).filter((id) => summary.uses[id] > 0);
         const line = (id: string) => ({ type: 'ADVANCE' as const, paymentId: id, amount: round2(summary.uses[id]) });
         return [
-          ...chosen.filter((id) => useModes[id] !== 'REST').map(line),
+          ...orderedIds.fixed.map(line),
           ...(otherUse !== null ? [{ type: 'OTHER_FAVOR' as const, amount: round2(Number(otherUse)) }] : []),
-          ...chosen.filter((id) => useModes[id] === 'REST').map(line),
+          ...orderedIds.rest.map(line),
         ];
       })(),
       targets: data.invoices.filter((invoice) => targets[invoice.id]).map((invoice) => ({
@@ -188,7 +206,8 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
           const foreign = advance.currency !== data!.baseCurrency;
           const mode = useModes[advance.id] || 'FULL';
           const inBase = foreign && typedBase[advance.id] !== undefined;
-          const used = summary.uses[advance.id] || 0;
+          const planned = summary.uses[advance.id] || 0;
+          const used = plan ? plan.used[advance.id] || 0 : planned;
           const money = (amount: number) => formatExplicitAmount(amount, advance.currency as any);
           return (
             <div className="flex min-w-0 max-w-full flex-col items-end gap-1">
@@ -196,7 +215,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
                 <select value={mode} onChange={(event) => {
                   const next = event.target.value as AdvanceUseMode;
                   // Al pasar a «Monto» se parte de lo que se estaba usando.
-                  if (next === 'AMOUNT') { forgetTypedBase(advance.id); setAdvances((current) => ({ ...current, [advance.id]: String(used || advance.available) })); }
+                  if (next === 'AMOUNT') { forgetTypedBase(advance.id); setAdvances((current) => ({ ...current, [advance.id]: String(planned || advance.available) })); }
                   setUseModes((current) => ({ ...current, [advance.id]: next }));
                 }} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Cómo usar el ${favorTerms().term} ${advance.number}`}>
                   <option value="FULL">Completo</option>
@@ -212,7 +231,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
                   {foreign ? (
                     <select value={inBase ? data!.baseCurrency : advance.currency} onChange={(event) => {
                       if (event.target.value === advance.currency) forgetTypedBase(advance.id);
-                      else setTypedBase((current) => ({ ...current, [advance.id]: String(toBase(used, advance.currency, advance.exchangeRate)) }));
+                      else setTypedBase((current) => ({ ...current, [advance.id]: String(toBase(planned, advance.currency, advance.exchangeRate)) }));
                     }} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Moneda del monto del ${favorTerms().term} ${advance.number}`}>
                       <option value={advance.currency}>{advance.currency}</option>
                       <option value={data!.baseCurrency}>{data!.baseCurrency}</option>
@@ -223,6 +242,7 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
               <p className="text-right text-xs font-bold tabular-nums text-primary" data-testid="advance-use">{mode === 'REST' && used === 0
                 ? (summary.targetsBase > 0 ? 'No hace falta: las facturas ya están cubiertas' : 'Marca las facturas para calcular el resto')
                 : <>Se usa {money(used)}{foreign && ` (${formatExplicitAmount(toBase(used, advance.currency, advance.exchangeRate), data!.baseCurrency as any)})`}</>}</p>
+              {planned - used > 0.011 && used > 0 && <p className="text-right text-[11px] text-muted-foreground">Las facturas no necesitan los {money(planned)} elegidos</p>}
               <p className="text-right text-[11px] tabular-nums text-muted-foreground">Le quedan {money(Math.max(0, round2(advance.available - used)))}</p>
             </div>
           );
@@ -318,10 +338,13 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
             {data ? (
           <div className="text-xs" aria-live="polite" data-testid="reconciliation-summary">
             <div className="grid gap-2 sm:grid-cols-3">
-              <div><p className={LABEL}>Saldos a usar ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.originsBase, baseCurrency as any)}</p></div>
+              <div><p className={LABEL}>Saldos a usar ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(plan && isRounding ? plan.totalBase : summary.originsBase, baseCurrency as any)}</p></div>
               <div><p className={LABEL}>A aplicar a facturas ({baseCurrency})</p><p className="text-base font-black tabular-nums">{formatExplicitAmount(summary.targetsBase, baseCurrency as any)}</p></div>
-              <div><p className={LABEL}>{diff >= 0 ? 'Sobrante sin usar' : 'Faltante'}</p><p className={`text-base font-black tabular-nums ${diff < -0.01 ? 'text-destructive' : 'text-emerald-600'}`}>{formatExplicitAmount(Math.abs(diff), baseCurrency as any)}</p></div>
+              {isRounding
+                ? <div data-testid="reconciliation-rounding"><p className={LABEL}>Ajuste por redondeo</p><p className="text-base font-black tabular-nums text-muted-foreground">{formatExplicitAmount(Math.abs(roundingBase), baseCurrency as any)}</p></div>
+                : <div><p className={LABEL}>{diff >= 0 ? 'Sobrante sin usar' : 'Faltante'}</p><p className={`text-base font-black tabular-nums ${diff < -0.01 ? 'text-destructive' : 'text-emerald-600'}`}>{formatExplicitAmount(Math.abs(diff), baseCurrency as any)}</p></div>}
             </div>
+            {isRounding && <p className="mt-2 text-muted-foreground">El ajuste son centavos de convertir entre monedas: no es un faltante ni un sobrante.</p>}
             <p className="mt-2 font-bold" data-testid="reconciliation-selected-count">{selectedInvoices.length} factura{selectedInvoices.length === 1 ? '' : 's'} seleccionada{selectedInvoices.length === 1 ? '' : 's'} de {sortedInvoices.length}</p>
             {summary.problems.length > 0 && (summary.originsBase > 0 || summary.targetsBase > 0) && <p role="alert" className="mt-2 text-destructive">{summary.problems[0]}</p>}
             <p className="mt-2 text-muted-foreground">Cada saldo se descuenta en su moneda y con la tasa con la que se ingresó; la factura se rebaja en la suya. El sobrante queda disponible.</p>
