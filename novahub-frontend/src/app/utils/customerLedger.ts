@@ -166,10 +166,10 @@ export function filterLedger(groups: LedgerGroup[], from = '', to = ''): LedgerG
   }).filter((group) => group.lines.length);
 }
 
-export type LedgerDocKind = 'all' | 'invoice' | 'receipt' | 'adjustment';
+export type LedgerDocKind = 'all' | 'invoice' | 'receipt' | 'debit' | 'adjustment';
 
 export const ledgerLineKind = (line: LedgerLine): Exclude<LedgerDocKind, 'all'> | 'opening' =>
-  line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' || line.detail.startsWith('Nota de débito') ? 'invoice' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
+  line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' ? 'invoice' : line.detail.startsWith('Nota de débito') ? 'debit' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
 
 /** Deja solo las facturas de un combustible y sus recibos; el saldo corrido se recalcula con esas líneas (lo que se debe de ese producto). */
 export function filterLedgerProduct(groups: LedgerGroup[], product: LedgerProduct = 'all'): LedgerGroup[] {
@@ -191,7 +191,7 @@ export function filterLedgerProduct(groups: LedgerGroup[], product: LedgerProduc
   }).filter((group) => group.lines.length);
 }
 
-/** Filtra por tipo de documento (factura, recibo, nota/ajuste) y por número. El saldo corrido de cada línea se conserva. */
+/** Filtra por tipo de documento (factura, recibo, nota de débito, nota de crédito/ajuste) y por número. El saldo corrido de cada línea se conserva. */
 export function filterLedgerDocs(groups: LedgerGroup[], kind: LedgerDocKind = 'all', query = ''): LedgerGroup[] {
   const text = query.trim().toLowerCase();
   if (kind === 'all' && !text) return groups;

@@ -13,7 +13,7 @@ const supportLabel = (date: string) => date <= BALANCE_LOAD_CUTOFF
   ? { text: 'Soportada por saldo cargado al 30/11', className: 'text-emerald-700' }
   : { text: 'Factura registrada en diciembre', className: 'text-sky-700' };
 
-const DOC_KIND_LABEL: Record<LedgerDocKind, string> = { all: 'Todos', invoice: 'Facturas', receipt: 'Recibos', adjustment: 'Notas de crédito / ajustes' };
+const DOC_KIND_LABEL: Record<LedgerDocKind, string> = { all: 'Todos', invoice: 'Facturas', receipt: 'Recibos', debit: 'Notas de débito', adjustment: 'Notas de crédito / ajustes' };
 
 /** Estado de cuenta del cliente: facturas con saldo, plazo, vencimiento y días de atraso, por moneda. */
 export function CustomerStatementTab({ customerId, customerName, customerDoc, tenantName, tenantLogo, branchName }: { customerId: string; customerName: string; customerDoc?: string | null; tenantName?: string; tenantLogo?: string | null; branchName?: string | null }) {
