@@ -6,7 +6,7 @@ import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { Label } from '../../ui/label';
 import { Textarea } from '../../ui/textarea';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog';
 import { cn } from '../../ui/utils';
 import { useTenantQuery } from '../../../hooks/useTenantQuery';
@@ -88,7 +88,7 @@ export function OffersPanel({ isAdmin }: { isAdmin: boolean }) {
     <div className="space-y-6">
       <section className="space-y-3" aria-label="Catálogo de ofertas">
         <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">Lo que vendemos. El asistente solo recomienda de aquí, respetando el presupuesto de cada lead.</p>{isAdmin && <Button type="button" size="sm" onClick={() => setEditing('new')}><Plus className="mr-1.5 size-4" />Nueva oferta</Button>}</div>
-        {offers.isLoading ? <Skeleton className="h-32 w-full rounded-2xl" aria-busy="true" />
+        {offers.isLoading ? <LeadsLoading />
           : (offers.data ?? []).length === 0 ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">{isAdmin ? 'Aún no hay ofertas. Agrega página web, tienda en línea, sistema a la medida… con su precio mínimo y de lista.' : 'Un administrador aún no ha cargado el catálogo.'}</p>
           : (
             <div className="overflow-x-auto rounded-xl border border-border/60"><Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[620px] text-sm"><thead className="bg-muted/30 text-left text-[10px] font-black uppercase tracking-widest text-muted-foreground"><tr><th className="px-3 py-2">Oferta</th><th className="px-3 py-2 text-right">Mínimo</th><th className="px-3 py-2 text-right">Lista</th><th className="px-3 py-2">Conviene cuando</th><th className="px-3 py-2" /></tr></thead>
@@ -105,7 +105,7 @@ export function OffersPanel({ isAdmin }: { isAdmin: boolean }) {
 
       <section className="space-y-3" aria-label="Solicitudes de descuento">
         <h3 className="text-xs font-black uppercase tracking-widest text-muted-foreground">Descuentos por debajo del mínimo · {pending.length} pendiente{pending.length === 1 ? '' : 's'}</h3>
-        {discounts.isLoading ? <Skeleton className="h-16 w-full rounded-2xl" aria-busy="true" />
+        {discounts.isLoading ? <LeadsLoading />
           : pending.length + done.length === 0 ? <p className="text-xs text-muted-foreground">No hay solicitudes. Cuando alguien necesite bajar de un precio mínimo, la pide desde el lead y aparece aquí.</p>
           : <ul className="space-y-2">{[...pending, ...done].map((request) => <DiscountRow key={request.id} request={request} canDecide={isAdmin} onChanged={refresh} />)}</ul>}
       </section>

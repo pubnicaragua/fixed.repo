@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
 import { Label } from '../../ui/label';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { Textarea } from '../../ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog';
 import { cn } from '../../ui/utils';
@@ -52,7 +52,7 @@ const toInput = (form: FormState, withStage?: LeadStage): LeadInput => ({
 export function LeadDialog({ leadId, businessLines, initial, onClose }: { leadId: string | null; businessLines: string[]; initial?: Partial<LeadInput>; onClose: () => void }) {
   const detail = useTenantQuery(['sales', 'business-lead', leadId], (signal) => businessLeadsService.get(leadId as string, signal), { enabled: Boolean(leadId), staleTime: 0 });
   if (leadId && detail.isLoading) {
-    return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Lead</DialogTitle><DialogDescription>Cargando…</DialogDescription></DialogHeader><Skeleton className="h-64 w-full" aria-busy="true" /></DialogContent></Dialog>;
+    return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Lead</DialogTitle><DialogDescription>Cargando…</DialogDescription></DialogHeader><LeadsLoading /></DialogContent></Dialog>;
   }
   if (leadId && !detail.data) {
     return <Dialog open onOpenChange={(open) => !open && onClose()}><DialogContent><DialogHeader><DialogTitle>Lead</DialogTitle><DialogDescription>No se pudo cargar el lead.</DialogDescription></DialogHeader></DialogContent></Dialog>;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, Copy, Send, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { cn } from '../../ui/utils';
 import { useTenantQuery } from '../../../hooks/useTenantQuery';
 import { toast } from '../../../services/toast';
@@ -52,7 +52,7 @@ export function AssistantChat({ leadId, className }: { leadId?: string | null; c
       </div>
       <p className="text-xs text-muted-foreground">{leadId ? 'Conoce el presupuesto, lo que ya se le ofreció y la bitácora de este lead.' : 'Conoce tu catálogo, tu meta de hoy y tu cliente ideal.'} No inventa datos; si algo le falta, te lo pregunta. Recuerda lo que conversaron.</p>
       <div className="max-h-[420px] space-y-2 overflow-y-auto rounded-xl border border-border/60 bg-muted/20 p-3" role="log" aria-live="polite" aria-label="Conversación">
-        {history.isLoading ? <Skeleton className="h-16 w-full" aria-busy="true" />
+        {history.isLoading ? <LeadsLoading />
           : messages.length === 0 ? <p className="text-xs text-muted-foreground">Aún no hay conversación. Elige una pregunta o escribe la tuya.</p>
           : messages.map((message) => (
             <div key={message.id} className={cn('flex', message.role === 'USER' ? 'justify-end' : 'justify-start')}>

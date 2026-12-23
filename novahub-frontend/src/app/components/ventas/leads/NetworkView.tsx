@@ -5,7 +5,7 @@ import { Button } from '../../ui/button';
 import { Card } from '../../ui/card';
 import { Input } from '../../ui/input';
 import { Label } from '../../ui/label';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { Textarea } from '../../ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog';
 import { cn } from '../../ui/utils';
@@ -169,7 +169,7 @@ export function NetworkView({ onOpenLead }: { onOpenLead: (id: string) => void }
   const contacts = useMemo(() => network.data?.contacts ?? [], [network.data]);
   const selected = contacts.find((contact) => contact.id === pickedId) ?? contacts[0] ?? null;
 
-  if (network.isLoading) return <Skeleton className="h-80 w-full rounded-2xl" aria-busy="true" />;
+  if (network.isLoading) return <LeadsLoading />;
   if (network.isError || !network.data) return <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">No se pudo cargar la red de contactos.</p>;
   const { summary } = network.data;
   return (

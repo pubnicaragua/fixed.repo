@@ -4,7 +4,7 @@ import { Copy, KeyRound, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { cn } from '../../ui/utils';
 import { useTenantQuery } from '../../../hooks/useTenantQuery';
 import { getApiUrl } from '../../../services/api';
@@ -56,7 +56,7 @@ export function AutomationPanel({ isAdmin }: { isAdmin: boolean }) {
         </div>
       )}
 
-      {keys.isLoading ? <Skeleton className="h-24 w-full rounded-2xl" aria-busy="true" />
+      {keys.isLoading ? <LeadsLoading />
         : (keys.data ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Todavía no hay llaves.</p>
         : (
           <div className="overflow-x-auto rounded-xl border border-border/60"><Table bare responsiveCards={false} copyableCells={false} className="w-full min-w-[560px] text-sm"><thead className="bg-muted/30 text-left text-[10px] font-black uppercase tracking-widest text-muted-foreground"><tr><th className="px-3 py-2">Nombre</th><th className="px-3 py-2">Empieza con</th>{isAdmin && <th className="px-3 py-2">Persona</th>}<th className="px-3 py-2">Último uso</th><th className="px-3 py-2">Estado</th><th className="px-3 py-2" /></tr></thead>

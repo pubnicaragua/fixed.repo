@@ -5,7 +5,7 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
 import { Card } from '../../ui/card';
 import { Input } from '../../ui/input';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { cn } from '../../ui/utils';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
@@ -156,7 +156,7 @@ export function LeadsPanel() {
         : view === 'goals' ? <GoalsPanel isAdmin={isAdmin} />
         : view === 'connect' ? <AutomationPanel isAdmin={isAdmin} />
         : view === 'network' ? <NetworkView onOpenLead={(id) => setDialog({ id })} />
-        : list.isLoading ? <Skeleton className="h-48 w-full rounded-2xl bg-muted/50" aria-busy="true" />
+        : list.isLoading ? <LeadsLoading />
         : list.isError ? <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">No se pudieron cargar los leads.</p>
         : view === 'table' ? <LeadsTable items={items} filtered={Boolean(query || line || country || mine)} canEdit={canEdit} onStageChange={move} onOpen={(id) => setDialog({ id })} onChanged={refresh} />
         : view === 'today' ? (

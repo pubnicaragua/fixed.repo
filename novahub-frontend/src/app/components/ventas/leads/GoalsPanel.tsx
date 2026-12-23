@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { cn } from '../../ui/utils';
 import { useTenantQuery } from '../../../hooks/useTenantQuery';
 import { toast } from '../../../services/toast';
@@ -88,7 +88,7 @@ export function GoalsPanel({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="space-y-6">
       <section className="space-y-3" aria-label="Avance de hoy">
-        {progress.isLoading ? <Skeleton className="h-24 w-full rounded-2xl" aria-busy="true" />
+        {progress.isLoading ? <LeadsLoading />
           : !data ? <p className="text-sm text-destructive" role="alert">No se pudo cargar el avance.</p>
           : (
             <>

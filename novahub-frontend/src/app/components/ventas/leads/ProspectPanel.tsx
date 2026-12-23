@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Copy, ExternalLink, Inbox, MessageSquare, ShieldCheck } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { cn } from '../../ui/utils';
 import { useTenantQuery } from '../../../hooks/useTenantQuery';
 import { toast } from '../../../services/toast';
@@ -84,7 +84,7 @@ export function ProspectPanel({ isAdmin, onNavigate }: { isAdmin: boolean; onNav
   return (
     <div className="space-y-6">
       <section className="space-y-3" aria-label="Plan del día">
-        {plan.isLoading ? <Skeleton className="h-40 w-full rounded-2xl" aria-busy="true" />
+        {plan.isLoading ? <LeadsLoading />
           : !data ? <p className="text-sm text-destructive" role="alert">No se pudo armar el plan de hoy.</p>
           : (
             <>

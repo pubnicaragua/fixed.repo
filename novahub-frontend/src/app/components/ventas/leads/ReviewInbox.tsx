@@ -3,7 +3,7 @@ import { Check, ExternalLink, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../ui/button';
 import { Input } from '../../ui/input';
-import { Skeleton } from '../../ui/skeleton';
+import { LeadsLoading } from './LeadsLoading';
 import { cn } from '../../ui/utils';
 import { useTenantQuery } from '../../../hooks/useTenantQuery';
 import { toast } from '../../../services/toast';
@@ -30,7 +30,7 @@ export function ReviewInbox({ canEdit, onOpen }: { canEdit: boolean; onOpen: (id
     } catch (error) { toast.error(failure(error)); } finally { setBusy(null); }
   };
 
-  if (inbox.isLoading) return <Skeleton className="h-40 w-full rounded-2xl" aria-busy="true" />;
+  if (inbox.isLoading) return <LeadsLoading />;
   if (inbox.isError) return <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive" role="alert">No se pudo cargar la bandeja.</p>;
   const items = inbox.data?.items ?? [];
   if (items.length === 0) return <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No hay nada por revisar. Lo que llegue de la extensión de Chrome, un webhook o una búsqueda automática aparecerá aquí antes de entrar a tu embudo.</p>;
