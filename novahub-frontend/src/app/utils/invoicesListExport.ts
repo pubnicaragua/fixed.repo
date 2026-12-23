@@ -20,6 +20,8 @@ export interface InvoiceExportRow {
   remission: string;
   origin: string;
   destination: string;
+  /** Nombres de los productos de la factura, uno por renglón y sin repetir. */
+  products: string;
   items: Array<{ code: string; description: string; quantity: number; unitPrice: number; taxRate: number; discount: number; total: number }>;
 }
 
@@ -29,8 +31,8 @@ export interface InvoiceExportOptions {
   companyName?: string;
   /** Un renglón por cada filtro aplicado; se imprimen antes de la tabla. */
   filterLines?: string[];
-  /** Agrega las columnas Remisión, Origen y Destino. */
-  showRoutes?: boolean;
+  /** Agrega las columnas Producto, Remisión, Origen y Destino. */
+  showReportColumns?: boolean;
   title?: string;
   fileName?: string;
 }
@@ -70,6 +72,7 @@ export function buildInvoiceExportRows(
     remission: (invoice.remisionNumbers || []).join(', '),
     origin: (invoice.routes || []).map((route) => route.origin || '—').join('\n'),
     destination: (invoice.routes || []).map((route) => route.destination || '—').join('\n'),
+    products: [...new Set((invoice.items || []).map((item) => String((item as { product?: { name?: string } }).product?.name || item.description || '').trim()).filter(Boolean))].join('\n'),
     items: (invoice.items || []).map((item) => ({
       code: String(item.productCode || item.variantSku || (item as { product?: { code?: string } }).product?.code || ''),
       description: String((item as { product?: { name?: string } }).product?.name || item.description || ''),
@@ -102,8 +105,9 @@ export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: Inv
   const workbook = new ExcelJS.Workbook();
   const filterLines = options.filterLines || [];
   const headerRow = filterLines.length ? filterLines.length + 4 : 4;
-  const extra = options.showRoutes ? 3 : 0;
-  const headers = options.showRoutes ? [...HEADERS.slice(0, 7), 'Remisión', 'Origen', 'Destino', ...HEADERS.slice(7)] : HEADERS;
+  const extra = options.showReportColumns ? 4 : 0;
+  // «Productos» es el conteo; junto a la columna «Producto» se llama «Ítems».
+  const headers = options.showReportColumns ? [...HEADERS.slice(0, 7), 'Producto', 'Remisión', 'Origen', 'Destino', 'Ítems', ...HEADERS.slice(8)] : HEADERS;
   const sheet = workbook.addWorksheet('Facturas', { views: [{ state: 'frozen', ySplit: headerRow }] });
   sheet.mergeCells(1, 1, 1, headers.length);
   sheet.getCell(1, 1).value = `${options.companyName ? `${options.companyName} · ` : ''}${options.title || 'FACTURAS'}`;
@@ -130,19 +134,19 @@ export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: Inv
     cell.alignment = { vertical: 'middle', horizontal: index >= 7 + extra && index <= 13 + extra ? 'right' : 'left' };
   });
   const widths = [14, 12, 12, 30, 16, 20, 9, 10, 10, 14, 14, 14, 14, 14, 36];
-  if (options.showRoutes) widths.splice(7, 0, 18, 22, 22);
+  if (options.showReportColumns) widths.splice(7, 0, 32, 18, 22, 22);
   widths.forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   rows.forEach((row) => {
-    const route = options.showRoutes ? [row.remission, row.origin, row.destination] : [];
+    const route = options.showReportColumns ? [row.products, row.remission, row.origin, row.destination] : [];
     const line = sheet.addRow([row.number, row.date, row.dueDate, row.customer, row.customerDoc, row.status, row.currency, ...route, row.items.length, row.units, row.subtotal, row.discount, row.tax, row.total, row.balance, row.notes]);
     line.font = { name: 'Arial', size: 10 };
-    if (options.showRoutes) [8, 9, 10].forEach((col) => { line.getCell(col).alignment = { wrapText: true, vertical: 'top' }; });
+    if (options.showReportColumns) [8, 9, 10, 11].forEach((col) => { line.getCell(col).alignment = { wrapText: true, vertical: 'top' }; });
     for (let col = 10 + extra; col <= 14 + extra; col += 1) line.getCell(col).numFmt = '#,##0.00';
     line.getCell(9 + extra).numFmt = '#,##0.###';
   });
 
   totalsByCurrency(rows).forEach((group, index, all) => {
-    const line = sheet.addRow([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} factura${group.count === 1 ? '' : 's'}`, '', '', '', '', group.currency, ...(options.showRoutes ? ['', '', ''] : []), group.products, group.units, group.subtotal, group.discount, group.tax, group.total, group.balance, '']);
+    const line = sheet.addRow([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} factura${group.count === 1 ? '' : 's'}`, '', '', '', '', group.currency, ...(options.showReportColumns ? ['', '', '', ''] : []), group.products, group.units, group.subtotal, group.discount, group.tax, group.total, group.balance, '']);
     line.font = { name: 'Arial', size: 10, bold: true };
     for (let col = 1; col <= headers.length; col += 1) {
       line.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE5E7EB' } };
@@ -191,8 +195,8 @@ export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: Invoi
     doc.text(`${rows.length} factura${rows.length === 1 ? '' : 's'} · Generado ${generatedAt()}`, width - margin, 12, { align: 'right' });
     if (options.filtersSummary && !filterText.length) doc.text(options.filtersSummary, margin, 17, { maxWidth: width - 2 * margin });
   };
-  const extra = options.showRoutes ? 3 : 0;
-  const withRoutes = <T,>(cells: T[], route: T[]) => (options.showRoutes ? [...cells.slice(0, 6), ...route, ...cells.slice(6)] : cells);
+  const extra = options.showReportColumns ? 4 : 0;
+  const withRoutes = <T,>(cells: T[], route: T[]) => (options.showReportColumns ? [...cells.slice(0, 6), ...route, ...cells.slice(6)] : cells);
   // Los filtros van completos en la primera página, aunque ocupen varios renglones.
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
   const filterText: string[] = (options.filterLines || []).flatMap((line) => doc.splitTextToSize(line, width - 2 * margin) as string[]);
@@ -211,16 +215,16 @@ export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: Invoi
   autoTable(doc, {
     startY,
     margin: { left: margin, right: margin, top: 22, bottom: 12 },
-    head: [withRoutes(['Factura', 'Fecha', 'Vence', 'Cliente', 'Estado', 'Mon.', 'Prod.', 'Unid.', 'Subtotal', 'Desc.', 'Impuesto', 'Total', 'Saldo'], ['Remisión', 'Origen', 'Destino'])],
-    body: [...rows.map((r) => withRoutes([r.number, r.date, r.dueDate, r.customer, r.status, r.currency, String(r.items.length), r.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)], [r.remission, r.origin, r.destination])),
-      ...totalsByCurrency(rows).map((group, _index, all) => withRoutes([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} fact.`, '', '', '', group.currency, String(group.products), group.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(group.subtotal), money(group.discount), money(group.tax), money(group.total), money(group.balance)], ['', '', '']))],
-    styles: { fontSize: options.showRoutes ? 7 : 8, cellPadding: 1.5, textColor: [30, 30, 30] },
+    head: [withRoutes(['Factura', 'Fecha', 'Vence', 'Cliente', 'Estado', 'Mon.', options.showReportColumns ? 'Ítems' : 'Prod.', 'Unid.', 'Subtotal', 'Desc.', 'Impuesto', 'Total', 'Saldo'], ['Producto', 'Remisión', 'Origen', 'Destino'])],
+    body: [...rows.map((r) => withRoutes([r.number, r.date, r.dueDate, r.customer, r.status, r.currency, String(r.items.length), r.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)], [r.products, r.remission, r.origin, r.destination])),
+      ...totalsByCurrency(rows).map((group, _index, all) => withRoutes([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} fact.`, '', '', '', group.currency, String(group.products), group.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(group.subtotal), money(group.discount), money(group.tax), money(group.total), money(group.balance)], ['', '', '', '']))],
+    styles: { fontSize: options.showReportColumns ? 6.5 : 8, cellPadding: options.showReportColumns ? 1 : 1.5, textColor: [30, 30, 30] },
     headStyles: { fillColor: [31, 41, 55], textColor: 255, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [245, 245, 245] },
     columnStyles: {
-      ...Object.fromEntries([6, 7, 8, 9, 10, 11, 12].map((col) => [col + extra, { halign: 'right' }])),
-      // Anchas para que cada origen quede en el mismo renglón que su destino.
-      ...(options.showRoutes ? { 7: { cellWidth: 27 }, 8: { cellWidth: 32 } } : {}),
+      // En el reporte las cifras no se parten en dos renglones, y origen y destino quedan parejos.
+      ...Object.fromEntries([6, 7, 8, 9, 10, 11, 12].map((col) => [col + extra, { halign: 'right', ...(options.showReportColumns ? { cellWidth: 'wrap' } : {}) }])),
+      ...(options.showReportColumns ? { 3: { cellWidth: 34 }, 6: { cellWidth: 28 }, 8: { cellWidth: 24 }, 9: { cellWidth: 28 } } : {}),
     },
     rowPageBreak: 'avoid',
     didParseCell: (data: { section: string; row: { index: number }; cell: { styles: { fontStyle: string; fillColor: number[] } } }) => {

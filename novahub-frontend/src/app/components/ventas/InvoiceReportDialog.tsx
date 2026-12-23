@@ -35,11 +35,12 @@ interface InvoiceReportDialogProps {
   balanceOf: (invoice: Invoice) => number;
 }
 
-/** Reporte de facturas por clientes y por origen/destino de la remisión, en PDF o Excel. */
+/** Reporte de facturas por clientes, productos y origen/destino de la remisión, en PDF o Excel. */
 export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initialDateTo, branchId, matchesStatus, statusLabel, balanceOf }: InvoiceReportDialogProps) {
   const { user } = useAuth();
   const { allBranches } = useBranchScope();
   const [customerIds, setCustomerIds] = useState<string[]>([]);
+  const [productIds, setProductIds] = useState<string[]>([]);
   const [origins, setOrigins] = useState<string[]>([]);
   const [destinations, setDestinations] = useState<string[]>([]);
   const [dateFrom, setDateFrom] = useState(initialDateFrom);
@@ -54,13 +55,16 @@ export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initi
     refetchOnMount: 'always',
   });
   const customers = options.data?.customers || [];
+  const products = options.data?.products || [];
   const byRoute = origins.length > 0 || destinations.length > 0;
 
   const filterLines = () => {
     const names = customerIds.map((id) => customers.find((customer) => customer.id === id)?.name || id);
+    const productNames = productIds.map((id) => products.find((product) => product.id === id)?.name || id);
     const branch = branchId ? allBranches.find((item) => item.id === branchId)?.name || branchId : '';
     return [
       names.length ? `${names.length === 1 ? 'Cliente' : 'Clientes'}: ${names.join('; ')}` : '',
+      productNames.length ? `${productNames.length === 1 ? 'Producto' : 'Productos'}: ${productNames.join('; ')}` : '',
       origins.length ? `Origen: ${origins.join('; ')}` : '',
       destinations.length ? `Destino: ${destinations.join('; ')}` : '',
       dateFrom || dateTo ? `Fecha de emisión: ${[dateFrom && `desde ${dayText(dateFrom)}`, dateTo && `hasta ${dayText(dateTo)}`].filter(Boolean).join(' ')}` : '',
@@ -79,6 +83,7 @@ export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initi
         {
           pageSize: 5000, report: true, withRoutes: true,
           customerIds: customerIds.join('|') || undefined,
+          productIds: productIds.join('|') || undefined,
           origins: origins.join('|') || undefined,
           destinations: destinations.join('|') || undefined,
           dateFrom, dateTo, branchId: branchId || undefined,
@@ -87,7 +92,7 @@ export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initi
       const rows = all.filter((invoice) => String(invoice.paymentMethod || '').toUpperCase() !== 'CUSTOMER_LOAN' && matchesStatus(invoice, status));
       if (rows.length === 0) { toast.info('No hay facturas con esos filtros.'); return; }
       const exportRows = buildInvoiceExportRows(rows, statusLabel, balanceOf);
-      const exportOptions = { filterLines: filterLines(), showRoutes: true, title: 'REPORTE DE FACTURAS', fileName: 'reporte_facturas' };
+      const exportOptions = { filterLines: filterLines(), showReportColumns: true, title: 'REPORTE DE FACTURAS', fileName: 'reporte_facturas' };
       if (format === 'excel') await exportInvoicesExcel(exportRows, exportOptions); else await exportInvoicesPdf(exportRows, exportOptions);
       toast.success(`Reporte generado con ${rows.length} factura${rows.length === 1 ? '' : 's'}.`);
       onOpenChange(false);
@@ -110,7 +115,7 @@ export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initi
         </DialogHeader>
         {options.isError && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-destructive">
-            No se pudieron cargar los clientes, orígenes y destinos.
+            No se pudieron cargar los clientes, productos, orígenes y destinos.
             <Button type="button" variant="outline" size="sm" onClick={() => void options.refetch()}>Reintentar</Button>
           </div>
         )}
@@ -121,6 +126,14 @@ export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initi
               options={customers.map((customer) => ({ value: customer.id, label: customer.name, description: customer.code || undefined }))}
               selected={customerIds} onChange={setCustomerIds} disabled={busy}
               placeholder="Todos los clientes" searchPlaceholder="Buscar cliente..." emptyMessage="No hay clientes con facturas."
+            />
+          </div>
+          <div className="min-w-0 space-y-1.5 sm:col-span-2">
+            <span className={LABEL_CLASS}>Productos</span>
+            <MultiSelect
+              options={products.map((product) => ({ value: product.id, label: product.name, description: product.code || undefined }))}
+              selected={productIds} onChange={setProductIds} disabled={busy}
+              placeholder="Todos los productos" searchPlaceholder="Buscar producto..." emptyMessage="No hay productos facturados."
             />
           </div>
           <div className="min-w-0 space-y-1.5">
