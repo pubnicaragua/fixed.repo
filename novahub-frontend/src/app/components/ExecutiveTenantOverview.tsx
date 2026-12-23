@@ -55,6 +55,7 @@ import { BLOCKS, changeLabel, chartRows, dashboardItemsForAccess, dashboardRange
 import { buildDatedDownloadFileName } from '../utils/exportFileNames';
 import type { PdfPaperFormat } from '../utils/pdfDownloadFormats';
 import { ExportMenu } from './ui/ExportMenu';
+import { ReceivablesCard } from './dashboard/ReceivablesCard';
 import { DashboardGoals } from './dashboard/DashboardGoals';
 import { CashOutlookCard } from './dashboard/CashOutlookCard';
 import { reportChunkLoadIncident } from '../utils/chunk-telemetry';
@@ -646,6 +647,7 @@ export function ExecutiveTenantOverview({ onNavigate }: ExecutiveTenantOverviewP
             const title = costDataUnavailable ? `${definition.label}: configura costos unitarios para calcularlo` : `Abrir detalle de ${definition.label}`;
             return <button type="button" key={id} className="executive-kpi" onClick={() => openKpi(definition)} title={title}><span className="executive-kpi-top"><span className="executive-kpi-icon"><KpiIcon id={id} /></span><span className="executive-kpi-label">{definition.label}</span><ArrowUpRight className="executive-kpi-arrow" /></span><KpiValue definition={definition} value={value} data={data} />{change && <span className="executive-kpi-change">{change} vs. período anterior</span>}</button>;
           })}
+          {canPerform('SALES_INVOICES', 'view') && <ReceivablesCard onOpenInvoices={() => navigate('ventas', { subModule: 'facturas' })} />}
         </section>}
 
       {canViewInventory && <section className="executive-insights-panel" aria-labelledby="nova-insights-title">
