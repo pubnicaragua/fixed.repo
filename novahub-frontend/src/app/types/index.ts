@@ -526,6 +526,9 @@ export interface SalesOrderItem {
 
 // ---- Invoices ----
 export interface Invoice {
+  remisionNumbers?: string[];
+  /** Origen y destino de la remisión; solo llega cuando se pide para el reporte de facturas. */
+  routes?: Array<{ origin: string | null; destination: string | null }>;
   /** Primera impresión del formato oficial; vacío = pendiente de facturar. */
   printedAt?: string | null;
   customerLoan?: {

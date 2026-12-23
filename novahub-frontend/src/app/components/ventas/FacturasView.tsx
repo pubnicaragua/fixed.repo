@@ -62,6 +62,7 @@ import { SalesKpiCard } from './SalesKpiCard';
 import { KpiSummaryNotice } from '../ui/KpiSummaryNotice';
 import { fetchAllReportPages } from '../../hooks/useTenantQuery';
 import { buildInvoiceExportRows, exportInvoicesExcel, exportInvoicesPdf } from '../../utils/invoicesListExport';
+import { InvoiceReportDialog } from './InvoiceReportDialog';
 import { buildCustomerWhatsAppUrl, resolveCustomerPhone, WhatsAppActionButton } from './WhatsAppActionButton';
 import { PurchaseAlertsButton, type PurchaseAlertDetail } from '../compras/PurchaseAlertsButton';
 import { cajaService, type CashRegister, type CashRegisterSession } from '../../services/caja.service';
@@ -832,14 +833,14 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     }
   }, [targetInvoiceId, data, onClearTargetInvoiceId]);
 
-  const matchesInvoiceStatus = (invoice: Invoice) => {
+  const matchesInvoiceStatus = (invoice: Invoice, statusFilterValue: string = statusFilter) => {
     const key = invoiceStatusFilterKey(invoice);
-    if (statusFilter === 'ALL') return true;
-    if (statusFilter === 'BILLED') return !['DRAFT', 'CANCELLED', 'VOIDED'].includes(key);
-    if (statusFilter === 'RECEIVABLE') return ['PENDING', 'CASH_QUEUE', 'CREDIT'].includes(key);
-    if (statusFilter === 'OVERDUE') return invoiceIsOverdue(invoice);
-    if (statusFilter === 'PAID') return ['PAID', 'PAID_CREDIT'].includes(key);
-    return key === statusFilter;
+    if (statusFilterValue === 'ALL') return true;
+    if (statusFilterValue === 'BILLED') return !['DRAFT', 'CANCELLED', 'VOIDED'].includes(key);
+    if (statusFilterValue === 'RECEIVABLE') return ['PENDING', 'CASH_QUEUE', 'CREDIT'].includes(key);
+    if (statusFilterValue === 'OVERDUE') return invoiceIsOverdue(invoice);
+    if (statusFilterValue === 'PAID') return ['PAID', 'PAID_CREDIT'].includes(key);
+    return key === statusFilterValue;
   };
 
   const filtered = data.filter(f =>
@@ -858,6 +859,9 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   const filteredData = colFilters.applyTo(filtered, filterGetters);
   const [exportingInvoices, setExportingInvoices] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [reportDialogOpen, setReportDialogOpen] = useState(false);
+  // El reporte se monta al abrirlo por primera vez: arranca con las fechas de la tabla y conserva lo elegido.
+  const [reportDialogMounted, setReportDialogMounted] = useState(false);
   const handleExportInvoices = async (format: 'excel' | 'pdf') => {
     if (exportingInvoices) return;
     setExportingInvoices(true);
@@ -908,7 +912,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
   });
   const summaryGroups = summaryData?.groups || [];
   const summaryRowsWithoutStatusFilter = colFilters.applyTo(summarySearchRows, filterGetters);
-  const summaryFilteredData = colFilters.applyTo(summarySearchRows.filter(matchesInvoiceStatus), filterGetters);
+  const summaryFilteredData = colFilters.applyTo(summarySearchRows.filter((invoice) => matchesInvoiceStatus(invoice)), filterGetters);
   const summaryReceivableRows = summaryRowsWithoutStatusFilter.filter((invoice) => ['PENDING', 'CASH_QUEUE', 'CREDIT'].includes(invoiceStatusFilterKey(invoice)));
   const summaryPaidRows = summaryRowsWithoutStatusFilter.filter((invoice) => ['PAID', 'PAID_CREDIT'].includes(invoiceStatusFilterKey(invoice)));
   const summaryCreditCount = hasColumnValueFilters
@@ -4072,6 +4076,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           moreOptions={<>
             {canPerform('SALES_INVOICES', 'create') && <DropdownMenuItem onSelect={() => setSalesImportOpen(true)}><Upload className="size-4" /> Importar Excel</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => setExportDialogOpen(true)}><Download className="size-4" /> Exportar</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { setReportDialogMounted(true); setReportDialogOpen(true); }}><FileText className="size-4" /> Reporte por cliente y ruta</DropdownMenuItem>
             <VoidInvoiceNumbersButton onSaved={() => onRefresh()} asMenuItem />
           </>}
           notificationAction={salesAlert && <PurchaseAlertsButton alert={salesAlert} sectionLabel="ventas" storageNamespace="erp-sales-alerts" onItemSelect={setHighlightedAlertId} showLabel buttonLabel="Novedades" />}
@@ -4204,6 +4209,16 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
           {exportingInvoices && <p className="text-center text-xs font-bold text-muted-foreground">Generando archivo…</p>}
         </DialogContent>
       </Dialog>
+      {reportDialogMounted && <InvoiceReportDialog
+        open={reportDialogOpen}
+        onOpenChange={setReportDialogOpen}
+        initialDateFrom={dateFrom}
+        initialDateTo={dateTo}
+        branchId={selectedBranchId}
+        matchesStatus={matchesInvoiceStatus}
+        statusLabel={invoiceStatusLabel}
+        balanceOf={getInvoiceBalance}
+      />}
       <SalesImportWizard
         open={salesImportOpen}
         onOpenChange={setSalesImportOpen}

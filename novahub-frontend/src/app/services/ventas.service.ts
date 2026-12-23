@@ -521,6 +521,7 @@ export const invoicesService = {
   correctNumber: (id: string, data: { expectedNumber: string; number: string; reason: string }, key: string) => api.idempotentPost<{ id: string; number: string; operationId: string }>(`/sales/invoices/${id}/correct-number`, data, key),
   getAll: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<Invoice>>('/sales/invoices', { params: filters as any, signal }),
   getSummary: (filters?: ApiFilters, signal?: AbortSignal) => api.get<InvoiceKpiSummary>('/sales/invoices/summary', { params: filters as any, signal }),
+  getReportOptions: (signal?: AbortSignal) => api.get<{ customers: Array<{ id: string; name: string; code?: string | null }>; origins: string[]; destinations: string[] }>('/sales/invoices/report-options', { signal }),
   getLookup: (filters?: ApiFilters, signal?: AbortSignal) => api.get<PaginatedResponse<any>>('/sales/invoices/lookup', { params: filters as any, signal }),
   getLookupById: (id: string, signal?: AbortSignal) => api.get<any>(`/sales/invoices/lookup/${id}`, { signal }),
   getNextNumber: () => api.get<string>('/sales/invoices/next-number'),

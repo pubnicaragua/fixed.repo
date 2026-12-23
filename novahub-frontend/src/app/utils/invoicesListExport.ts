@@ -16,6 +16,10 @@ export interface InvoiceExportRow {
   balance: number;
   notes: string;
   units: number;
+  /** Remisión, origen y destino; con varios viajes van un renglón por viaje, alineados. */
+  remission: string;
+  origin: string;
+  destination: string;
   items: Array<{ code: string; description: string; quantity: number; unitPrice: number; taxRate: number; discount: number; total: number }>;
 }
 
@@ -23,6 +27,12 @@ export interface InvoiceExportOptions {
   /** Texto con los filtros aplicados (estado, fechas, búsqueda). */
   filtersSummary?: string;
   companyName?: string;
+  /** Un renglón por cada filtro aplicado; se imprimen antes de la tabla. */
+  filterLines?: string[];
+  /** Agrega las columnas Remisión, Origen y Destino. */
+  showRoutes?: boolean;
+  title?: string;
+  fileName?: string;
 }
 
 const dateText = (value?: string | null) => {
@@ -46,7 +56,8 @@ export function buildInvoiceExportRows(
     dueDate: dateText(invoice.dueDate),
     customer: invoice.customer?.name || 'Varios',
     customerDoc: String((invoice.customer as { taxId?: string; documentNumber?: string } | undefined)?.taxId
-      || (invoice.customer as { documentNumber?: string } | undefined)?.documentNumber || ''),
+      || (invoice.customer as { documentNumber?: string } | undefined)?.documentNumber
+      || (invoice.customer as { ruc?: string } | undefined)?.ruc || ''),
     status: statusLabel(invoice),
     currency: String(invoice.currency || ''),
     subtotal: Number(invoice.subtotal || 0),
@@ -56,6 +67,9 @@ export function buildInvoiceExportRows(
     balance: balanceOf(invoice),
     notes: String(invoice.notes || ''),
     units: (invoice.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0),
+    remission: (invoice.remisionNumbers || []).join(', '),
+    origin: (invoice.routes || []).map((route) => route.origin || '—').join('\n'),
+    destination: (invoice.routes || []).map((route) => route.destination || '—').join('\n'),
     items: (invoice.items || []).map((item) => ({
       code: String(item.productCode || item.variantSku || (item as { product?: { code?: string } }).product?.code || ''),
       description: String((item as { product?: { name?: string } }).product?.name || item.description || ''),
@@ -86,38 +100,56 @@ const HEADERS = ['Factura', 'Fecha', 'Vencimiento', 'Cliente', 'Documento', 'Est
 export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: InvoiceExportOptions = {}) {
   const ExcelJS = (await import('exceljs')).default;
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Facturas', { views: [{ state: 'frozen', ySplit: 4 }] });
-  sheet.mergeCells(1, 1, 1, HEADERS.length);
-  sheet.getCell(1, 1).value = `${options.companyName ? `${options.companyName} · ` : ''}FACTURAS`;
+  const filterLines = options.filterLines || [];
+  const headerRow = filterLines.length ? filterLines.length + 4 : 4;
+  const extra = options.showRoutes ? 3 : 0;
+  const headers = options.showRoutes ? [...HEADERS.slice(0, 7), 'Remisión', 'Origen', 'Destino', ...HEADERS.slice(7)] : HEADERS;
+  const sheet = workbook.addWorksheet('Facturas', { views: [{ state: 'frozen', ySplit: headerRow }] });
+  sheet.mergeCells(1, 1, 1, headers.length);
+  sheet.getCell(1, 1).value = `${options.companyName ? `${options.companyName} · ` : ''}${options.title || 'FACTURAS'}`;
   sheet.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true };
-  sheet.mergeCells(2, 1, 2, HEADERS.length);
+  sheet.mergeCells(2, 1, 2, headers.length);
   sheet.getCell(2, 1).value = `${rows.length} factura${rows.length === 1 ? '' : 's'} · Generado ${generatedAt()}${options.filtersSummary ? ` · ${options.filtersSummary}` : ''}`;
   sheet.getCell(2, 1).font = { name: 'Arial', size: 9, color: { argb: 'FF555555' } };
-  const head = sheet.getRow(4);
-  HEADERS.forEach((header, index) => {
+  filterLines.forEach((text, index) => {
+    const rowNumber = index + 3;
+    sheet.mergeCells(rowNumber, 1, rowNumber, headers.length);
+    const cell = sheet.getCell(rowNumber, 1);
+    cell.value = text;
+    cell.font = { name: 'Arial', size: 9, bold: true };
+    cell.alignment = { wrapText: true, vertical: 'top' };
+    // Las celdas unidas no ajustan su alto solas.
+    sheet.getRow(rowNumber).height = 13 * Math.max(1, Math.ceil(text.length / 180));
+  });
+  const head = sheet.getRow(headerRow);
+  headers.forEach((header, index) => {
     const cell = head.getCell(index + 1);
     cell.value = header;
     cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
-    cell.alignment = { vertical: 'middle', horizontal: index >= 7 && index <= 13 ? 'right' : 'left' };
+    cell.alignment = { vertical: 'middle', horizontal: index >= 7 + extra && index <= 13 + extra ? 'right' : 'left' };
   });
-  [14, 12, 12, 30, 16, 20, 9, 10, 10, 14, 14, 14, 14, 14, 36].forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
+  const widths = [14, 12, 12, 30, 16, 20, 9, 10, 10, 14, 14, 14, 14, 14, 36];
+  if (options.showRoutes) widths.splice(7, 0, 18, 22, 22);
+  widths.forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
   rows.forEach((row) => {
-    const line = sheet.addRow([row.number, row.date, row.dueDate, row.customer, row.customerDoc, row.status, row.currency, row.items.length, row.units, row.subtotal, row.discount, row.tax, row.total, row.balance, row.notes]);
+    const route = options.showRoutes ? [row.remission, row.origin, row.destination] : [];
+    const line = sheet.addRow([row.number, row.date, row.dueDate, row.customer, row.customerDoc, row.status, row.currency, ...route, row.items.length, row.units, row.subtotal, row.discount, row.tax, row.total, row.balance, row.notes]);
     line.font = { name: 'Arial', size: 10 };
-    for (let col = 10; col <= 14; col += 1) line.getCell(col).numFmt = '#,##0.00';
-    line.getCell(9).numFmt = '#,##0.###';
+    if (options.showRoutes) [8, 9, 10].forEach((col) => { line.getCell(col).alignment = { wrapText: true, vertical: 'top' }; });
+    for (let col = 10 + extra; col <= 14 + extra; col += 1) line.getCell(col).numFmt = '#,##0.00';
+    line.getCell(9 + extra).numFmt = '#,##0.###';
   });
 
   totalsByCurrency(rows).forEach((group, index, all) => {
-    const line = sheet.addRow([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} factura${group.count === 1 ? '' : 's'}`, '', '', '', '', group.currency, group.products, group.units, group.subtotal, group.discount, group.tax, group.total, group.balance, '']);
+    const line = sheet.addRow([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} factura${group.count === 1 ? '' : 's'}`, '', '', '', '', group.currency, ...(options.showRoutes ? ['', '', ''] : []), group.products, group.units, group.subtotal, group.discount, group.tax, group.total, group.balance, '']);
     line.font = { name: 'Arial', size: 10, bold: true };
-    for (let col = 1; col <= HEADERS.length; col += 1) {
+    for (let col = 1; col <= headers.length; col += 1) {
       line.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE5E7EB' } };
       line.getCell(col).border = { top: index === 0 ? { style: 'thin' } : undefined };
     }
-    for (let col = 10; col <= 14; col += 1) line.getCell(col).numFmt = '#,##0.00';
-    line.getCell(9).numFmt = '#,##0.###';
+    for (let col = 10 + extra; col <= 14 + extra; col += 1) line.getCell(col).numFmt = '#,##0.00';
+    line.getCell(9 + extra).numFmt = '#,##0.###';
   });
 
   const withItems = rows.filter((row) => row.items.length > 0);
@@ -142,7 +174,7 @@ export async function exportInvoicesExcel(rows: InvoiceExportRow[], options: Inv
   }
 
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `facturas_${fileStamp()}.xlsx`);
+  await previewExcelFile(new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${options.fileName || 'facturas'}_${fileStamp()}.xlsx`);
 }
 
 export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: InvoiceExportOptions = {}) {
@@ -154,30 +186,54 @@ export async function exportInvoicesPdf(rows: InvoiceExportRow[], options: Invoi
   const margin = 10;
   const header = () => {
     doc.setTextColor(17, 17, 17); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
-    doc.text(`${options.companyName ? `${options.companyName} · ` : ''}FACTURAS`, margin, 12);
+    doc.text(`${options.companyName ? `${options.companyName} · ` : ''}${options.title || 'FACTURAS'}`, margin, 12);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90, 90, 90);
     doc.text(`${rows.length} factura${rows.length === 1 ? '' : 's'} · Generado ${generatedAt()}`, width - margin, 12, { align: 'right' });
-    if (options.filtersSummary) doc.text(options.filtersSummary, margin, 17, { maxWidth: width - 2 * margin });
+    if (options.filtersSummary && !filterText.length) doc.text(options.filtersSummary, margin, 17, { maxWidth: width - 2 * margin });
   };
+  const extra = options.showRoutes ? 3 : 0;
+  const withRoutes = <T,>(cells: T[], route: T[]) => (options.showRoutes ? [...cells.slice(0, 6), ...route, ...cells.slice(6)] : cells);
+  // Los filtros van completos en la primera página, aunque ocupen varios renglones.
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+  const filterText: string[] = (options.filterLines || []).flatMap((line) => doc.splitTextToSize(line, width - 2 * margin) as string[]);
+  const filterHeight = 4;
+  let startY = 22;
+  if (filterText.length) {
+    let y = 18;
+    doc.setTextColor(30, 30, 30);
+    for (const line of filterText) {
+      if (y > height - 14) { doc.addPage(); y = 22; }
+      doc.text(line, margin, y);
+      y += filterHeight;
+    }
+    startY = y + 1;
+  }
   autoTable(doc, {
-    startY: 22,
+    startY,
     margin: { left: margin, right: margin, top: 22, bottom: 12 },
-    head: [['Factura', 'Fecha', 'Vence', 'Cliente', 'Estado', 'Mon.', 'Prod.', 'Unid.', 'Subtotal', 'Desc.', 'Impuesto', 'Total', 'Saldo']],
-    body: [...rows.map((r) => [r.number, r.date, r.dueDate, r.customer, r.status, r.currency, String(r.items.length), r.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)]),
-      ...totalsByCurrency(rows).map((group, _index, all) => [all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} fact.`, '', '', '', group.currency, String(group.products), group.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(group.subtotal), money(group.discount), money(group.tax), money(group.total), money(group.balance)])],
-    styles: { fontSize: 8, cellPadding: 1.5, textColor: [30, 30, 30] },
+    head: [withRoutes(['Factura', 'Fecha', 'Vence', 'Cliente', 'Estado', 'Mon.', 'Prod.', 'Unid.', 'Subtotal', 'Desc.', 'Impuesto', 'Total', 'Saldo'], ['Remisión', 'Origen', 'Destino'])],
+    body: [...rows.map((r) => withRoutes([r.number, r.date, r.dueDate, r.customer, r.status, r.currency, String(r.items.length), r.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(r.subtotal), money(r.discount), money(r.tax), money(r.total), money(r.balance)], [r.remission, r.origin, r.destination])),
+      ...totalsByCurrency(rows).map((group, _index, all) => withRoutes([all.length > 1 ? `TOTAL ${group.currency}` : 'TOTAL', `${group.count} fact.`, '', '', '', group.currency, String(group.products), group.units.toLocaleString('en-US', { maximumFractionDigits: 3 }), money(group.subtotal), money(group.discount), money(group.tax), money(group.total), money(group.balance)], ['', '', '']))],
+    styles: { fontSize: options.showRoutes ? 7 : 8, cellPadding: 1.5, textColor: [30, 30, 30] },
     headStyles: { fillColor: [31, 41, 55], textColor: 255, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [245, 245, 245] },
-    columnStyles: { 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' }, 10: { halign: 'right' }, 11: { halign: 'right' }, 12: { halign: 'right' } },
+    columnStyles: {
+      ...Object.fromEntries([6, 7, 8, 9, 10, 11, 12].map((col) => [col + extra, { halign: 'right' }])),
+      // Anchas para que cada origen quede en el mismo renglón que su destino.
+      ...(options.showRoutes ? { 7: { cellWidth: 27 }, 8: { cellWidth: 32 } } : {}),
+    },
+    rowPageBreak: 'avoid',
     didParseCell: (data: { section: string; row: { index: number }; cell: { styles: { fontStyle: string; fillColor: number[] } } }) => {
       if (data.section === 'body' && data.row.index >= rows.length) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [229, 231, 235]; }
     },
     didDrawPage: header,
   });
+  // Si los filtros llenaron páginas antes de la tabla, esas también llevan encabezado.
+  doc.setPage(1); header();
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page += 1) {
     doc.setPage(page); doc.setFontSize(7.5); doc.setTextColor(110, 110, 110);
     doc.text(`Página ${page} de ${pages}`, width - margin, height - 5, { align: 'right' });
   }
-  previewPdfFile(doc.output('blob'), `facturas_${fileStamp()}.pdf`);
+  previewPdfFile(doc.output('blob'), `${options.fileName || 'facturas'}_${fileStamp()}.pdf`);
 }
