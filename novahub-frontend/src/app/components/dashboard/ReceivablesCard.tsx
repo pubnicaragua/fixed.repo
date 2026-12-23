@@ -81,7 +81,7 @@ export function ReceivablesCard({ onOpenInvoices }: { onOpenInvoices: () => void
   const exportFile = async (format: 'excel' | 'pdf') => {
     try {
       const data = customers.flatMap((customer) => customer.list.map((row) => ({ ...row, dueDate: shortDate(row.dueDate) })));
-      const options = { currency: displayCurrency, companyName: user?.sessionBranding?.name || user?.tenantName };
+      const options = { currency: displayCurrency, companyName: user?.sessionBranding?.name || user?.tenantName, logo: themeConfig?.logo };
       if (format === 'excel') await exportReceivablesExcel(data, options); else await exportReceivablesPdf(data, options);
     } catch { toast.error('No se pudo generar el archivo.'); }
   };
