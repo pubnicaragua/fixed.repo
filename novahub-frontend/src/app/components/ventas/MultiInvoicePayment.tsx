@@ -37,6 +37,12 @@ export function allocateAcrossInvoices(total: number, balances: number[]): numbe
 
 type Mode = 'FULL' | 'PARTIAL';
 
+/** Una nota de débito pendiente entra al reparto como un documento más, que siempre se paga completo. */
+const isDebitNote = (invoice: Invoice) => Boolean((invoice as any).debitNoteId);
+export function debitNoteAsDocument(note: { id: string; number: string; customerId: string; date: string; amount: number; currency: string }): Invoice {
+  return { id: note.id, debitNoteId: note.id, number: `ND ${note.number}`, customerId: note.customerId, date: note.date, total: note.amount, balance: note.amount, currency: note.currency, exchangeRate: 1 } as unknown as Invoice;
+}
+
 /**
  * Un mismo pago que cancela unas facturas y abona otras: se registra un cobro por cada factura, con el mismo método, banco y referencia.
  * Vive dentro de «Registrar pago»: con una factura marcada se usa el formulario normal y con dos o más se activa este reparto.
@@ -86,13 +92,17 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
   const isCross = (invoice: Invoice) => String(invoice.currency) !== payCurrency;
   const applied = shown.map((invoice) => ({ invoice, amount: round(Number(amounts[invoice.id] || 0)) })).filter((row) => row.amount > 0);
   const selectedIds = applied.map((row) => row.invoice.id);
+  const hasDebitNote = applied.some((row) => isDebitNote(row.invoice));
+  // Con una nota de débito marcada el recibo se arma aquí, aunque sea el único documento.
+  const active = selectedIds.length >= 2 || hasDebitNote;
+  const invoiceRows = applied.filter((row) => !isDebitNote(row.invoice));
   const crossCurrency = applied.some((row) => isCross(row.invoice));
   const appliedTotal = round(applied.reduce((sum, row) => sum + row.amount, 0));
   // Retención del cliente: cada factura se salda completa con lo aplicado; la retención es su porcentaje y el resto es dinero.
   const withholdingOn = isWithholdingActive(withholding) && method !== 'CUSTOMER_BALANCE';
   const withholdingPct = withholdingOn ? parseWithholdingPercent(withholding)! : 0;
   const withheldOf = (amount: number) => (withholdingOn ? round(amount * withholdingPct / 100) : 0);
-  const withheldTotal = round(applied.reduce((sum, row) => sum + withheldOf(row.amount), 0));
+  const withheldTotal = round(invoiceRows.reduce((sum, row) => sum + withheldOf(row.amount), 0));
   // «Deducido»: el total escrito es dinero ya neto; lo que salda las facturas es ese total más la retención.
   const grossFromTotal = (value: number) => (withholdingOn ? computeWithholding(value, withholding).applied : value);
   const totalFromApplied = (value: number, cfg: WithholdingConfig = withholding) => (isWithholdingActive(cfg) && method !== 'CUSTOMER_BALANCE' && cfg.mode === 'DEDUCTED' ? round(value - round(value * parseWithholdingPercent(cfg)! / 100)) : value);
@@ -108,7 +118,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
   };
   const customerOf = (invoice: Invoice) => String((invoice as any).customerId || customerId);
   const favorAvailable = round(groupMembers.reduce((sum, member) => sum + favorOf(member.id), 0));
-  const favorMax = round([...new Set(applied.map((row) => customerOf(row.invoice)))].reduce((sum, id) => sum + Math.min(favorOf(id), applied.filter((row) => customerOf(row.invoice) === id).reduce((value, row) => value + row.amount, 0)), 0));
+  const favorMax = round([...new Set(invoiceRows.map((row) => customerOf(row.invoice)))].reduce((sum, id) => sum + Math.min(favorOf(id), invoiceRows.filter((row) => customerOf(row.invoice) === id).reduce((value, row) => value + row.amount, 0)), 0));
   const favorUsed = useFavor && method !== 'CUSTOMER_BALANCE' ? round(Math.min(favorInput === '' ? favorMax : Math.max(0, Number(favorInput) || 0), favorMax)) : 0;
   const moneyTotal = round(Math.max(0, appliedTotal - favorUsed - withheldTotal));
   const comparableTotal = withholdingOn && withholding.mode === 'DEDUCTED' ? round(appliedTotal - withheldTotal) : appliedTotal;
@@ -118,13 +128,15 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
   const bankMethod = isBankPaymentMethod(method, true);
   const missingReference = requiresPaymentReference(method) && !reference.trim();
   const missingBank = accountingRequired && bankMethod && !bankAccountId;
+  // Las notas de débito se pagan con dinero: ni saldo a favor ni retención.
+  const debitNoteWithFavor = hasDebitNote && method === 'CUSTOMER_BALANCE';
 
   // Reparte el total recibido: las que «Cancelan» toman su saldo y los abonos sin monto escrito a mano se quedan con lo que sobra.
   const withAuto = (next: Record<string, string>, nextModes: Record<string, Mode>, nextManual: Record<string, boolean>, totalValue: string) => {
     if (!(Number(totalValue) > 0)) return next;
     const result = { ...next };
     const ids = shown.map((invoice) => invoice.id).filter((id) => id in result);
-    const fixed = ids.filter((id) => nextModes[id] === 'FULL' || nextManual[id]);
+    const fixed = ids.filter((id) => nextModes[id] === 'FULL' || nextManual[id] || isDebitNote(shown.find((invoice) => invoice.id === id)!));
     const auto = ids.filter((id) => !fixed.includes(id));
     if (!auto.length) return result;
     const balanceOf = (id: string) => balancePay(shown.find((invoice) => invoice.id === id)!);
@@ -167,7 +179,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
       const balance = balancePay(invoice);
       const used = round(Object.entries(next).reduce((sum, [id, value]) => sum + (id === invoice.id ? 0 : Number(value) || 0), 0));
       const remaining = total ? round(grossFromTotal(Number(total)) - used) : balance;
-      const value = Math.max(0, Math.min(balance, remaining > 0 ? remaining : balance));
+      const value = isDebitNote(invoice) ? balance : Math.max(0, Math.min(balance, remaining > 0 ? remaining : balance));
       next[invoice.id] = String(value);
       setModes((current) => ({ ...current, [invoice.id]: value >= balance - 0.01 ? 'FULL' : 'PARTIAL' }));
       setManual((current) => ({ ...current, [invoice.id]: false }));
@@ -193,7 +205,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
       const balance = balanceIn(invoice, nextCurrency, tenantRateNum);
       const remaining = typed ? round(typed.amount - used) : balance;
       // Sin nada por repartir la factura queda marcada con su saldo completo y se avisa cuánto falta, como al marcarla a mano.
-      const value = Math.max(0, Math.min(balance, remaining > 0 ? remaining : balance));
+      const value = isDebitNote(invoice) ? balance : Math.max(0, Math.min(balance, remaining > 0 ? remaining : balance));
       next[invoice.id] = String(value);
       nextModes[invoice.id] = value >= balance - 0.01 ? 'FULL' : 'PARTIAL';
       used = round(used + value);
@@ -236,7 +248,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
   };
 
   const canSubmit = !saving && !numberBlocked
-    && (applied.length > 0 || advanceAmount > 0) && !overBalance && !missingReference && !missingBank && !rateMissing && !withholdingInvalid;
+    && (applied.length > 0 || advanceAmount > 0) && !overBalance && !missingReference && !missingBank && !rateMissing && !withholdingInvalid && !debitNoteWithFavor;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -250,12 +262,13 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
         const partial = amount < balancePay(invoice) - 0.01;
         const owner = customerOf(invoice);
         favorPool[owner] ??= favorOf(owner);
-        const withheld = withheldOf(amount);
-        const fromFavor = round(Math.max(0, Math.min(favorLeft, favorPool[owner], amount - withheld)));
+        const debitNoteId = isDebitNote(invoice) ? invoice.id : undefined;
+        const withheld = debitNoteId ? 0 : withheldOf(amount);
+        const fromFavor = debitNoteId ? 0 : round(Math.max(0, Math.min(favorLeft, favorPool[owner], amount - withheld)));
         favorLeft = round(favorLeft - fromFavor);
         favorPool[owner] = round(favorPool[owner] - fromFavor);
         const line = {
-          customerId: (invoice as any).customerId || customerId, invoiceId: invoice.id, date: new Date(`${date}T12:00:00`).toISOString(), amount, currency: payCurrency,
+          customerId: (invoice as any).customerId || customerId, ...(debitNoteId ? { debitNoteId } : { invoiceId: invoice.id }), date: new Date(`${date}T12:00:00`).toISOString(), amount, currency: payCurrency,
           exchangeRate: isCross(invoice) ? rateNum : Number(invoice.exchangeRate || 1), method, bankAccountId: bankMethod ? bankAccountId : undefined,
           reference: reference.trim() || undefined, notes: `Pago a varias facturas ${note}`,
           dueDate: partial && restDate ? new Date(`${restDate}T12:00:00`).toISOString() : undefined,
@@ -286,7 +299,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
       const created = await paymentsService.createBatch(lines);
       const createdRows = (Array.isArray(created) ? created : []).filter(Boolean);
       if (createdRows.length) setPrintedReceipt({ rows: createdRows, customerName: customerName || createdRows[0]?.customer?.name || '' });
-      toast.success(applied.length ? `Pago registrado en ${applied.length} factura${applied.length === 1 ? '' : 's'}${advanceAmount > 0 ? ' y ${favorTerms().term} por el sobrante' : ''}.` : favorTerms().Term + ' registrado para el cliente.');
+      toast.success(applied.length ? `Pago registrado en ${applied.length} documento${applied.length === 1 ? '' : 's'}${advanceAmount > 0 ? ' y ${favorTerms().term} por el sobrante' : ''}.` : favorTerms().Term + ' registrado para el cliente.');
       reset();
       onDone(true);
     } catch (error: any) {
@@ -299,7 +312,7 @@ export function useMultiInvoicePayment({ invoices, groupMembers, customerId, cus
   return {
     couponCustomerIds: [...new Set([customerId, ...groupMembers.map((member) => member.id)].filter(Boolean))],
     pending, shown, currency, payCurrency, payCurrencies, crossCurrency, isCross, rate, rateNum, tenantRate, changeRate, changePayCurrency,
-    selectedIds, applied, appliedTotal, withholding, withholdingOn, withholdingPct, withheldTotal, changeWithholding, overBalance,
+    selectedIds, active, hasDebitNote, debitNoteWithFavor, applied, appliedTotal, withholding, withholdingOn, withholdingPct, withheldTotal, changeWithholding, overBalance,
     favorAvailable, favorMax, favorUsed, useFavor, setUseFavor, favorInput, setFavorInput, moneyTotal, surplus, advanceAmount, keepSurplus, setKeepSurplus,
     total, totalTyped, typeTotal, method, setMethod, bankMethod, bankAccountId, setBankAccountId, reference, setReference, restDate, setRestDate,
     amounts, saving, canSubmit, submit, accountingRequired, balancePay, changeMode, typeAmount, toggle, start, reset, modes, setTotal, setTotalTyped,
@@ -315,14 +328,14 @@ export function InvoicePickList({ m, invoices, singleId, onToggle, showSede, dis
 }) {
   const { formatConvertedAmount } = useCurrency();
   const [search, setSearch] = useState('');
-  const multi = m.selectedIds.length >= 2;
+  const multi = m.active;
   const pendingList = useMemo(() => invoices.filter((invoice) => Number(invoice.balance) > 0.01)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()), [invoices]);
   const text = search.trim().toLowerCase();
   const visible = text
     ? pendingList.filter((invoice) => matchesDocumentNumber(invoice.number, text) || [(invoice as any).customer?.name, (invoice as any).customer?.companyName, fmt(Number(invoice.balance), invoice.currency), String(invoice.date).slice(0, 10)].some((value) => String(value || '').toLowerCase().includes(text)))
     : pendingList;
-  if (!pendingList.length) return <p className="text-xs text-muted-foreground">Este cliente no tiene facturas con saldo pendiente.</p>;
+  if (!pendingList.length) return <p className="text-xs text-muted-foreground">Este cliente no tiene facturas ni notas de débito pendientes.</p>;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -331,6 +344,7 @@ export function InvoicePickList({ m, invoices, singleId, onToggle, showSede, dis
       <div className="max-h-[28rem] min-w-0 space-y-1.5 overflow-y-auto overflow-x-hidden pr-1">
         {visible.map((invoice) => {
           const checked = multi ? m.selectedIds.includes(invoice.id) : singleId === invoice.id;
+          const debitNote = isDebitNote(invoice);
           const cross = multi && checked && m.isCross(invoice);
           const amount = Number(m.applied.find((row) => row.invoice.id === invoice.id)?.amount || 0);
           const balanceHere = m.balancePay(invoice);
@@ -340,10 +354,13 @@ export function InvoicePickList({ m, invoices, singleId, onToggle, showSede, dis
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
                 <input type="checkbox" className="size-4 shrink-0" aria-label={`Aplicar a ${invoice.number}`} checked={checked} disabled={disabled} onChange={(event) => onToggle(invoice, event.target.checked)} />
                 <div className="min-w-0 flex-1 basis-40">
-                  <p className="truncate text-xs font-black">{invoice.number}{showSede && <span className="ml-2 text-[10px] font-semibold text-muted-foreground">{String((invoice as any).customer?.companyName || (invoice as any).customer?.name || '')}</span>}</p>
+                  <p className="truncate text-xs font-black">{invoice.number}{debitNote && <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[9px] font-black uppercase text-amber-700 dark:text-amber-300">Nota de débito</span>}{showSede && <span className="ml-2 text-[10px] font-semibold text-muted-foreground">{String((invoice as any).customer?.companyName || (invoice as any).customer?.name || '')}</span>}</p>
                   <p className="text-[10px] text-muted-foreground">{shortDate(invoice.date)} · saldo {formatConvertedAmount(Number(invoice.balance), String(invoice.currency), Number(invoice.exchangeRate || 1))}{cross && <> · se cobra como {fmt(balanceHere, m.payCurrency)}</>}</p>
                 </div>
-                {multi && checked && (
+                {multi && checked && debitNote && (
+                  <span className="text-[11px] font-bold tabular-nums text-success">Se paga completa · {fmt(amount, m.payCurrency)}</span>
+                )}
+                {multi && checked && !debitNote && (
                   <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">
                     <NativeSelect value={m.modes[invoice.id] || (left <= 0.01 ? 'FULL' : 'PARTIAL')} onChange={(event) => m.changeMode(invoice, event.target.value as Mode)} className="h-8 w-28 max-w-full" aria-label={`Tipo de aplicación a ${invoice.number}`}>
                       <option value="FULL">Cancela</option><option value="PARTIAL">Abona</option>
@@ -358,7 +375,7 @@ export function InvoicePickList({ m, invoices, singleId, onToggle, showSede, dis
         })}
         {visible.length === 0 && <p className="py-4 text-center text-xs text-muted-foreground">Ninguna factura coincide con «{search}».</p>}
       </div>
-      {multi && m.applied.some((row) => row.amount < m.balancePay(row.invoice) - 0.01) && (
+      {multi && m.applied.some((row) => !isDebitNote(row.invoice) && row.amount < m.balancePay(row.invoice) - 0.01) && (
         <label className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">Fecha para cancelar el saldo restante (opcional: sin fecha se conserva la de la factura)
           <DateField value={m.restDate} onChange={m.setRestDate} className="h-8" placeholder="Fecha de la factura" />
         </label>
@@ -397,14 +414,15 @@ export function MultiInvoiceReceiptPanel({ m }: { m: MultiInvoiceState }) {
       )}
       <div className="space-y-1 rounded-xl border border-primary/25 bg-primary/[0.04] p-3 text-xs">
         <div className="flex justify-between"><span>Recibido</span><b className="tabular-nums">{fmt(Number(m.total) || 0, m.payCurrency)}</b></div>
-        <div className="flex justify-between"><span>Aplicado a {count} factura{count === 1 ? '' : 's'}</span><b className="tabular-nums">{fmt(m.appliedTotal, m.payCurrency)}</b></div>
+        <div className="flex justify-between"><span>Aplicado a {count} documento{count === 1 ? '' : 's'}</span><b className="tabular-nums">{fmt(m.appliedTotal, m.payCurrency)}</b></div>
         {m.withholdingOn && m.withheldTotal > 0 && <div className="flex justify-between font-semibold text-amber-600 dark:text-amber-400"><span>Retención {m.withholdingPct}%</span><b className="tabular-nums">− {fmt(m.withheldTotal, m.payCurrency)}</b></div>}
         {m.surplus > 0.005 && m.method !== 'CUSTOMER_BALANCE'
           ? <label className="flex flex-wrap items-center justify-between gap-2 font-semibold text-emerald-700 dark:text-emerald-300"><span className="flex items-center gap-2"><input type="checkbox" checked={m.keepSurplus} onChange={(event) => m.setKeepSurplus(event.target.checked)} /> Sobrante: dejar como {favorTerms().term} del cliente</span><b className="tabular-nums">{fmt(m.surplus, m.payCurrency)}</b></label>
           : m.surplus < -0.01 ? <div className="flex justify-between font-semibold text-destructive"><span>Faltan por repartir</span><b className="tabular-nums">{fmt(Math.abs(m.surplus), m.payCurrency)}</b></div> : null}
       </div>
+      {m.debitNoteWithFavor && <p role="alert" className="text-xs text-destructive">Una nota de débito se paga con efectivo, transferencia, cheque o tarjeta.</p>}
       <Button type="button" className="w-full rounded-xl font-black uppercase text-[10px] tracking-widest" onClick={() => void m.submit()} disabled={!m.canSubmit}>
-        {m.saving ? 'Registrando…' : (count ? `Registrar pago en ${count} factura${count === 1 ? '' : 's'}${m.advanceAmount > 0 ? ' + ${favorTerms().term}' : ''}` : 'Registrar como ' + favorTerms().term)}
+        {m.saving ? 'Registrando…' : (count ? `Registrar pago en ${count} documento${count === 1 ? '' : 's'}${m.advanceAmount > 0 ? ' + ${favorTerms().term}' : ''}` : 'Registrar como ' + favorTerms().term)}
       </Button>
     </div>
   );

@@ -4,13 +4,14 @@ import { getCurrencyDecimalPlaces } from './currency';
 export const receiptInvoice = (payment: PaymentReceived) => payment.invoice || payment.creditNote?.invoice;
 
 export const receiptDocumentNumber = (payment: PaymentReceived) =>
-  receiptInvoice(payment)?.number || payment.invoiceNumber || payment.creditNote?.number;
+  receiptInvoice(payment)?.number || payment.invoiceNumber || payment.creditNote?.number || payment.debitNoteNumber || undefined;
 
 export const receiptInvoiceId = (payment: PaymentReceived) =>
   payment.invoiceId || payment.invoice?.id || payment.creditNote?.invoiceId || payment.creditNote?.invoice?.id;
 
 /** A credit against an invoice still applies to that invoice. */
-export function receiptDocumentKind(payment: PaymentReceived): 'INVOICE' | 'CREDIT' {
+export function receiptDocumentKind(payment: PaymentReceived): 'INVOICE' | 'CREDIT' | 'DEBIT_NOTE' {
+  if (payment.debitNoteNumber) return 'DEBIT_NOTE';
   return receiptInvoice(payment)?.number || payment.invoiceNumber ? 'INVOICE' : 'CREDIT';
 }
 
@@ -18,6 +19,7 @@ export const isReceiptAdvance = (payment: PaymentReceived) =>
   !payment.invoiceId && !payment.creditNoteId && !receiptDocumentNumber(payment) && payment.balanceApplicationType !== 'GENERAL_BALANCE';
 
 export const receiptDocumentSettled = (payment: PaymentReceived) => {
+  if (payment.debitNoteNumber) return true; // La nota de débito se paga completa.
   if (typeof payment.settlesInvoice === 'boolean') return payment.settlesInvoice;
   const document = receiptInvoice(payment) || payment.creditNote;
   return Boolean(document && (String(document.status || '').toUpperCase() === 'PAID' || (document.balance != null && Number(document.balance) <= 0.005)));
@@ -73,6 +75,7 @@ export function groupReceivedPayments(
   });
   // El servidor decide «cancela» con todos los cobros de la factura; con una búsqueda o página parcial, la lista local no basta.
   const conceptOf = (row: PaymentReceived): 'CANCELA' | 'ABONA' | 'ANTICIPA' => {
+    if (row.debitNoteNumber) return 'CANCELA';
     if (!targetOf(row) && !receiptDocumentNumber(row)) return 'ANTICIPA';
     const settles = row.settlesInvoice;
     if (typeof settles === 'boolean') return settles ? 'CANCELA' : 'ABONA';

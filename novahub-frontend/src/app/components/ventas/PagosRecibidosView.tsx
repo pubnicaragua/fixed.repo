@@ -71,7 +71,7 @@ import { ApplyAdvanceDialog, getAdvanceAvailable } from './ApplyAdvanceDialog';
 import { splitFavorSurplus } from '../../utils/customerFavor';
 import { useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { CustomerCouponRow } from './CustomerCouponRow';
-import { InvoicePickList, MultiInvoiceReceiptPanel, MultiInvoiceReceiptPrint, useMultiInvoicePayment } from './MultiInvoicePayment';
+import { InvoicePickList, MultiInvoiceReceiptPanel, MultiInvoiceReceiptPrint, debitNoteAsDocument, useMultiInvoicePayment } from './MultiInvoicePayment';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
@@ -270,6 +270,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     enabled: queryCustomerIds.length > 0 && canPerform('SALES_PAYMENTS', 'read'),
   });
   const invoices = paymentInvoicesQuery.data ?? [];
+  const paymentDebitNotesQuery = useQuery({
+    queryKey: ['sales', 'payment-eligible-debit-notes', user?.tenantId, selectedBranchId, queryCustomerIds.join(',')],
+    queryFn: async ({ signal }) => (await Promise.all(queryCustomerIds.map((id) => paymentsService.getEligibleDebitNotes(id, selectedBranchId || undefined, signal)))).flat(),
+    enabled: queryCustomerIds.length > 0 && canPerform('SALES_PAYMENTS', 'read'),
+  });
+  const debitNoteDocuments = useMemo(() => (paymentDebitNotesQuery.data ?? []).map(debitNoteAsDocument), [paymentDebitNotesQuery.data]);
   const paymentCreditsQuery = useQuery({
     queryKey: ['sales', 'payment-eligible-credits', user?.tenantId, selectedBranchId, localDoc?.customerId],
     queryFn: ({ signal }) => paymentsService.getEligibleCredits(String(localDoc.customerId), selectedBranchId || undefined, signal),
@@ -880,6 +886,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       toast.success('Pago registrado', { id: saveToastId });
       void queryClient.invalidateQueries({ queryKey: ['sales', 'payment-eligible-invoices', user?.tenantId] });
       void queryClient.invalidateQueries({ queryKey: ['sales', 'payment-eligible-credits', user?.tenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['sales', 'payment-eligible-debit-notes', user?.tenantId] });
       clearSalesEditorDraft(salesDraftStorageKey);
       localDocRef.current = null;
       setIsCreating(false); commitLocalDoc(null); setPaymentLines([]); setMixedPaymentEnabled(false); setWithholding(emptyWithholding()); setPartialPaymentEnabled(false); onRefresh();
@@ -945,6 +952,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
 
   const customerInvoices = invoices.filter((invoice) => !invoice.customerLoan);
   const customerLoans = invoices.filter((invoice) => invoice.customerLoan?.id);
+  const payableDocuments = [...customerInvoices, ...debitNoteDocuments];
 
   const setPaymentDocument = (kind: 'invoice' | 'creditNote', id: string, override?: Partial<ReceivedPaymentLine>) => {
     const document = kind === 'invoice'
@@ -1021,7 +1029,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
   // Pago a varias facturas dentro del mismo formulario: con una factura marcada rige el pago normal y con dos o más, el reparto de un solo recibo.
   const multiMembers = selectedSedeGroup && selectedSedeGroup.length > 1 ? selectedSedeGroup : customers.filter((customer) => customer.id === localDoc?.customerId);
   const multi = useMultiInvoicePayment({
-    invoices: customerInvoices,
+    invoices: payableDocuments,
     groupMembers: multiMembers,
     customerId: String(localDoc?.customerId || ''),
     customerName: multiMembers[0]?.name || '',
@@ -1031,9 +1039,12 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     suggestedReceiptNumber,
     canTypeReceiptNumber,
     numberBlocked: Boolean(receiptAvailability.active && !receiptAvailability.data?.available),
-    onDone: (ok) => { onRefresh(); if (ok) closePaymentForm(); },
+    onDone: (ok) => {
+      void queryClient.invalidateQueries({ queryKey: ['sales', 'payment-eligible-debit-notes', user?.tenantId] });
+      onRefresh(); if (ok) closePaymentForm();
+    },
   });
-  const multiActive = multi.selectedIds.length >= 2;
+  const multiActive = multi.active;
   useEffect(() => { multi.reset(); },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [isCreating, localDoc?.paymentTarget, localDoc?.customerGroupKey, localDoc?.customerId]);
@@ -1042,7 +1053,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     const lineAmount = Number(firstLine?.amount || 0);
     if (multiActive) {
       const remaining = multi.selectedIds.filter((id) => id !== invoice.id);
-      if (!checked && remaining.length === 1) {
+      if (!checked && remaining.length === 1 && customerInvoices.some((item) => item.id === remaining[0])) {
         // Al volver a una sola factura se conserva el total que el usuario había escrito.
         const keep = multi.totalTyped && Number(multi.total) > 0 ? { amount: Number(multi.total), currency: (String(multi.payCurrency).toUpperCase() === 'USD' ? 'USD' : 'NIO') as 'USD' | 'NIO' } : null;
         const currency = String(multi.payCurrency).toUpperCase() === 'USD' ? 'USD' as const : 'NIO' as const;
@@ -1056,6 +1067,14 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     }
     const current = String(localDoc?.invoiceId || '');
     if (!checked) { setPaymentDocument('invoice', ''); return; }
+    // Una nota de débito siempre pasa al recibo por documentos, sola o junto a la factura ya marcada.
+    if (debitNoteDocuments.some((item) => item.id === invoice.id)) {
+      const first = customerInvoices.find((item) => item.id === current);
+      const typedNow = lineAmount > 0 && Math.abs(lineAmount - Number(localDoc?.amount || 0)) > 0.005;
+      multi.start(first ? [first, invoice] : [invoice], typedNow ? { amount: lineAmount, currency: String(firstLine?.currency || ''), method: String(firstLine?.method || ''), reference: String(firstLine?.reference || '') } : undefined, firstLine ? { method: String(firstLine.method || ''), bankAccountId: firstLine.bankAccountId, reference: String(firstLine.reference || ''), currency: String(firstLine.currency || '') } : undefined);
+      setPaymentDocument('invoice', '');
+      return;
+    }
     if (current && current !== invoice.id) {
       const first = customerInvoices.find((item) => item.id === current);
       if (first) {
@@ -1121,7 +1140,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       const remissions = (row.remisionNumbers || []).filter(Boolean);
       return (
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : favorTerms().Term)}</span>
+          <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : favorTerms().Term)}</span>
           {(documentNumber || (row as any).receiptInvoices || row.balanceApplicationType !== 'GENERAL_BALANCE') && paymentReference && <span className="text-[10px] text-muted-foreground">Ref. {paymentReference} · {methodText}</span>}
           {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {voidedOriginalAmount(row) > 0 ? <span className="text-muted-foreground">{formatCurrencyAmount(voidedOriginalAmount(row), row.currency || baseCurrency)}</span> : formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
           {remissions.length > 0 && <span className="max-w-[220px] whitespace-normal break-words text-[10px] text-muted-foreground">Remisión: {remissions.join(', ')}</span>}
@@ -1135,13 +1154,14 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           const advance = Number((row as any).receiptAdvance || 0);
           return (
             <div className="flex min-w-0 flex-col gap-1">
-              <CompactDocumentList title={receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'documentos' : 'facturas'} items={receiptInvoices.map((item) => ({ key: `${item.kind}:${item.number}`, label: item.number, detail: <><b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</> }))} />
+              <CompactDocumentList title={receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'documentos' : 'facturas'} items={receiptInvoices.map((item) => ({ key: `${item.kind}:${item.number}`, label: item.number, detail: <><b>{item.kind === 'DEBIT_NOTE' ? 'Nota de débito' : item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</> }))} />
               {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
         }
         if (isLoanPayment(row)) return <Badge variant="secondary">Préstamo</Badge>;
         if (row.creditNote?.number) return <Badge className="border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">Crédito</Badge>;
+        if (row.debitNoteNumber) return <Badge className="border-none bg-amber-500/10 px-2 py-0.5 text-[9px] font-black text-amber-700">Nota de débito</Badge>;
         if (!row.invoice?.number) return row.balanceApplicationType === 'GENERAL_BALANCE'
           ? <span className="text-xs text-muted-foreground">Saldo general</span>
           : Number(row.amount) > 0
@@ -1344,14 +1364,17 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
             <Card className="rounded-2xl border-border/50" data-tour="sales-form-invoices">
               <CardContent className="space-y-3 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Facturas pendientes</p>
+                  <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">{debitNoteDocuments.length ? 'Facturas y notas de débito pendientes' : 'Facturas pendientes'}</p>
                   <Badge variant="outline" className="text-[10px] font-black uppercase tracking-widest">{multiActive ? `${multi.selectedIds.length} marcadas · un solo recibo` : localDoc.invoiceId ? '1 marcada' : 'Sin marcar'}</Badge>
                 </div>
-                {paymentInvoicesQuery.isLoading
+                {paymentInvoicesQuery.isLoading || paymentDebitNotesQuery.isLoading
                   ? <p className="text-xs text-muted-foreground">Buscando facturas pendientes…</p>
                   : paymentInvoicesQuery.isError
                     ? <p role="alert" className="text-xs text-destructive">No se pudieron cargar los saldos pendientes.</p>
-                    : <InvoicePickList m={multi} invoices={customerInvoices} singleId={String(localDoc.invoiceId || '')} onToggle={togglePickedInvoice} showSede={Boolean(selectedSedeGroup && selectedSedeGroup.length > 1)} />}
+                    : <>
+                      {paymentDebitNotesQuery.isError && <p role="alert" className="text-xs text-destructive">No se pudieron cargar las notas de débito pendientes.</p>}
+                      <InvoicePickList m={multi} invoices={payableDocuments} singleId={String(localDoc.invoiceId || '')} onToggle={togglePickedInvoice} showSede={Boolean(selectedSedeGroup && selectedSedeGroup.length > 1)} />
+                    </>}
               </CardContent>
             </Card>
           )}
@@ -1499,7 +1522,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
         </div>
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-5" data-testid="payment-method-counts">
           {([['UNAPPLIED', 'Pendientes por aplicar', null], ['METHOD_TRANSFER', 'Transferencias', 'TRANSFER'], ['METHOD_CHECK', 'Cheques (CK)', 'CHECK'], ['METHOD_CARD', 'Tarjeta', 'CARD'], ['METHOD_CASH', 'Efectivo', 'CASH']] as const).map(([source, title, method]) => {
-            const count = !summaryAvailable ? '—' : method ? Number(paymentMethodCounts[method] || 0) : hasColumnValueFilters ? fallbackFilteredSummaryRows.filter((payment) => !payment.invoiceId && !payment.creditNoteId).length : Number(summaryData?.unapplied?.count || 0);
+            const count = !summaryAvailable ? '—' : method ? Number(paymentMethodCounts[method] || 0) : hasColumnValueFilters ? fallbackFilteredSummaryRows.filter((payment) => !payment.invoiceId && !payment.creditNoteId && !payment.debitNoteId).length : Number(summaryData?.unapplied?.count || 0);
             return <SalesKpiCard key={source} title={title} value={count} sub={method ? 'pagos' : 'sin factura ni crédito'} icon={method ? Wallet : Clock} color="text-primary" bg="bg-primary/10" active={paymentSource === source} onClick={() => onPaymentSourceChange(paymentSource === source ? 'ALL' : source)} />;
           })}
         </div>
@@ -1668,19 +1691,19 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               {detailPayment.receiptInvoices && (
                 <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'Documentos del recibo' : 'Facturas del recibo'}</p>
-                    <span className="text-[10px] font-black text-primary">{detailPayment.receiptInvoices.length} {detailPayment.receiptInvoices.some((item) => item.kind === 'CREDIT') ? 'documentos' : detailPayment.receiptInvoices.length === 1 ? 'factura' : 'facturas'}</span>
+                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{detailPayment.receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'Documentos del recibo' : 'Facturas del recibo'}</p>
+                    <span className="text-[10px] font-black text-primary">{detailPayment.receiptInvoices.length} {detailPayment.receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'documentos' : detailPayment.receiptInvoices.length === 1 ? 'factura' : 'facturas'}</span>
                   </div>
                   <div className="space-y-2">
                     {detailPayment.receiptInvoices.map((item) => {
                       const children = (detailPayment.payments || []).filter((part) => item.paymentIds.includes(part.id));
                       const child = children[0];
                       const document = child && (receiptInvoice(child) || child.creditNote);
-                      const documentLabel = item.kind === 'INVOICE' ? 'la factura' : 'el crédito';
+                      const documentLabel = item.kind === 'INVOICE' ? 'la factura' : item.kind === 'DEBIT_NOTE' ? 'la nota de débito' : 'el crédito';
                       return (
                         <div key={`${item.kind}:${item.number}`} className="rounded-xl border border-border/50 bg-background/70 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                            <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.concept === 'CANCELA' ? `Cancela ${documentLabel}` : `Abona ${item.kind === 'INVOICE' ? 'a la factura' : 'al crédito'}`}</span></span>
+                            <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.kind === 'DEBIT_NOTE' ? 'Pago de nota de débito' : item.concept === 'CANCELA' ? `Cancela ${documentLabel}` : `Abona ${item.kind === 'INVOICE' ? 'a la factura' : 'al crédito'}`}</span></span>
                             <div className="shrink-0 text-right">
                               <span className="block text-[10px] text-muted-foreground">Monto aplicado en este recibo</span>
                               {Number(item.amount || 0) === 0 && children.some((part) => Number(part.cancelledAmount || 0) > 0)

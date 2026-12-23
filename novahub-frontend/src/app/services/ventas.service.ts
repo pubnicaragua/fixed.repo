@@ -646,6 +646,10 @@ export const paymentsService = {
     params: { customerId, ...(branchId ? { branchId } : {}) },
     signal,
   }),
+  getEligibleDebitNotes: (customerId: string, branchId?: string, signal?: AbortSignal) => api.get<Array<{ id: string; number: string; customerId: string; date: string; amount: number; currency: string; invoiceId: string | null }>>('/sales/payments/eligible-debit-notes', {
+    params: { customerId, ...(branchId ? { branchId } : {}) },
+    signal,
+  }),
   getEligibleInvoices: (customerId: string, branchId?: string, signal?: AbortSignal) => api.get<Invoice[]>('/sales/payments/eligible-invoices', {
     params: { customerId, ...(branchId ? { branchId } : {}) },
     signal,

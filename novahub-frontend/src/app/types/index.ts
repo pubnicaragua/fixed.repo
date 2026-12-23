@@ -720,6 +720,9 @@ export interface CustomerCreditInstallment {
 export type PaymentSourceFilter = 'ALL' | 'DOCUMENT' | 'INVOICE' | 'CREDIT' | 'LOAN' | 'GENERAL_BALANCE' | 'ADVANCE' | 'UNAPPLIED' | 'METHOD_TRANSFER' | 'METHOD_CHECK' | 'METHOD_CARD' | 'METHOD_CASH';
 
 export interface PaymentReceived {
+  /** Cobro de una nota de débito. */
+  debitNoteId?: string | null;
+  debitNoteNumber?: string | null;
   id: string;
   tenantId: string;
   number: string;
@@ -762,7 +765,7 @@ export interface PaymentReceived {
   paymentLabel?: string;
   receiptGroupId?: string | null;
   settlesInvoice?: boolean;
-  receiptInvoices?: Array<{ number: string; kind: 'INVOICE' | 'CREDIT'; concept: 'CANCELA' | 'ABONA'; amount: number; remissions: string[]; paymentIds: string[] }>;
+  receiptInvoices?: Array<{ number: string; kind: 'INVOICE' | 'CREDIT' | 'DEBIT_NOTE'; concept: 'CANCELA' | 'ABONA'; amount: number; remissions: string[]; paymentIds: string[] }>;
   receiptAdvance?: number;
   paymentCount?: number;
   isGroupedPayment?: boolean;
