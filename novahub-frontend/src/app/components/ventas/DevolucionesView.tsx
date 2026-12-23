@@ -12,7 +12,7 @@ import { EditableDataTable, ColumnDef } from '../ui/EditableDataTable';
 import { ViewLayoutSelect } from '../ui/ViewLayoutSelect';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
-import { invoicesService, salesReturnsService } from '../../services/ventas.service';
+import { invoicesService, paymentsService, salesReturnsService } from '../../services/ventas.service';
 import { toast } from '@/app/services/toast';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { cn } from '../ui/utils';
@@ -52,6 +52,8 @@ import { ReturnSourceInvoice } from './ReturnSourceInvoice';
 import { ApplyLossNoteDialog, isLossNote, LossNoteFields } from './LossNote';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { EditReturnNumberButton, useCanTypeReturnNumber } from './EditReturnNumberButton';
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 
 const toNonNegativeQuantity = (value: string | number, max?: number) => {
   const parsed = Number(value);
@@ -222,6 +224,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount } = useCurrency();
   const { user, canPerform } = useAuth();
   const canTypeReturnNumber = useCanTypeReturnNumber();
+  const [suggestedNumber, setSuggestedNumber] = useState('');
   const { themeConfig } = useTheme();
   const lossNotesEnabled = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
   const [applyingNote, setApplyingNote] = useState<SalesReturn | null>(null);
@@ -278,6 +281,22 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     localDocRef.current = nextDoc;
     setLocalDoc(nextDoc);
   };
+
+  // Número de la nota: el siguiente de la serie ya puesto, como en los recibos.
+  const numberAvailability = useDocumentNumberAvailability({ mode: 'create', kind: 'returns' }, localDoc?.number || '', isCreating && canTypeReturnNumber);
+  useEffect(() => {
+    if (!isCreating || !canTypeReturnNumber) return;
+    let alive = true;
+    void paymentsService.getDocumentNumbers()
+      .then((series) => {
+        const next = series.find((item) => item.prefix === 'DEV')?.nextNumber;
+        if (!alive || !next) return;
+        setSuggestedNumber(next);
+        setLocalDoc((current: any) => (current && !current.number ? { ...current, number: next } : current));
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [isCreating, canTypeReturnNumber]);
 
   useEffect(() => {
     localDocRef.current = localDoc;
@@ -830,8 +849,12 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                   {lossNotesEnabled && <option value="LOSS">Pérdida</option>}
                 </select>
               </label>}
-              {isCreating && canTypeReturnNumber && <label className="block text-[10px] text-muted-foreground">Número de la nota (opcional)
-                <Input value={localDoc?.number || ''} maxLength={30} placeholder="Automático" className="mt-1 h-10 text-xs font-bold text-foreground" onChange={(event) => setLocalDoc({ ...localDoc, number: event.target.value })} />
+              {isCreating && canTypeReturnNumber && <label className="block text-[10px] text-muted-foreground">Número de la nota
+                <Input value={localDoc?.number || ''} maxLength={30} placeholder={suggestedNumber || 'Automático'} aria-label="Número de la nota" className="mt-1 h-10 font-mono text-xs font-bold uppercase text-foreground"
+                  onChange={(event) => setLocalDoc({ ...localDoc, number: event.target.value.toUpperCase().replace(/[^A-Z0-9/-]/g, '') })}
+                  onBlur={() => { if (!localDoc?.number && suggestedNumber) setLocalDoc({ ...localDoc, number: suggestedNumber }); }} />
+                <NumberAvailabilityFeedback check={numberAvailability} hideAvailable />
+                {suggestedNumber && <span className="mt-1 block">Siguiente: <strong className="font-mono text-foreground">{suggestedNumber}</strong></span>}
               </label>}
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div><p className="text-[10px] text-muted-foreground mb-1">Cliente</p>

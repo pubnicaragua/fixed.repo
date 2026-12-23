@@ -21,12 +21,12 @@ interface NumberAvailability {
   record: NumberedDocumentInfo | null;
 }
 
-export type NumberCheck = { mode: 'edit' | 'create'; kind: 'invoices' | 'payments'; id?: string; reservationId?: string } | { mode: 'settings'; type: string; id?: string } | { mode: 'unify'; ids: string[] } | { mode: 'debit-note' } | { mode: 'reference' };
+export type NumberCheck = { mode: 'edit' | 'create'; kind: 'invoices' | 'payments' | 'returns'; id?: string; reservationId?: string } | { mode: 'settings'; type: string; id?: string } | { mode: 'unify'; ids: string[] } | { mode: 'debit-note' } | { mode: 'reference' };
 
 export function useDocumentNumberAvailability(check: NumberCheck, input: string, enabled = true) {
   const number = input.trim().toUpperCase();
   const endpoint = check.mode === 'reference' ? '/sales/payments/reference-availability' : check.mode === 'debit-note' ? '/customer-debit-notes/number-availability' : check.mode === 'settings' ? '/sales/numbering/availability' : check.mode === 'unify' ? '/sales/payments/unify-number-availability' : check.mode === 'edit'
-    ? `/sales/${check.kind}/${check.id}/number-availability` : check.kind === 'payments' ? '/sales/payments/number-availability' : `/sales/invoices/check-number/${encodeURIComponent(number)}`;
+    ? `/sales/${check.kind}/${check.id}/number-availability` : check.kind === 'payments' ? '/sales/payments/number-availability' : check.kind === 'returns' ? '/sales/returns/number-availability' : `/sales/invoices/check-number/${encodeURIComponent(number)}`;
   const params = check.mode === 'reference' ? { reference: input.trim() } : check.mode === 'debit-note' ? { number } : check.mode === 'settings' ? { number, type: check.type, id: check.id } : check.mode === 'unify' ? { number, ids: check.ids.join(',') } : check.mode === 'edit'
     ? { number } : { number, reservationId: check.reservationId };
   const key = JSON.stringify([endpoint, params, number]);
