@@ -17,6 +17,7 @@ import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { getApiErrorMessage } from '../../services/api';
 import { reconciliationsService, type CreateReconciliationPayload, type Reconciliation, type ReconciliationMode } from '../../services/ventas.service';
 import { favorTerms } from '../../utils/favorTerminology';
+import { resolveAdvanceUses, type AdvanceUseMode } from '../../utils/reconciliationUses';
 import { CustomerCouponRow } from './CustomerCouponRow';
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -53,6 +54,8 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
   const [advances, setAdvances] = useState<Record<string, string>>({});
   // Saldos cuyo monto se está escribiendo en la moneda base: guarda lo digitado; en `advances` queda el equivalente en la moneda del saldo.
   const [typedBase, setTypedBase] = useState<Record<string, string>>({});
+  // Cómo se usa cada anticipo marcado; sin elegir nada es «Completo».
+  const [useModes, setUseModes] = useState<Record<string, AdvanceUseMode>>({});
   const [otherUse, setOtherUse] = useState<string | null>(null);
   const [targets, setTargets] = useState<Record<string, TargetState>>({});
   const [saving, setSaving] = useState(false);
@@ -75,29 +78,21 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     retry: 2,
   });
 
-  const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setTypedBase({}); setOtherUse(null); setTargets({}); setAdvanceSearch(''); setInvoiceSearch(''); idempotencyKey.current = crypto.randomUUID(); };
+  const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setTypedBase({}); setUseModes({}); setOtherUse(null); setTargets({}); setAdvanceSearch(''); setInvoiceSearch(''); idempotencyKey.current = crypto.randomUUID(); };
 
   const toBase = (amount: number, currency: string, rate: number) => round2(toBaseAmount(amount, currency as any, rate));
 
   const fromBase = (amount: number, currency: string, rate: number) => round2(currency === 'USD' ? amount / rate : amount * rate);
+  // Para «El resto»: el centavo más cercano; solo sube uno si la factura quedaría corta.
+  const coverFromBase = (base: number, currency: string, rate: number) => {
+    const near = currency === baseCurrency ? round2(base) : fromBase(base, currency, rate);
+    return toBase(near, currency, rate) >= base - 0.01 ? near : round2(near + 0.01);
+  };
   const forgetTypedBase = (id: string) => setTypedBase((current) => { const next = { ...current }; delete next[id]; return next; });
 
   const summary = useMemo(() => {
-    if (!data) return { originsBase: 0, targetsBase: 0, valid: false, problems: [] as string[], originCurrencies: new Set<string>(), targetCurrencies: new Set<string>() };
+    if (!data) return { uses: {} as Record<string, number>, originsBase: 0, targetsBase: 0, valid: false, problems: [] as string[], originCurrencies: new Set<string>(), targetCurrencies: new Set<string>() };
     const problems: string[] = [];
-    let originsBase = 0;
-    const originCurrencies = new Set<string>();
-    for (const advance of data.advances) {
-      if (advances[advance.id] === undefined) continue;
-      const use = Number(advances[advance.id]);
-      if (!(use > 0) || use > advance.available + 0.005) problems.push(`Monto inválido en el ${favorTerms().term} ${advance.number}.`);
-      else { originsBase += toBase(use, advance.currency, advance.exchangeRate); originCurrencies.add(advance.currency); }
-    }
-    if (otherUse !== null) {
-      const use = Number(otherUse);
-      if (!(use > 0) || use > data.otherFavor.availableBase + 0.005) problems.push('Monto inválido en devoluciones / saldo de apertura.');
-      else { originsBase += use; originCurrencies.add(data.baseCurrency); }
-    }
     let targetsBase = 0;
     const targetCurrencies = new Set<string>();
     for (const invoice of data.invoices) {
@@ -107,14 +102,33 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
       if (!(amount > 0) || amount > invoice.balance + 0.005) problems.push(`Monto inválido en la factura ${invoice.number}.`);
       else { targetsBase += toBase(amount, invoice.currency, invoice.exchangeRate); targetCurrencies.add(invoice.currency); }
     }
+    let originsBase = 0;
+    const originCurrencies = new Set<string>();
+    const selected = Object.keys(advances).flatMap((id) => data.advances.filter((advance) => advance.id === id));
+    const uses = resolveAdvanceUses(selected.map((advance) => ({
+      id: advance.id, available: advance.available, mode: useModes[advance.id] || 'FULL', typed: Number(advances[advance.id]),
+      toBase: (amount: number) => toBase(amount, advance.currency, advance.exchangeRate),
+      fromBase: (base: number) => coverFromBase(base, advance.currency, advance.exchangeRate),
+    })), targetsBase, otherUse !== null ? Number(otherUse) || 0 : 0);
+    for (const advance of selected) {
+      const use = uses[advance.id];
+      if (useModes[advance.id] === 'REST' && use === 0) continue;
+      if (!(use > 0) || use > advance.available + 0.005) problems.push(`Monto inválido en el ${favorTerms().term} ${advance.number}.`);
+      else { originsBase += toBase(use, advance.currency, advance.exchangeRate); originCurrencies.add(advance.currency); }
+    }
+    if (otherUse !== null) {
+      const use = Number(otherUse);
+      if (!(use > 0) || use > data.otherFavor.availableBase + 0.005) problems.push('Monto inválido en devoluciones / saldo de apertura.');
+      else { originsBase += use; originCurrencies.add(data.baseCurrency); }
+    }
     const maxRate = Math.max(1, ...data.advances.map((advance) => advance.exchangeRate), ...data.invoices.map((invoice) => invoice.exchangeRate));
     const tolerance = 0.01 + 0.005 * maxRate;
     if (!originCurrencies.size) problems.push('Selecciona al menos un ' + favorTerms().term + '.');
     if (!targetCurrencies.size) problems.push('Selecciona al menos una factura.');
     if (originsBase + tolerance < targetsBase) problems.push('Los saldos seleccionados no cubren el monto a aplicar.');
     if (!allowCross && new Set([...originCurrencies, ...targetCurrencies]).size > 1) problems.push('La empresa no permite conciliar entre monedas distintas.');
-    return { originsBase: round2(originsBase), targetsBase: round2(targetsBase), valid: problems.length === 0, problems, originCurrencies, targetCurrencies };
-  }, [data, advances, otherUse, targets, allowCross, toBaseAmount]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { uses, originsBase: round2(originsBase), targetsBase: round2(targetsBase), valid: problems.length === 0, problems, originCurrencies, targetCurrencies };
+  }, [data, advances, useModes, otherUse, targets, allowCross, toBaseAmount]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async () => {
     if (!data || !summary.valid || saving) return;
@@ -123,10 +137,15 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
       date: new Date(`${date}T12:00:00`).toISOString(),
       notes: notes.trim() || undefined,
       branchId: selectedBranchId || undefined,
-      origins: [
-        ...data.advances.filter((advance) => advances[advance.id] !== undefined).map((advance) => ({ type: 'ADVANCE' as const, paymentId: advance.id, amount: round2(Number(advances[advance.id])) })),
-        ...(otherUse !== null ? [{ type: 'OTHER_FAVOR' as const, amount: round2(Number(otherUse)) }] : []),
-      ],
+      origins: (() => {
+        const chosen = Object.keys(advances).filter((id) => summary.uses[id] > 0);
+        const line = (id: string) => ({ type: 'ADVANCE' as const, paymentId: id, amount: round2(summary.uses[id]) });
+        return [
+          ...chosen.filter((id) => useModes[id] !== 'REST').map(line),
+          ...(otherUse !== null ? [{ type: 'OTHER_FAVOR' as const, amount: round2(Number(otherUse)) }] : []),
+          ...chosen.filter((id) => useModes[id] === 'REST').map(line),
+        ];
+      })(),
       targets: data.invoices.filter((invoice) => targets[invoice.id]).map((invoice) => ({
         invoiceId: invoice.id, mode: targets[invoice.id].mode,
         ...(targets[invoice.id].mode === 'PARTIAL' ? { amount: round2(Number(targets[invoice.id].amount)) } : {}),
@@ -160,37 +179,51 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     const checked = advances[advance.id] !== undefined;
     return (
       <div key={advance.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${checked ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
-        <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; forgetTypedBase(advance.id); return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
+        <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; forgetTypedBase(advance.id); setUseModes((modes) => { const rest = { ...modes }; delete rest[advance.id]; return rest; }); return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">{favorTerms().Term}</Badge></p>
           <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data!.baseCurrency && ` (${formatExplicitAmount(toBase(advance.available, advance.currency, advance.exchangeRate), data!.baseCurrency as any)}) · tasa ${advance.exchangeRate}`}</p>
         </div>
         {checked && (() => {
           const foreign = advance.currency !== data!.baseCurrency;
+          const mode = useModes[advance.id] || 'FULL';
           const inBase = foreign && typedBase[advance.id] !== undefined;
-          const used = Number(advances[advance.id]) || 0;
-          const usedBase = toBase(used, advance.currency, advance.exchangeRate);
+          const used = summary.uses[advance.id] || 0;
+          const money = (amount: number) => formatExplicitAmount(amount, advance.currency as any);
           return (
-            <div className="flex flex-col items-end gap-1">
-              <div className="flex items-center gap-2 text-xs font-bold">Usar
-                <Input type="number" min="0" step="0.01" value={inBase ? typedBase[advance.id] : advances[advance.id]} onChange={(event) => {
-                  const value = event.target.value;
-                  if (inBase) setTypedBase((current) => ({ ...current, [advance.id]: value }));
-                  setAdvances((current) => ({ ...current, [advance.id]: inBase && value !== '' ? String(fromBase(Number(value), advance.currency, advance.exchangeRate)) : value }));
-                }} className="h-9 w-40 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
-                {foreign ? (
-                  <select value={inBase ? data!.baseCurrency : advance.currency} onChange={(event) => {
-                    if (event.target.value === advance.currency) forgetTypedBase(advance.id);
-                    else setTypedBase((current) => ({ ...current, [advance.id]: String(usedBase) }));
-                  }} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Moneda del monto del ${favorTerms().term} ${advance.number}`}>
-                    <option value={advance.currency}>{advance.currency}</option>
-                    <option value={data!.baseCurrency}>{data!.baseCurrency}</option>
-                  </select>
-                ) : <span className="text-muted-foreground">{advance.currency}</span>}
+            <div className="flex min-w-0 max-w-full flex-col items-end gap-1">
+              <div className="flex flex-wrap items-center justify-end gap-2 text-xs font-bold">Usar
+                <select value={mode} onChange={(event) => {
+                  const next = event.target.value as AdvanceUseMode;
+                  // Al pasar a «Monto» se parte de lo que se estaba usando.
+                  if (next === 'AMOUNT') { forgetTypedBase(advance.id); setAdvances((current) => ({ ...current, [advance.id]: String(used || advance.available) })); }
+                  setUseModes((current) => ({ ...current, [advance.id]: next }));
+                }} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Cómo usar el ${favorTerms().term} ${advance.number}`}>
+                  <option value="FULL">Completo</option>
+                  <option value="REST">El resto</option>
+                  <option value="AMOUNT">Monto</option>
+                </select>
+                {mode === 'AMOUNT' && (<>
+                  <Input type="number" min="0" step="0.01" value={inBase ? typedBase[advance.id] : advances[advance.id]} onChange={(event) => {
+                    const value = event.target.value;
+                    if (inBase) setTypedBase((current) => ({ ...current, [advance.id]: value }));
+                    setAdvances((current) => ({ ...current, [advance.id]: inBase && value !== '' ? String(fromBase(Number(value), advance.currency, advance.exchangeRate)) : value }));
+                  }} className="h-9 w-40 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
+                  {foreign ? (
+                    <select value={inBase ? data!.baseCurrency : advance.currency} onChange={(event) => {
+                      if (event.target.value === advance.currency) forgetTypedBase(advance.id);
+                      else setTypedBase((current) => ({ ...current, [advance.id]: String(toBase(used, advance.currency, advance.exchangeRate)) }));
+                    }} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Moneda del monto del ${favorTerms().term} ${advance.number}`}>
+                      <option value={advance.currency}>{advance.currency}</option>
+                      <option value={data!.baseCurrency}>{data!.baseCurrency}</option>
+                    </select>
+                  ) : <span className="text-muted-foreground">{advance.currency}</span>}
+                </>)}
               </div>
-              {foreign && <p className="text-xs font-bold tabular-nums text-primary" data-testid="advance-equivalent">{inBase
-                ? `Equivale a ${formatExplicitAmount(used, advance.currency as any)} (${formatExplicitAmount(usedBase, data!.baseCurrency as any)})`
-                : `Equivale a ${formatExplicitAmount(usedBase, data!.baseCurrency as any)}`}</p>}
+              <p className="text-right text-xs font-bold tabular-nums text-primary" data-testid="advance-use">{mode === 'REST' && used === 0
+                ? (summary.targetsBase > 0 ? 'No hace falta: las facturas ya están cubiertas' : 'Marca las facturas para calcular el resto')
+                : <>Se usa {money(used)}{foreign && ` (${formatExplicitAmount(toBase(used, advance.currency, advance.exchangeRate), data!.baseCurrency as any)})`}</>}</p>
+              <p className="text-right text-[11px] tabular-nums text-muted-foreground">Le quedan {money(Math.max(0, round2(advance.available - used)))}</p>
             </div>
           );
         })()}
