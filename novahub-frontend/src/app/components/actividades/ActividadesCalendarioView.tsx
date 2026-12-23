@@ -45,7 +45,11 @@ import { ActivityViewHeader } from './ActivityViewHeader';
 import { CalendarTimeGrid, type CalItem } from './CalendarTimeGrid';
 import { formatWorked } from './calendarLayout';
 import { ScheduleTaskDialog, type ScheduleDraft } from './ScheduleTaskDialog';
-import { scheduledRange } from './taskSchedule';
+import { SCHEDULE_FIELD, scheduledRange, scheduleText } from './taskSchedule';
+import { canEditTaskContent } from './taskTrace';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+import { eventsService, tasksService } from '../../services/actividades.service';
+import { toast } from '@/app/services/toast';
 import { SalesKpiCard } from '../ventas/SalesKpiCard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { usersService } from '../../services/users.service';
@@ -67,6 +71,9 @@ interface ActividadesCalendarioViewProps {
   canCreateTask?: boolean;
   canEditTask?: boolean;
   currentUserId?: string;
+  isAdmin?: boolean;
+  canEditEvent?: boolean;
+  canEditMeeting?: boolean;
 }
 
 type ViewMode = 'month' | 'week' | 'day' | 'agenda';
@@ -91,7 +98,12 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
   canCreateTask = false,
   canEditTask = false,
   currentUserId,
+  isAdmin = false,
+  canEditEvent = false,
+  canEditMeeting = false,
 }) => {
+  const [pendingMove, setPendingMove] = useState<{ item: CalItem; start: Date } | null>(null);
+  const [savingMove, setSavingMove] = useState(false);
   const [scheduleDraft, setScheduleDraft] = useState<ScheduleDraft | null>(null);
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [selectedDay, setSelectedDay] = useState<Date>(new Date());
@@ -231,6 +243,43 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
     const minutes = Math.min(22 * 60, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30);
     const start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, minutes);
     setScheduleDraft({ start, end: new Date(start.getTime() + 60 * 60_000) });
+  };
+  /** Lo terminado, lo cancelado y el trabajo ya registrado son historia: no se mueven. */
+  const canMove = (item: CalItem) => {
+    if (item.kind === 'work' || ['COMPLETED', 'CANCELLED'].includes(String(item.status || '').toUpperCase())) return false;
+    if (item.kind === 'event') return canEditEvent;
+    if (item.kind === 'meeting') return canEditMeeting;
+    return canEditTask && canEditTaskContent(item.raw, { id: currentUserId ?? null, isAdmin, canEdit: canEditTask });
+  };
+  const durationOf = (item: CalItem) => Math.max(0, item.end.getTime() - item.start.getTime());
+  const confirmMove = async () => {
+    if (!pendingMove) return;
+    const { item, start } = pendingMove;
+    const end = new Date(start.getTime() + durationOf(item));
+    setSavingMove(true);
+    try {
+      if (item.kind === 'event' || item.kind === 'meeting') {
+        await eventsService.update(item.id, { startDate: start.toISOString(), ...(item.raw?.endDate ? { endDate: end.toISOString() } : {}) } as any);
+      } else {
+        await tasksService.update(item.id, {
+          dueDate: end.toISOString(),
+          ...(item.scheduled ? { customFields: { ...(item.raw?.customFields || {}), [SCHEDULE_FIELD]: scheduleText(start, end) } } : {}),
+        } as any);
+      }
+      toast.success('Fecha actualizada');
+      setPendingMove(null);
+      onRefresh?.();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error?.message || 'No se pudo cambiar la fecha');
+    } finally {
+      setSavingMove(false);
+    }
+  };
+  /** En la vista de mes se suelta sobre un día y conserva su hora. */
+  const dropOnDay = (key: string, day: Date) => {
+    const item = allItems.find((entry) => `${entry.kind}-${entry.id}` === key);
+    if (!item || !canMove(item) || isSameDay(item.start, day)) return;
+    setPendingMove({ item, start: new Date(day.getFullYear(), day.getMonth(), day.getDate(), item.start.getHours(), item.start.getMinutes()) });
   };
   const goToToday = () => {
     const today = new Date();
@@ -388,6 +437,8 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
             days={gridDays}
             items={allItems}
             onOpen={handleOpenItem}
+            canMove={canMove}
+            onMove={(item, start) => setPendingMove({ item, start })}
             onCreateRange={canCreateTask ? (start, end) => setScheduleDraft({ start, end }) : undefined}
             onSelectDay={(day) => { setCurrentDate(day); setSelectedDay(day); setViewMode('day'); }}
           />
@@ -418,6 +469,8 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
                     <div
                       key={day.toISOString()}
                       onClick={() => setSelectedDay(day)}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => { event.preventDefault(); dropOnDay(event.dataTransfer.getData('text/plain'), day); }}
                       onDoubleClick={() => { setCurrentDate(day); setViewMode('day'); }}
                       className={cn(
                         'group flex min-h-[85px] cursor-pointer flex-col justify-between rounded-2xl border p-1.5 transition-all sm:min-h-[105px] sm:p-2',
@@ -437,6 +490,8 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
                         {dayItems.slice(0, 3).map((act) => (
                           <div
                             key={`${act.kind}-${act.id}`}
+                            draggable={canMove(act)}
+                            onDragStart={(e) => e.dataTransfer.setData('text/plain', `${act.kind}-${act.id}`)}
                             onClick={(e) => { e.stopPropagation(); handleOpenItem(act); }}
                             className={cn(
                               'flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition-transform active:scale-95 sm:text-[11px]',
@@ -598,6 +653,25 @@ export const ActividadesCalendarioView: React.FC<ActividadesCalendarioViewProps>
           </Button>
         ) : undefined}
       />
+
+      <Dialog open={Boolean(pendingMove)} onOpenChange={(open) => { if (!open && !savingMove) setPendingMove(null); }}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-3xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 font-black tracking-tight"><CalendarIcon className="size-5 text-primary" /> Cambiar fecha</DialogTitle>
+          </DialogHeader>
+          {pendingMove && (
+            <div className="space-y-1 text-sm">
+              <p className="break-words font-bold">{pendingMove.item.title}</p>
+              <p className="text-muted-foreground">Antes: {format(pendingMove.item.start, "EEEE d 'de' MMMM, h:mm a", { locale: es })}</p>
+              <p className="font-semibold text-primary">Ahora: {format(pendingMove.start, "EEEE d 'de' MMMM, h:mm a", { locale: es })}</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" className="rounded-xl" onClick={() => setPendingMove(null)} disabled={savingMove}>Cancelar</Button>
+            <Button type="button" className="rounded-xl" onClick={() => void confirmMove()} disabled={savingMove}>{savingMove ? 'Moviendo…' : 'Mover'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ScheduleTaskDialog
         draft={scheduleDraft}

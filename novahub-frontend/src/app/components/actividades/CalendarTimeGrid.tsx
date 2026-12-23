@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { CheckCircle2, Flag, Video, CalendarDays, Hammer, ListTodo } from 'lucide-react';
 import { format, isSameDay, isToday } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -60,13 +60,30 @@ interface CalendarTimeGridProps {
   onSelectDay?: (day: Date) => void;
   /** Clic o arrastre sobre un hueco: entrega el tramo elegido. */
   onCreateRange?: (start: Date, end: Date) => void;
+  /** Arrastrar un bloque a otro día u hora. Solo se mueve lo que `canMove` permita. */
+  canMove?: (item: CalItem) => boolean;
+  onMove?: (item: CalItem, newStart: Date) => void;
+}
+
+interface Moving {
+  item: CalItem;
+  x: number;
+  y: number;
+  /** Distancia entre el inicio del elemento y el punto del que se agarró, en milisegundos. */
+  grab: number;
+  /** Destino mientras se arrastra; null hasta que el puntero se mueve lo suficiente. */
+  target: { day: number; start: Date } | null;
 }
 
 const SNAP_MINUTES = 15;
 const FREE_STRIP_PX = 22;
 
 /** Cuadrícula por hora y por día: lo agendado, lo que vence y el trabajo realmente registrado, cada cosa en su hora. */
-export function CalendarTimeGrid({ days, items, onOpen, onSelectDay, onCreateRange }: CalendarTimeGridProps) {
+export function CalendarTimeGrid({ days, items, onOpen, onSelectDay, onCreateRange, canMove, onMove }: CalendarTimeGridProps) {
+  const [moving, setMoving] = useState<Moving | null>(null);
+  const columnRefs = useRef<Array<HTMLDivElement | null>>([]);
+  /** Al soltar un arrastre el navegador también emite un clic: este aviso evita abrir el detalle. */
+  const justMoved = useRef(false);
   const [drag, setDrag] = useState<{ day: number; from: number; to: number } | null>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -87,6 +104,23 @@ export function CalendarTimeGrid({ days, items, onOpen, onSelectDay, onCreateRan
     return Math.min(endHour * 60, Math.max(startHour * 60, Math.floor(raw / SNAP_MINUTES) * SNAP_MINUTES));
   };
   const atMinutes = (day: Date, minutes: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, Math.min(minutes, 23 * 60 + 59));
+  /** Día y hora bajo el puntero; la columna se busca por posición porque el puntero queda capturado por el bloque. */
+  const pointAt = (x: number, y: number) => {
+    const dayIndex = columnRefs.current.slice(0, days.length).findIndex((column) => {
+      const rect = column?.getBoundingClientRect();
+      return Boolean(rect && x >= rect.left && x < rect.right);
+    });
+    if (dayIndex < 0) return null;
+    const top = columnRefs.current[dayIndex]!.getBoundingClientRect().top;
+    const minutes = startHour * 60 + ((y - top) / HOUR_HEIGHT) * 60;
+    const day = days[dayIndex];
+    return { day: dayIndex, time: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, Math.round(minutes)) };
+  };
+  const snapDate = (date: Date) => {
+    const step = SNAP_MINUTES * 60_000;
+    const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    return new Date(midnight + Math.round((date.getTime() - midnight) / step) * step);
+  };
   /** Con un clic se propone una hora; arrastrando, el tramo marcado. */
   const finishDrag = (day: Date, from: number, to: number) => {
     const first = Math.min(from, to);
@@ -140,6 +174,7 @@ export function CalendarTimeGrid({ days, items, onOpen, onSelectDay, onCreateRan
           {days.map((day, dayIndex) => (
             <div
               key={day.toISOString()}
+              ref={(node) => { columnRefs.current[dayIndex] = node; }}
               className={cn('relative min-w-0 select-none border-r border-border/30', isToday(day) && 'bg-primary/[0.03]', onCreateRange && 'cursor-cell')}
               style={{ height: totalHeight }}
               data-testid="calendar-day-column"
@@ -182,6 +217,17 @@ export function CalendarTimeGrid({ days, items, onOpen, onSelectDay, onCreateRan
                   <span className="h-px flex-1 bg-primary" />
                 </div>
               )}
+              {moving?.target?.day === dayIndex && (
+                <div
+                  className="pointer-events-none absolute inset-x-0.5 z-30 overflow-hidden rounded-md border-2 border-dashed border-primary bg-primary/15 px-1.5 text-[10px] font-bold text-primary"
+                  style={{
+                    top: ((moving.target.start.getHours() * 60 + moving.target.start.getMinutes()) / 60 - startHour) * HOUR_HEIGHT,
+                    height: Math.max(24, ((moving.item.end.getTime() - moving.item.start.getTime()) / 3_600_000) * HOUR_HEIGHT),
+                  }}
+                >
+                  <span className="block truncate">{format(moving.target.start, 'h:mm a')} · {moving.item.title}</span>
+                </div>
+              )}
               {placedByDay[dayIndex].map((placed) => {
                 const item = placed.item as CalItem;
                 const compact = placed.height < 34;
@@ -189,10 +235,37 @@ export function CalendarTimeGrid({ days, items, onOpen, onSelectDay, onCreateRan
                   <button
                     key={`${item.kind}-${item.id}-${placed.start.getTime()}`}
                     type="button"
-                    onClick={() => onOpen(item)}
+                    onClick={() => {
+                      if (justMoved.current) { justMoved.current = false; return; }
+                      onOpen(item);
+                    }}
+                    onPointerDown={(event) => {
+                      justMoved.current = false;
+                      // Con el dedo se desplaza la página; arrastrar es solo con ratón o lápiz.
+                      if (!onMove || !canMove?.(item) || event.button !== 0 || event.pointerType === 'touch') return;
+                      const point = pointAt(event.clientX, event.clientY);
+                      if (!point) return;
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      setMoving({ item, x: event.clientX, y: event.clientY, grab: point.time.getTime() - item.start.getTime(), target: null });
+                    }}
+                    onPointerMove={(event) => {
+                      if (!moving || (!moving.target && Math.hypot(event.clientX - moving.x, event.clientY - moving.y) < 5)) return;
+                      const point = pointAt(event.clientX, event.clientY);
+                      if (point) setMoving({ ...moving, target: { day: point.day, start: snapDate(new Date(point.time.getTime() - moving.grab)) } });
+                    }}
+                    onPointerUp={() => {
+                      if (!moving) return;
+                      setMoving(null);
+                      if (!moving.target) return;
+                      justMoved.current = true;
+                      if (moving.target.start.getTime() !== moving.item.start.getTime()) onMove?.(moving.item, moving.target.start);
+                    }}
+                    onPointerCancel={() => setMoving(null)}
                     title={`${item.scheduled ? 'Tarea' : kindLabel[item.kind]}: ${item.title} (${format(placed.start, 'h:mm a')}${item.kind === 'task-due' && !item.scheduled ? '' : ` – ${format(placed.end, 'h:mm a')}`})${item.subtitle ? ` · ${item.subtitle}` : ''}`}
                     className={cn(
                       'absolute z-10 min-w-0 overflow-hidden rounded-md border-l-4 px-1.5 py-0.5 text-left text-[10px] leading-tight shadow-xs transition-shadow hover:z-20 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary',
+                      onMove && canMove?.(item) && 'cursor-grab active:cursor-grabbing',
+                      moving?.target && moving.item === item && 'opacity-40',
                       kindStyle(item),
                     )}
                     style={{
