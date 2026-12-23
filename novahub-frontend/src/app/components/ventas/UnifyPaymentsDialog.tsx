@@ -37,7 +37,7 @@ export function UnifyPaymentsDialog({ open, onOpenChange, customers, onDone }: P
 
   const query = useQuery({
     queryKey: ['sales', 'unify-payments', customerId],
-    queryFn: () => paymentsService.getAll({ customerId, page: 1, pageSize: 100 } as any),
+    queryFn: () => paymentsService.getAll({ customerId, page: 1, pageSize: 100, excludeReconciliations: true } as any),
     enabled: open && Boolean(customerId),
   });
   const payments = useMemo(() => ((query.data as any)?.data || []).filter(isActive), [query.data]);

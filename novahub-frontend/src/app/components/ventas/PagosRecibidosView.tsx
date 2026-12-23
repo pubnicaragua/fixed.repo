@@ -563,7 +563,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       // Trae todas las páginas con búsqueda, fechas, sucursal y origen; luego aplica los filtros de columna.
       const all = await fetchAllReportPages<PaymentReceived>(
         (filters) => paymentsService.getAll(filters),
-        { pageSize: 5000, report: true, search: searchTerm, dateFrom, dateTo, branchId: selectedBranchId || undefined, paymentSource },
+        { pageSize: 5000, report: true, search: searchTerm, dateFrom, dateTo, branchId: selectedBranchId || undefined, paymentSource, excludeReconciliations: true },
       );
       const rows = colFilters.applyTo(groupReceivedPayments(all, baseCurrency, globalRate, toBaseAmount), filterGetters);
       if (rows.length === 0) { toast.info('No hay pagos para exportar con los filtros actuales.'); return; }
@@ -587,7 +587,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
     queryKey: ['sales', 'payments-kpi-filtered-rows', user?.tenantId, searchTerm, dateFrom, dateTo, selectedBranchId, paymentSource],
     queryFn: ({ signal }) => fetchAllReportPages<PaymentReceived>(
       (filters) => paymentsService.getAll(filters, signal),
-      { pageSize: 5000, report: true, search: searchTerm, dateFrom, dateTo, branchId: selectedBranchId || undefined, paymentSource },
+      { pageSize: 5000, report: true, search: searchTerm, dateFrom, dateTo, branchId: selectedBranchId || undefined, paymentSource, excludeReconciliations: true },
       signal,
     ),
     enabled: hasColumnValueFilters,

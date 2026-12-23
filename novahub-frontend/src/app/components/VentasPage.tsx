@@ -334,13 +334,13 @@ export function VentasPage({ activeSubModule, onSubModuleChange, isSidebarCollap
   });
   const paymentsQuery = useQuery({
     queryKey: ['sales', 'payments', tenantKey, paymentsPage.page, paymentsPage.pageSize, searchFor('pagos-recibidos'), paymentsDates.dateFrom, paymentsDates.dateTo, selectedBranchId, activePaymentSource],
-    queryFn: ({ signal }) => paymentsService.getAll({ page: paymentsPage.page, pageSize: paymentsPage.pageSize, search: searchFor('pagos-recibidos'), ...paymentsDates, ...branchFilter, paymentSource: activePaymentSource }, signal),
+    queryFn: ({ signal }) => paymentsService.getAll({ page: paymentsPage.page, pageSize: paymentsPage.pageSize, search: searchFor('pagos-recibidos'), ...paymentsDates, ...branchFilter, paymentSource: activePaymentSource, excludeReconciliations: true }, signal),
     enabled: canViewSalesSection('pagos-recibidos') && activeSection === 'pagos-recibidos',
     placeholderData: keepPreviousData,
   });
   const paymentsSummaryQuery = useQuery({
     queryKey: ['sales', 'payments-kpi-summary', tenantKey, searchFor('pagos-recibidos'), paymentsDates.dateFrom, paymentsDates.dateTo, selectedBranchId, activePaymentSource],
-    queryFn: ({ signal }) => paymentsService.getSummary({ search: searchFor('pagos-recibidos'), ...paymentsDates, ...branchFilter, paymentSource: activePaymentSource }, signal),
+    queryFn: ({ signal }) => paymentsService.getSummary({ search: searchFor('pagos-recibidos'), ...paymentsDates, ...branchFilter, paymentSource: activePaymentSource, excludeReconciliations: true }, signal),
     enabled: canViewSalesSection('pagos-recibidos') && activeSection === 'pagos-recibidos',
     staleTime: 30_000,
   });
