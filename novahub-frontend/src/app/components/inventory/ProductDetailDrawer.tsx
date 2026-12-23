@@ -100,6 +100,7 @@ type TabKey = 'general' | 'stock' | 'kardex' | 'series' | 'historial';
 
 const MOVEMENT_REFERENCE_LABELS: Record<string, string> = {
   PURCHASE_RECEIPT: 'Recepción de compra',
+  PURCHASE_ADJUSTMENT: 'Ajuste de orden de compra',
   SALE: 'Venta',
   SALE_RETURN: 'Devolución de venta',
   INVENTORY_ADJUSTMENT: 'Ajuste de inventario',

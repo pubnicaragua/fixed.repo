@@ -57,6 +57,7 @@ const TYPE_OPTIONS = [
 // muestran de forma legible: tipo en español + primeros 8 caracteres del id.
 const REFERENCE_TYPE_LABELS: Record<string, string> = {
   PURCHASE_RECEIPT: 'Recepción de compra',
+  PURCHASE_ADJUSTMENT: 'Ajuste de orden de compra',
   SALE: 'Venta',
   SALE_RETURN: 'Devolución de venta',
   INVENTORY_ADJUSTMENT: 'Ajuste de inventario',

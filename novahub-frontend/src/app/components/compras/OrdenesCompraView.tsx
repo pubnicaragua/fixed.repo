@@ -39,6 +39,7 @@ import { PriceUnlockDialog, PriceUnlockForm } from './PriceUnlock';
 import { SupplierOrderCodeField } from './SupplierOrderCodeField';
 import { SupplierReferenceFields } from './SupplierReferenceFields';
 import { LinkedSalesList } from './LinkedSalesList';
+import { PurchaseOrderAdjustDialog, PurchaseOrderRowActions, type PurchaseAdjustMode } from './PurchaseOrderAdjustDialog';
 import { generatePurchaseRecordPDF, generatePurchaseListPDF } from '../../utils/purchaseExports';
 import { PurchaseKpiCard } from './PurchaseKpiCard';
 import { KpiSummaryNotice } from '../ui/KpiSummaryNotice';
@@ -1070,6 +1071,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
   const { canPerform, user } = useAuth();
   const { units: measureUnits } = useProductCatalogOptions();
   const { data: cancellationRows } = useOrderCancellations('PURCHASE_ORDER');
+  const [adjusting, setAdjusting] = useState<{ orderId: string; mode: PurchaseAdjustMode; requestId?: string } | null>(null);
   const annulledOrderIds = new Set((cancellationRows || []).filter((row) => row.status === 'APPROVED').map((row) => row.documentId));
   // Función por empresa: amarra la compra con las ventas mediante el código de pedido que da el proveedor.
   const fuelTrace = useEnabledTenantFeatures().has('SALES_FUEL_TRACE_REPORT');
@@ -3704,7 +3706,7 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
           />}
           createAction={canPerform('PURCHASES_ORDERS', 'create') && <Button onClick={() => setEditingId('NEW')} className="h-10 gap-2 rounded-xl px-4 text-[10px] font-black uppercase tracking-widest"><Plus className="size-4" /> Nueva Orden</Button>}
         />
-        <EditableDataTable preferenceKey="purchases.orders" showColumnVisibility={false} applySavedColumnVisibility data={filteredData} columns={columns} onRowUpdate={handleUpdate} onRowClick={(row) => setPreviewOrder(row)} isLoading={loading || (productActive && productOrdersQuery.isFetching && !productOrdersQuery.data)} pagination={productActive ? undefined : pagination} showSelection={canPerform('PURCHASES_ORDERS', 'reject')} layoutMode={layoutMode === 'cards' ? 'cards' : 'responsive'} highlightedRowId={highlightedAlertId} bulkAction="cancel" showHorizontalControls actionsWidth="w-56" fitContent
+        <EditableDataTable preferenceKey="purchases.orders" showColumnVisibility={false} applySavedColumnVisibility data={filteredData} columns={columns} onRowUpdate={handleUpdate} onRowClick={(row) => setPreviewOrder(row)} isLoading={loading || (productActive && productOrdersQuery.isFetching && !productOrdersQuery.data)} pagination={productActive ? undefined : pagination} showSelection={canPerform('PURCHASES_ORDERS', 'reject')} layoutMode={layoutMode === 'cards' ? 'cards' : 'responsive'} highlightedRowId={highlightedAlertId} bulkAction="cancel" showHorizontalControls actionsWidth="w-64" fitContent
           onBulkDelete={canPerform('PURCHASES_ORDERS', 'reject') ? async (ids) => {
             const validIds = ids.map(String).filter((id) => {
               if (id.startsWith('new-')) return false;
@@ -3724,11 +3726,14 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
               {canPerform('PURCHASES_ORDERS', 'read') && canPerform('PURCHASES_ORDERS', 'approve') && isPurchaseOrderInProcess(row.status) && <Button type="button" title="Aprobar orden de compra" aria-label="Aprobar orden de compra" variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700" onClick={() => { setPreviewOrder(null); setPendingApproveOrder(row); }}><CheckCircle2 className="size-4" /></Button>}
               {canPerform('PURCHASES_ORDERS', 'edit') && PURCHASE_ORDER_ACTIONABLE_STATUSES.includes(normalizePurchaseOrderStatus(row.status)) && <Button title="Editar orden de compra" aria-label="Editar orden de compra" variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg hover:bg-primary/10 hover:text-primary" onClick={() => setEditingId(String(row.id))}><Pencil className="size-4" /></Button>}
               {canPerform('PURCHASES_ORDERS', 'read') && canPerform('PURCHASES_ORDERS', 'reject') && isPurchaseOrderInProcess(row.status) && <Button type="button" title="Rechazar orden de compra" aria-label="Rechazar orden de compra" variant="ghost" size="icon" className="size-8 shrink-0 rounded-lg text-rose-500 hover:bg-rose-500/10 hover:text-rose-600" onClick={() => { setPreviewOrder(null); setPendingCancelId(String(row.id)); setCancelReason(''); }}><Ban className="size-4" /></Button>}
+              {normalizePurchaseOrderStatus(row.status) === 'APPROVED' && <PurchaseOrderRowActions orderId={String(row.id)} orderNumber={String(row.number || '')} onOpen={(mode, requestId) => setAdjusting({ orderId: String(row.id), mode, requestId })} />}
             </div>
           )}
         />
 
         {renderOrderDetailPanel()}
+
+        {adjusting && <PurchaseOrderAdjustDialog key={`${adjusting.orderId}-${adjusting.mode}`} {...adjusting} products={productCatalog} suppliers={supplierCatalog} warehouses={warehouseCatalog} onClose={() => setAdjusting(null)} onDone={onRefresh} />}
 
         <ConfirmDialog
           open={Boolean(pendingCancelId || pendingBulkCancelIds.length > 0)}
