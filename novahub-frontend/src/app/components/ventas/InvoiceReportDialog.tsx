@@ -52,10 +52,14 @@ export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initi
     queryKey: ['sales', 'invoice-report-options', user?.clientTenantId || user?.tenantId],
     queryFn: ({ signal }) => invoicesService.getReportOptions(signal),
     enabled: open,
+    // La ventana queda montada: cada vez que se abre vuelve a pedir las listas.
+    staleTime: 0,
     refetchOnMount: 'always',
   });
   const customers = options.data?.customers || [];
   const products = options.data?.products || [];
+  // Un servidor sin actualizar responde sin la lista y además ignoraría el filtro: no es lo mismo que no tener productos.
+  const productsUnavailable = Boolean(options.data) && !options.data?.products;
   const byRoute = origins.length > 0 || destinations.length > 0;
 
   const filterLines = () => {
@@ -132,9 +136,10 @@ export function InvoiceReportDialog({ open, onOpenChange, initialDateFrom, initi
             <span className={LABEL_CLASS}>Productos</span>
             <MultiSelect
               options={products.map((product) => ({ value: product.id, label: product.name, description: product.code || undefined }))}
-              selected={productIds} onChange={setProductIds} disabled={busy}
-              placeholder="Todos los productos" searchPlaceholder="Buscar producto..." emptyMessage="No hay productos facturados."
+              selected={productIds} onChange={setProductIds} disabled={busy || productsUnavailable}
+              placeholder={productsUnavailable ? 'Filtro por producto no disponible todavía' : 'Todos los productos'} searchPlaceholder="Buscar producto..." emptyMessage="No hay productos facturados."
             />
+            {productsUnavailable && <p role="status" className="text-xs font-bold text-muted-foreground">El servidor aún no tiene la actualización de este filtro. Cierra y vuelve a abrir el reporte en unos minutos.</p>}
           </div>
           <div className="min-w-0 space-y-1.5">
             <span className={LABEL_CLASS}>Origen de la remisión</span>
