@@ -6,6 +6,8 @@ import { Card, CardContent } from '../ui/card';
 import { Input } from '../ui/input';
 import { customerDebitNotesService } from '../../services/customer-debit-notes.service';
 import type { PriceAdjustmentInput } from '../../types';
+import { NumberAvailabilityFeedback } from './DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../hooks/useDocumentNumberAvailability';
 
 /** Línea facturada con el valor (descuento e IVA incluidos) de toda su cantidad. */
 export interface PriceAdjustmentSource {
@@ -41,6 +43,7 @@ interface Props {
 export function PriceAdjustmentEditor({ lines, value, onChange, formatPrice, customerId, invoiceId, invoiceNumber, date, reason, canCreateDebitNote }: Props) {
   const [debitNumber, setDebitNumber] = useState('');
   const [saving, setSaving] = useState(false);
+  const numberCheck = useDocumentNumberAvailability({ mode: 'debit-note' }, debitNumber);
   const byId = new Map(value.map((entry) => [entry.invoiceItemId, entry]));
   const isLower = (line: PriceAdjustmentSource, entry?: PriceAdjustmentInput) => Boolean(entry) && entry!.newPrice < line.unitPrice;
   const increases = lines.filter((line) => (byId.get(line.invoiceItemId)?.newPrice ?? 0) > line.unitPrice);
@@ -119,8 +122,9 @@ export function PriceAdjustmentEditor({ lines, value, onChange, formatPrice, cus
               <label className="text-[10px] text-muted-foreground">Número de la nota de débito
                 <Input className="mt-1 h-8 w-44 text-xs" maxLength={30} value={debitNumber} onChange={(event) => setDebitNumber(event.target.value)} />
               </label>
-              <Button type="button" variant="outline" className="h-8 rounded-xl text-xs" disabled={saving} onClick={() => void createDebitNote()}>{saving ? 'Emitiendo…' : 'Emitir nota de débito'}</Button>
+              <Button type="button" variant="outline" className="h-8 rounded-xl text-xs" disabled={saving || numberCheck.data?.available === false} onClick={() => void createDebitNote()}>{saving ? 'Emitiendo…' : 'Emitir nota de débito'}</Button>
             </div>}
+            {canCreateDebitNote && <NumberAvailabilityFeedback check={numberCheck} hideAvailable />}
           </div>
         )}
       </CardContent>

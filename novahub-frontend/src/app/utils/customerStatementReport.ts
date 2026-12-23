@@ -1,3 +1,4 @@
+import { overdueDays } from './overdueDays';
 import { loadDebitNoteDocuments } from './debitNoteDocuments';
 import { previewExcelFile } from './filePreview';
 import { oldestFirst } from './reportOrder';
@@ -49,7 +50,7 @@ export function buildPendingRows(invoices: any[], payments: any[]): StatementRow
     .map((invoice: any): StatementRow => {
       const date = dayOnly(invoice.date); const due = dayOnly(invoice.dueDate) || date;
       const terms = Math.max(0, Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY));
-      const late = Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY));
+      const late = overdueDays(due);
       const total = Number(invoice.total || 0); const balance = Number(invoice.balance || 0);
       return { kind: 'invoice', receipts: receiptsByInvoice.get(invoice.id) || [], id: invoice.id, date, number: String(invoice.number || `Sin núm. ${invoice.salesOrder?.number || ''}`.trim()), order: String(invoice.salesOrder?.number || invoice.orderNumber || '0'), terms, due, total, paid: Math.max(0, total - balance), balance, late, currency: String(invoice.currency || 'NIO') };
     });
@@ -90,7 +91,7 @@ export async function loadCustomerStatementRows(customerId: string): Promise<Sta
     .map((invoice: any): StatementRow => {
       const date = dayOnly(invoice.date); const due = dayOnly(invoice.dueDate) || date;
       const terms = Math.max(0, Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / DAY));
-      const late = Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY));
+      const late = overdueDays(due);
       const total = Number(invoice.total || 0); const balance = Number(invoice.balance || 0);
       return { receipts: receiptsByInvoice.get(invoice.id) || [], id: invoice.id, date, number: String(invoice.number || ''), order: String(invoice.salesOrder?.number || invoice.orderNumber || '0'), terms, due, total, paid: Math.max(0, total - balance), balance, late, currency: String(invoice.currency || 'NIO') };
     })
@@ -166,7 +167,7 @@ export async function loadCustomerBilling(customerId: string): Promise<BillingRo
     .map((invoice): BillingRow => {
       const date = dayOnly(invoice.date); const due = dayOnly(invoice.dueDate) || date;
       const total = Number(invoice.total || 0); const balance = Math.max(0, Number(invoice.balance || 0));
-      const late = balance > 0.01 ? Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY)) : 0;
+      const late = balance > 0.01 ? overdueDays(due) : 0;
       const status = String(invoice.status || '').toUpperCase();
       return {
         id: invoice.id, date, number: String(invoice.number || ''), order: String(invoice.salesOrder?.number || invoice.orderNumber || '—'),

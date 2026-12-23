@@ -14,6 +14,8 @@ import { errorMessage } from '../../organizacion/organizacion.utils';
 import { customerDebitNotesService, type CustomerDebitNote } from '../../../services/customer-debit-notes.service';
 import { DINICO_FORMS_FEATURE, DinicoFormButton } from './DinicoFormButton';
 import { noteFormData } from './formData';
+import { NumberAvailabilityFeedback } from '../DocumentNumberAvailability';
+import { useDocumentNumberAvailability } from '../../../hooks/useDocumentNumberAvailability';
 import { RequestOrderCancellationButton } from '../../ui/OrderCancellation';
 import { formatCurrencyAmount } from '../../../utils/currency';
 
@@ -39,9 +41,10 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   // Con la nota pendiente de conciliación contable no se preguntan cuentas ni banco: contabilidad completa el asiento.
   const options = useTenantQuery(['customer-debit-notes-options'], (signal) => customerDebitNotesService.options(signal), { enabled: enabled && open });
   const bankOptional = options.data?.bankOptional === true;
+  const numberCheck = useDocumentNumberAvailability({ mode: 'debit-note' }, form.number, enabled && open);
   if (!enabled) return null;
   const total = Number(form.amount) || 0;
-  const ready = total > 0 && form.concept.trim() && form.number.trim();
+  const ready = total > 0 && form.concept.trim() && form.number.trim() && numberCheck.data?.available !== false;
   const printable = (note: Pick<CustomerDebitNote, 'number' | 'date' | 'concept' | 'amount' | 'currency'>) => noteFormData('debit', {
     number: note.number, date: String(note.date).slice(0, 10), currency: note.currency || invoice.currency || 'NIO', invoice: { number: invoice.number },
     items: [{ description: note.concept, quantity: 1, unitPrice: note.amount, total: note.amount }],
@@ -70,7 +73,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
           {canPerform('SALES_CREDIT_NOTES', 'create') && (
             <div className="space-y-2 rounded-xl border border-border/60 p-3">
               <div className="grid grid-cols-2 gap-2">
-                <label className="block text-xs font-semibold">Número de la nota<Input value={form.number} onChange={(event) => setForm({ ...form, number: event.target.value })} className="mt-1 h-9" placeholder={options.data?.nextNumber ? `Del talonario (sigue ${options.data.nextNumber})` : 'Del talonario'} /></label>
+                <div className="min-w-0 space-y-1"><label className="block text-xs font-semibold">Número de la nota<Input value={form.number} onChange={(event) => setForm({ ...form, number: event.target.value })} className="mt-1 h-9" placeholder={options.data?.nextNumber ? `Del talonario (sigue ${options.data.nextNumber})` : 'Del talonario'} /></label><NumberAvailabilityFeedback check={numberCheck} hideAvailable /></div>
                 <label className="block text-xs font-semibold">Fecha<DateField value={form.date} onChange={(date) => setForm({ ...form, date })} className="mt-1 h-9" placeholder="Fecha" title="Fecha" /></label>
                 <label className="col-span-2 block text-xs font-semibold">Concepto del cargo<Input value={form.concept} onChange={(event) => setForm({ ...form, concept: event.target.value })} className="mt-1 h-9" placeholder="Ej. Comisión por pago con tarjeta" /></label>
                 <label className="block text-xs font-semibold">Monto<Input type="number" min="0" step="0.01" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} className="mt-1 h-9"  currencyPrecision/></label>

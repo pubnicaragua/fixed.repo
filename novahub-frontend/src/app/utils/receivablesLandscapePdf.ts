@@ -1,3 +1,4 @@
+import { overdueDays } from './overdueDays';
 import { loadDebitNoteDocuments } from './debitNoteDocuments';
 import { resolvePdfLogo } from './export-utils';
 import { oldestFirst } from './reportOrder';
@@ -70,7 +71,7 @@ export async function downloadAllReceivablesPdf(input: { tenantName: string; ten
     const list = receiptsByInvoice.get(invoice.id) || [];
     group.lines.push({
       date, number: String(invoice.number || ''), remision: (invoice.remisionNumbers || []).join(', ') || '—', due,
-      late: Math.max(0, Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY)), total, paid: Math.max(0, total - balance), balance,
+      late: overdueDays(due), total, paid: Math.max(0, total - balance), balance,
       currency: String(invoice.currency || 'NIO'),
       receipts: list.length ? (list.length > 3 ? [`+${list.length - 3} recibos anteriores`, ...list.slice(-3)] : list).join('\n') : 'Sin abonos',
     });
@@ -183,7 +184,7 @@ export async function downloadAgingBalancesPdf(input: { tenantName: string; tena
     const rows = byCurrency.get(currency) || new Map<string, Row>();
     const row = rows.get(key) || { name, buckets: [0, 0, 0, 0, 0] };
     const due = dayOnly(invoice.dueDate) || dayOnly(invoice.date);
-    const late = Math.floor((today - Date.parse(`${due}T23:59:59`)) / DAY);
+    const late = overdueDays(due);
     const index = late <= 0 ? 0 : late <= 5 ? 1 : late <= 10 ? 2 : late <= 15 ? 3 : 4;
     row.buckets[index] += Number(invoice.balance || 0);
     rows.set(key, row); byCurrency.set(currency, rows);
