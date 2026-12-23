@@ -4,7 +4,7 @@ import { Download, Loader2, Printer } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { currencyName, downloadStatementExcel, groupStatementByCurrency, loadCustomerStatementRows, printStatementPdf, shortDate, statementMoney as money, type StatementRow as Row, loadCustomerLedger, downloadLedgerExcel, printLedgerPdf, ledgerPeriod } from '../../utils/customerStatementReport';
-import { closingDetail, filterLedger, filterLedgerDocs, filterLedgerProduct, type LedgerDocKind, type LedgerGroup, type LedgerProduct, LEDGER_PRODUCT_LABEL } from '../../utils/customerLedger';
+import { closingDetail, filterLedger, filterLedgerDocs, filterLedgerProduct, filterPendingRows, type LedgerDocKind, type LedgerGroup, type LedgerProduct, LEDGER_PRODUCT_LABEL } from '../../utils/customerLedger';
 import { favorTerms } from '../../utils/favorTerminology';
 
 /** Hasta esta fecha el saldo viene de la carga de saldos del sistema anterior; después, de facturas registradas en el ERP. */
@@ -31,7 +31,9 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
     return () => { live = false; };
   }, [customerId]);
 
-  const [full, setFull] = useState(true);
+  // «Solo pendientes» es un filtro más: se combina con fecha, documento y producto.
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const full = !pendingOnly;
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [ledger, setLedger] = useState<LedgerGroup[] | null>(null);
@@ -39,14 +41,17 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
 
   useEffect(() => { setLedger(null); setLedgerFailed(false); }, [customerId]);
   useEffect(() => {
-    if (!full || ledger) return;
+    if (ledger) return;
     let live = true;
     setLedgerFailed(false);
     loadCustomerLedger(customerId).then((next) => { if (live) setLedger(next); }).catch(() => { if (live) setLedgerFailed(true); });
     return () => { live = false; };
-  }, [customerId, full, ledger]);
+  }, [customerId, ledger]);
 
-  const groups = useMemo(() => groupStatementByCurrency(rows || []), [rows]);
+  // El combustible y el tipo de documento salen del historial: sin él no se pueden filtrar las pendientes.
+  const needsLedger = docKind !== 'all' || product !== 'all';
+  const pending = useMemo(() => (rows && (!needsLedger || ledger) ? filterPendingRows(rows, ledger || [], { from, to, kind: docKind, product }) : null), [rows, ledger, needsLedger, from, to, docKind, product]);
+  const groups = useMemo(() => groupStatementByCurrency(pending || []), [pending]);
 
   const shown = useMemo(() => filterLedgerDocs(filterLedger(filterLedgerProduct(ledger || [], product), from, to), docKind, docQuery), [ledger, from, to, docKind, docQuery, product]);
   const closings = useMemo(() => (to ? (ledger || []).map((group) => ({ currency: group.currency, to, ...closingDetail(group, to) })).filter((closing) => closing.pending.length || closing.advances) : []), [ledger, to]);
@@ -54,9 +59,11 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
 
   const docFilterActive = docKind !== 'all' || !!docQuery.trim() || product !== 'all';
   const period = ledgerPeriod(from, to) + (docFilterActive ? ` · ${DOC_KIND_LABEL[docKind]}${docQuery.trim() ? ` «${docQuery.trim()}»` : ''}${product !== 'all' ? ` · ${LEDGER_PRODUCT_LABEL[product]}` : ''}` : '');
-  const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, period, closings, branding) : downloadStatementExcel(customerName, customerDoc, rows || [], branding);
-  const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, period, closings, branding) : printStatementPdf(customerName, customerDoc, rows || [], branding);
-  const canExport = full ? !!shown.length : !!rows?.length;
+  const filtersActive = !!from || !!to || docFilterActive;
+  const pendingPeriod = `Solo pendientes${filtersActive ? ` · facturas: ${period}` : ''}`;
+  const downloadExcel = () => full ? downloadLedgerExcel(customerName, customerDoc, shown, period, closings, branding) : downloadStatementExcel(customerName, customerDoc, pending || [], branding, pendingPeriod);
+  const printPdf = () => full ? printLedgerPdf(customerName, customerDoc, shown, period, closings, branding) : printStatementPdf(customerName, customerDoc, pending || [], branding, pendingPeriod);
+  const canExport = full ? !!shown.length : !!pending?.length;
 
   return (
     <Card className="rounded-2xl border-border/60 bg-card p-5 shadow-sm">
@@ -66,21 +73,22 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
           <p className="text-xs text-muted-foreground">{full ? 'Todas las facturas y recibos, pagados incluidos, con saldo corrido.' : 'Facturas con saldo pendiente. Plazo y atraso se cuentan en días.'}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <div role="group" aria-label="Qué mostrar" className="flex gap-1">
-            <Button type="button" variant={full ? 'default' : 'outline'} size="sm" className="rounded-xl text-xs font-bold" aria-pressed={full} onClick={() => setFull(true)}>Todo</Button>
-            <Button type="button" variant={full ? 'outline' : 'default'} size="sm" className="rounded-xl text-xs font-bold" aria-pressed={!full} onClick={() => setFull(false)}>Solo pendientes</Button>
-          </div>
           <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs font-bold" disabled={!canExport} onClick={() => void downloadExcel()}><Download className="size-3.5" /> Excel</Button>
           <Button type="button" variant="outline" size="sm" className="gap-1.5 rounded-xl text-xs font-bold" disabled={!canExport} onClick={printPdf}><Printer className="size-3.5" /> Imprimir / PDF</Button>
         </div>
       </div>
-      {full && (
         <div className="mb-3 flex flex-wrap items-end gap-2 text-xs">
+          <label className="flex flex-col gap-1 font-bold">Estado
+            <select value={pendingOnly ? 'pending' : 'all'} onChange={(event) => { const only = event.target.value === 'pending'; setPendingOnly(only); if (only && (docKind === 'receipt' || docKind === 'adjustment')) setDocKind('all'); }} className="h-9 rounded-xl border border-border bg-background px-2 font-normal">
+              <option value="all">Todos</option>
+              <option value="pending">Solo pendientes</option>
+            </select>
+          </label>
           <label className="flex flex-col gap-1 font-bold">Desde<input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal" /></label>
           <label className="flex flex-col gap-1 font-bold">Hasta<input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal" /></label>
           <label className="flex flex-col gap-1 font-bold">Documento
             <select value={docKind} onChange={(event) => setDocKind(event.target.value as LedgerDocKind)} className="h-9 rounded-xl border border-border bg-background px-2 font-normal">
-              {(Object.keys(DOC_KIND_LABEL) as LedgerDocKind[]).map((kind) => <option key={kind} value={kind}>{DOC_KIND_LABEL[kind]}</option>)}
+              {(Object.keys(DOC_KIND_LABEL) as LedgerDocKind[]).map((kind) => <option key={kind} value={kind} disabled={pendingOnly && (kind === 'receipt' || kind === 'adjustment')}>{DOC_KIND_LABEL[kind]}</option>)}
             </select>
           </label>
           <label className="flex flex-col gap-1 font-bold">Producto
@@ -88,9 +96,8 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
               {(Object.keys(LEDGER_PRODUCT_LABEL) as LedgerProduct[]).map((key) => <option key={key} value={key}>{LEDGER_PRODUCT_LABEL[key]}</option>)}
             </select>
           </label>
-          {(from || to || docFilterActive) && <Button type="button" variant="ghost" size="sm" className="rounded-xl text-xs font-bold" onClick={() => { setFrom(''); setTo(''); setDocKind('all'); setDocQuery(''); setProduct('all'); }}>Quitar filtros</Button>}
+          {(filtersActive || pendingOnly) && <Button type="button" variant="ghost" size="sm" className="rounded-xl text-xs font-bold" onClick={() => { setFrom(''); setTo(''); setDocKind('all'); setDocQuery(''); setProduct('all'); setPendingOnly(false); }}>Quitar filtros</Button>}
         </div>
-      )}
       {full && ledger === null && !ledgerFailed && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando historial…</p>}
       {full && ledgerFailed && <p className="text-xs font-bold text-rose-600">No se pudo cargar el historial. Intente de nuevo.</p>}
       {full && ledger && !shown.length && <p className="text-xs text-muted-foreground">No hay facturas ni recibos{from || to || docFilterActive ? ' con esos filtros' : ''}.</p>}
@@ -151,9 +158,9 @@ export function CustomerStatementTab({ customerId, customerName, customerDoc, te
           </Table>
         </div>
       ))}
-      {!full && rows === null && !failed && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando estado de cuenta…</p>}
-      {!full && failed && <p className="text-xs font-bold text-rose-600">No se pudo cargar el estado de cuenta. Intente de nuevo.</p>}
-      {!full && rows && !rows.length && <p className="text-xs text-muted-foreground">Este cliente no tiene facturas con saldo pendiente.</p>}
+      {!full && pending === null && !failed && !(needsLedger && ledgerFailed) && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" /> Cargando estado de cuenta…</p>}
+      {!full && (failed || (needsLedger && ledgerFailed)) && <p className="text-xs font-bold text-rose-600">No se pudo cargar el estado de cuenta. Intente de nuevo.</p>}
+      {!full && pending && !pending.length && <p className="text-xs text-muted-foreground">{rows?.length ? 'No hay facturas pendientes con esos filtros.' : 'Este cliente no tiene facturas con saldo pendiente.'}</p>}
       {!full && groups.map(([currency, list]) => (
         <div key={currency} className="mb-5 overflow-x-auto">
           <p className="mb-1 text-sm font-black">{currencyName(currency)}</p>

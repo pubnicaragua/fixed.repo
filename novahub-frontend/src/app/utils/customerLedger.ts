@@ -228,3 +228,18 @@ export function closingDetail(group: LedgerGroup, to: string): ClosingDetail {
   const balance = lines.length ? lines[lines.length - 1].balance : 0;
   return { pending, invoices, advances: round(invoices - balance), balance };
 }
+
+/**
+ * Los mismos filtros del historial sobre las facturas pendientes: fecha de la factura, tipo de documento y combustible.
+ * El tipo y el combustible de cada factura salen del historial, que ya los tiene clasificados.
+ */
+export function filterPendingRows<T extends { number: string; date: string }>(rows: T[], groups: LedgerGroup[], { from = '', to = '', kind = 'all', product = 'all' }: { from?: string; to?: string; kind?: LedgerDocKind; product?: LedgerProduct }): T[] {
+  const lines = groups.flatMap((group) => group.lines);
+  return rows.filter((row) => {
+    if ((from && row.date < from) || (to && row.date > to)) return false;
+    if (kind === 'all' && product === 'all') return true;
+    const own = lines.filter((line) => line.invoice === row.number);
+    const rowKind = own.some((line) => ledgerLineKind(line) === 'debit') ? 'debit' : 'invoice';
+    return (kind === 'all' || kind === rowKind) && (product === 'all' || own.some((line) => line.products?.includes(product)));
+  });
+}
