@@ -1,10 +1,11 @@
+import { ConfiguracionComprasView } from './compras/ConfiguracionComprasView';
 import { useCallback, useState, useEffect, useRef, useMemo } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Truck, Wallet, CalendarClock,
   ClipboardList, PackageCheck, RotateCcw,
   Banknote, BadgeDollarSign,
-  ClipboardPen, Tags,
+  ClipboardPen, Tags, Settings2,
 } from 'lucide-react';
 import { Tabs } from './ui/tabs';
 import { ModuleSubnavigation } from './ui/ModuleSubnavigation';
@@ -57,6 +58,7 @@ const COMPRAS_SECTIONS = [
   { id: 'pagos',         label: 'Pagos Realizados',    icon: Banknote,       description: 'Histórico de pagos', requiredModules: ['PURCHASES_PAYMENTS', 'PURCHASES'] },
   { id: 'creditos',      label: 'Créditos del proveedor', icon: BadgeDollarSign, description: 'Compras recibidas a crédito y cuentas por pagar', requiredModules: ['PURCHASES_RECEIPTS', 'PURCHASES'] },
   { id: 'prestamos-proveedores', label: 'Préstamos recibidos', icon: Banknote, description: 'Préstamos recibidos de proveedores', requiredModules: ['FINANCIAL_SUPPLIER_LOANS', 'PURCHASES'] },
+  { id: 'compras-configuracion', label: 'Configuración', icon: Settings2, description: 'Reglas de compras', requiredModules: ['PURCHASES'] },
 ];
 
 interface ComprasPageProps {
@@ -592,6 +594,7 @@ export function ComprasPage({ activeSubModule, onSubModuleChange, isSidebarColla
                    transition={{ duration: 0.2 }}
                  >
                     {section.id === 'solicitudes'  && <SolicitudCompraView  {...commonProps} summaryData={requestsSummaryQuery.data} summaryLoading={requestsSummaryQuery.isPending || requestsSummaryQuery.isFetching} summaryError={requestsSummaryQuery.isError} purchaseAlert={purchaseAlert || undefined} warehouseCatalog={warehouseCatalog} supplierCatalog={supplierCatalog} supplierCatalogLoading={suppliersCatalogQuery.isLoading} supplierCatalogError={suppliersCatalogQuery.isError} productCatalog={productCatalog} selectedBranchId={selectedBranchId || ''} data={filteredData.solicitudes} pagination={pagination.solicitudes} onSearchChange={(value) => updateSearch('solicitudes', value)} onStatusChange={(value) => updateStatus('solicitudes', value)} />}
+                    {section.id === 'compras-configuracion' && <ConfiguracionComprasView />}
                     {section.id === 'proveedores'  && <ProveedoresView    {...commonProps} summaryData={suppliersSummaryQuery.data} summaryLoading={suppliersSummaryQuery.isPending || suppliersSummaryQuery.isFetching} summaryError={suppliersSummaryQuery.isError} data={filteredData.proveedores} pagination={pagination.proveedores} onSearchChange={(value) => updateSearch('proveedores', value)} />}
                     {section.id === 'gastos'        && <GastosView         {...commonProps} summaryData={expensesSummaryQuery.data} summaryLoading={expensesSummaryQuery.isPending || expensesSummaryQuery.isFetching} summaryError={expensesSummaryQuery.isError} purchaseAlert={purchaseAlert || undefined} targetId={targetRecord?.section === 'gastos' ? targetRecord.id : null} onClearTargetId={() => setTargetRecord(null)} supplierCatalog={supplierCatalog} expenseCategoryCatalog={expenseCategoryCatalog} accountCatalog={chartAccountCatalog} accountCatalogLoading={chartAccountsQuery.isPending || chartAccountsQuery.isFetching} canCreateCategoryInline={canCreateRecurringExpenseCategory} data={filteredData.gastos} pagination={pagination.gastos} onSearchChange={(value) => updateSearch('gastos', value)} onDateChange={updateExpenseDate} />}
                     {section.id === 'gastos-rec'    && <GastosRecurrentesView {...commonProps} summaryData={recurringExpensesSummaryQuery.data} summaryLoading={recurringExpensesSummaryQuery.isPending || recurringExpensesSummaryQuery.isFetching} summaryError={recurringExpensesSummaryQuery.isError} supplierCatalog={supplierCatalog} expenseCategoryCatalog={expenseCategoryCatalog} accountCatalog={chartAccountCatalog} accountCatalogLoading={chartAccountsQuery.isPending || chartAccountsQuery.isFetching} canCreateCategoryInline={canCreateRecurringExpenseCategory} data={filteredData.gastosRec} pagination={pagination.gastosRec} onSearchChange={(value) => updateSearch('gastos-rec', value)} />}

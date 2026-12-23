@@ -1,3 +1,4 @@
+import { PartyAccountField } from '../contabilidad/AccountLinking';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
@@ -935,6 +936,7 @@ export function ProveedoresView({ data, loading, onRefresh, pagination, onSearch
                   <Button type="button" variant="outline" className="h-8 rounded-xl text-xs" onClick={handleForgetPayableAccount}>Olvidar y volver a preguntar</Button>
                 </div>
               )}
+              {editingSupplier && <PartyAccountField key={editingSupplier.id} kind="suppliers" id={String(editingSupplier.id)} />}
               <div><h3 className="text-sm font-black uppercase tracking-widest">Notas</h3><p className="text-xs text-muted-foreground">Referencia interna del proveedor. En importaciones, las empresas sin RUC recibirán un aviso y la nota “RUC pendiente”.</p></div>
               <Textarea id="supplier-edit-notes" aria-label="Notas del proveedor" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} placeholder="Código anterior: CLN0001" rows={3} className="rounded-xl" />
             </section>

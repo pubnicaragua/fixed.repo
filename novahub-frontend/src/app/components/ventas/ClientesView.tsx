@@ -1,3 +1,4 @@
+import { PartyAccountField } from '../contabilidad/AccountLinking';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useUserViewPreferences } from '../../hooks/useUserViewPreferences';
@@ -2425,6 +2426,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
                 {freightEnabled && <div className="flex items-end"><label className="flex h-11 items-center gap-2 text-sm font-semibold"><Checkbox checked={editCustomer.carriesFreight === true} onCheckedChange={(checked) => setEditCustomer({ ...editCustomer, carriesFreight: checked === true })} /> Lleva flete</label></div>}
                 <div className="space-y-1.5"><label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Lista de precios</label><Select value={editCustomer.priceListId || '__no_price_list__'} onValueChange={(value) => setEditCustomer({ ...editCustomer, priceListId: value === '__no_price_list__' ? '' : value })}><SelectTrigger className="h-11 w-full rounded-xl border-border bg-background px-3 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__no_price_list__">Sin lista asignada</SelectItem>{priceLists.map((list) => <SelectItem key={list.id} value={list.id}>{list.name}</SelectItem>)}</SelectContent></Select>{editingCustomer && <div className="text-xs"><CustomerPriceListsSummary customerId={String(editingCustomer.id)} fallback={editingCustomer.priceList?.name} /></div>}</div>
               </div>
+              {editingCustomer && <PartyAccountField kind="customers" id={String(editingCustomer.id)} disabled={!canPerform('SALES_CLIENTS', 'edit')} />}
             </section>
             <section className="space-y-4 border-t border-border/40 pt-5">
               <div><h3 className="text-sm font-black uppercase tracking-widest">Acceso del portal del cliente</h3><p className="text-xs leading-5 text-muted-foreground">El cliente entra desde el login principal y verá únicamente sus productos, inventario, ventas y facturas. Este acceso no abre Ventas, Caja ni Contabilidad.</p></div>

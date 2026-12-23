@@ -1,3 +1,4 @@
+import { PartyAccountField } from '../contabilidad/AccountLinking';
 import { Table } from "@/app/components/ui/table";
 import React from 'react';
 import { useRef, useState } from 'react';
@@ -1575,6 +1576,7 @@ export function EmpleadosView({ employees, departments, positions, onRefresh, is
                 <div className="space-y-2"><Label>Fin del período de prueba</Label><Input type="date" value={newEmployeeForm.probationEndDate || ''} onChange={(event) => updateNewEmployeeForm('probationEndDate', event.target.value)} /></div>
                 <div className="space-y-2 sm:col-span-2 lg:col-span-4"><Label>Notas</Label><Textarea value={newEmployeeForm.notes || ''} onChange={(event) => updateNewEmployeeForm('notes', event.target.value)} placeholder="Observaciones del expediente" rows={3} /></div>
               </div>
+              {editingId && <PartyAccountField key={editingId} kind="employees" id={String(editingId)} disabled={!canPerform('HR_EMPLOYEES', 'edit')} />}
             </section>
           </div>
           <DialogFooter className="flex-wrap gap-2 border-t border-border/40 px-5 py-4 sm:px-7" data-tour="hr-employee-form-actions">

@@ -214,6 +214,7 @@ const menuItems: MenuItem[] = [
       { id: 'pagos-realizados', label: 'Pagos realizados', icon: <Banknote className="size-4" /> },
       { id: 'creditos-proveedor', label: 'Créditos del proveedor', icon: <BadgeDollarSign className="size-4" /> },
       { id: 'prestamos-proveedores', label: 'Préstamos recibidos', icon: <Banknote className="size-4" /> },
+      { id: 'compras-configuracion', label: 'Configuración de compras', icon: <Settings className="size-4" /> },
     ]
   },
   {

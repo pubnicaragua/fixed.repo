@@ -1,3 +1,4 @@
+import { AccountLinkSwitchCard } from '../contabilidad/AccountLinking';
 import { Table } from "@/app/components/ui/table";
 import { useCallback, useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../ui/card';
@@ -234,6 +235,7 @@ export function ConfigNominaView() {
 
   return (
     <div className="space-y-6">
+      <AccountLinkSwitchCard kind="employees" />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start md:items-center justify-between gap-4" data-tour="hr-payroll-config-title">
         <div>

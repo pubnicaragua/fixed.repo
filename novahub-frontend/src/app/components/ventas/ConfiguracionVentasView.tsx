@@ -1,3 +1,4 @@
+import { AccountLinkSwitchCard } from '../contabilidad/AccountLinking';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, FileCog, ListOrdered, Settings2 } from 'lucide-react';
 import { toast } from '@/app/services/toast';
@@ -241,7 +242,7 @@ export function ConfiguracionVentasView() {
         )}
         {task === 'series' && <SeriesNumeracionSettings />}
         {task === 'census' && <ConsecutivosView />}
-        {task === 'general' && <ConfiguracionesGeneralesVentasView />}
+        {task === 'general' && <div className="space-y-4"><ConfiguracionesGeneralesVentasView /><AccountLinkSwitchCard kind="customers" /></div>}
       </div>
     );
   }
