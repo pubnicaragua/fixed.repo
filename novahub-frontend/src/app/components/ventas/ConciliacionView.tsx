@@ -287,7 +287,8 @@ export function ConciliacionView({ onChanged }: { onChanged?: () => void }) {
               </div>
             </div>
           </SheetHeader>
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+          {/* Sin relleno arriba en el área con scroll: el encabezado fijo de la tabla se quedaría ese espacio más abajo y las filas asomarían encima. */}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-5 sm:px-6 sm:pb-6 [&>:first-child]:mt-5 sm:[&>:first-child]:mt-6">
           {detailQuery.isError && <p role="alert" className="text-sm text-destructive">No se pudo cargar el detalle.</p>}
           {detail && (
             <div className="space-y-3">
