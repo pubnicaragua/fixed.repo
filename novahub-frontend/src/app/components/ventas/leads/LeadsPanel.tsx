@@ -129,6 +129,8 @@ export function LeadsPanel() {
       )}
 
       <div className="flex flex-wrap items-center gap-2">
+        {/* El buscador va al inicio, como en los demás módulos; escribir desde otra pestaña lleva a la tabla. */}
+        <div className="relative w-full sm:w-80"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /><Input aria-label="Buscar lead" className="pl-9" value={search} onChange={(e) => { setSearch(e.target.value); if (!LIST_VIEWS.includes(view)) setView('table'); }} placeholder="Empresa, contacto o línea" /></div>
         <div role="tablist" aria-label="Vista de leads" className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/30 p-1">
           {([['table', 'Tabla', Table2], ['today', 'Hoy', CalendarCheck], ['pipeline', 'Embudo', Target], ['prospect', 'Prospectar', Compass], ['review', 'Por revisar', Inbox], ['assistant', 'Asistente', Bot], ['network', 'Red de contactos', Network], ['offers', 'Ofertas', Tags], ['goals', 'Metas', Gauge], ['connect', 'Conexiones', Plug]] as const).map(([id, label, Icon]) => (
             <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold', view === id ? 'bg-background text-primary shadow-sm' : 'text-muted-foreground hover:text-foreground')}><Icon className="size-3.5" aria-hidden />{label}{id === 'review' && reviewCount > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] font-black text-primary-foreground">{reviewCount}</span>}</button>
@@ -136,7 +138,6 @@ export function LeadsPanel() {
         </div>
         {LIST_VIEWS.includes(view) && (
           <>
-            <div className="relative w-full sm:w-80"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden /><Input aria-label="Buscar lead" className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Empresa, contacto o línea" /></div>
             {lines.length > 0 && <select aria-label="Línea de negocio" className="h-10 rounded-xl border border-border/60 bg-background px-3 text-sm" value={line} onChange={(e) => setLine(e.target.value)}><option value="">Todas las líneas</option>{lines.map((name) => <option key={name} value={name}>{name}</option>)}</select>}
             {countryNames.length > 0 && <select aria-label="País" className="h-10 rounded-xl border border-border/60 bg-background px-3 text-sm" value={country} onChange={(e) => setCountry(e.target.value)}><option value="">Todos los países</option>{countryNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>}
             {capabilities.data?.canManageAll && <label className="inline-flex items-center gap-1.5 text-xs font-semibold"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />Solo los míos</label>}
