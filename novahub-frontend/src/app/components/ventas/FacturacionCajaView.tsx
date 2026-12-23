@@ -2537,12 +2537,19 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                 <h3 className="mb-5 flex items-center gap-2 text-sm font-black uppercase tracking-tight">
                   <SalesAccountingLegend flow="pos" paymentMethod={payments[0]?.method} presentation="tooltip" />
                   <Receipt className="size-4 text-primary" /> Configuración de Emisión
+                  <span className="ml-auto flex items-center gap-2">
+                  {onNavigateToControlCaja && canPerform('RETAIL_CASH_CONTROL', 'view') && (
+        <Button type="button" variant="outline" className="h-10 shrink-0 gap-2 rounded-xl border-primary/30 text-xs font-bold normal-case tracking-normal text-primary" onClick={() => onNavigateToControlCaja(selectedRegisterId || undefined)} title="Ir a Control de Caja para hacer el arqueo">
+          <Calculator className="size-4" /> Arqueo
+        </Button>
+                  )}
                   {hasOpenCashSession && (
-        <Button type="button" variant="outline" size="icon" className="relative ml-auto size-10 shrink-0 rounded-xl border-primary/30 text-primary" onClick={() => setCashQueueOpen(true)} aria-haspopup="dialog" aria-label={`Documentos enviados a caja: ${cashQueue.length}`} title="Documentos enviados a caja">
+        <Button type="button" variant="outline" size="icon" className="relative size-10 shrink-0 rounded-xl border-primary/30 text-primary" onClick={() => setCashQueueOpen(true)} aria-haspopup="dialog" aria-label={`Documentos enviados a caja: ${cashQueue.length}`} title="Documentos enviados a caja">
           <BellRing className="size-5" />
           {(cashQueue.length > 0 || cashQueueError) && <span aria-hidden="true" className={cn('absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-black', cashQueueError ? 'bg-destructive text-destructive-foreground' : 'bg-primary text-primary-foreground')}>{cashQueueError ? '!' : cashQueue.length}</span>}
         </Button>
                   )}
+                  </span>
                 </h3>
                 <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
                   <div className="min-w-0 space-y-3" data-tour="pos-register">
