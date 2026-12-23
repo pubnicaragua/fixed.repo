@@ -1,3 +1,4 @@
+import { PaymentReferenceAvailability } from './DocumentNumberAvailability';
 import { matchesDocumentNumber } from './purchaseLinks';
 import { useMemo, useState } from 'react';
 import { Button } from '../ui/button';
@@ -393,7 +394,7 @@ export function MultiInvoiceReceiptPanel({ m }: { m: MultiInvoiceState }) {
         {m.crossCurrency && <label className="text-xs font-semibold">Tipo de cambio<Input type="number" min="0" step="0.0001" value={m.rate || String(m.tenantRate || '')} onChange={(event) => m.changeRate(event.target.value)} className="mt-1 h-9" /></label>}
         <label className="text-xs font-semibold">Total recibido ({m.payCurrency})<Input type="number" min="0" step="0.01" value={m.totalTyped || !m.useFavor ? m.total : String(m.moneyTotal)} onChange={(event) => m.typeTotal(event.target.value)} className="mt-1 h-9" currencyPrecision />{Number(m.total) > 0 && <span className="mt-0.5 block text-[11px] font-bold tabular-nums text-primary">{fmt(m.totalTyped || !m.useFavor ? Number(m.total) : m.moneyTotal, m.payCurrency)}</span>}</label>
         <label className="text-xs font-semibold">Método<NativeSelect value={m.method} onChange={(event) => m.setMethod(event.target.value)} className="mt-1 h-9">{['CASH', 'TRANSFER', 'CHECK', 'CARD', 'CUSTOMER_BALANCE'].map((code) => <option key={code} value={code}>{paymentMethodLabel(code)}</option>)}</NativeSelect></label>
-        {requiresPaymentReference(m.method) && <label className="text-xs font-semibold sm:col-span-2">Referencia o N.º de cheque<Input value={m.reference} onChange={(event) => m.setReference(event.target.value)} className="mt-1 h-9" /></label>}
+        {requiresPaymentReference(m.method) && <label className="text-xs font-semibold sm:col-span-2">Referencia o N.º de cheque<Input value={m.reference} onChange={(event) => m.setReference(event.target.value)} className="mt-1 h-9" /><PaymentReferenceAvailability reference={m.reference} /></label>}
       </div>
       {m.bankMethod && <BankAccountSelect currency={m.payCurrency} allowUnlinked={!m.accountingRequired} required={m.accountingRequired} endpoint="/bank-accounts/payment-options" value={m.bankAccountId} onChange={m.setBankAccountId} label={m.accountingRequired ? 'Banco global de destino' : 'Banco destino (opcional)'} />}
       {m.method !== 'CUSTOMER_BALANCE' && <PaymentWithholdingFields value={m.withholding} onChange={m.changeWithholding} entered={m.withholding.mode === 'DEDUCTED' ? Number(m.total) || 0 : m.appliedTotal} currency={m.payCurrency} disabled={m.saving} idPrefix="multi-withholding" />}

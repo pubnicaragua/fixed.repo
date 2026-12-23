@@ -20,3 +20,11 @@ export function DocumentNumberAvailability({ check, value, enabled = true }: { c
   const result = useDocumentNumberAvailability(check, value, enabled);
   return <NumberAvailabilityFeedback check={result} />;
 }
+
+/** Avisa si la referencia digitada ya la usa otro pago recibido. */
+export function PaymentReferenceAvailability({ reference }: { reference: string }) {
+  const result = useDocumentNumberAvailability({ mode: 'reference' }, reference);
+  // Solo se muestra cuando hay conflicto o falla la consulta.
+  if (!result.error && result.data?.available !== false) return null;
+  return <NumberAvailabilityFeedback check={result} />;
+}
