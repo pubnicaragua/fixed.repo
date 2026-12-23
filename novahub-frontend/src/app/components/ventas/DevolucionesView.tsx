@@ -1,5 +1,5 @@
 import { matchesDocumentNumber } from './purchaseLinks';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { 
   FileOutput, Plus, Clock, CheckCircle2, XCircle, Eye, ChevronLeft, ShieldCheck, Save
@@ -49,6 +49,8 @@ import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { PriceAdjustmentEditor } from './PriceAdjustmentEditor';
 import { favorTerms } from '../../utils/favorTerminology';
 import { ReturnSourceInvoice } from './ReturnSourceInvoice';
+import { ApplyLossNoteDialog, isLossNote, LossNoteFields } from './LossNote';
+import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { EditReturnNumberButton, useCanTypeReturnNumber } from './EditReturnNumberButton';
 
 const toNonNegativeQuantity = (value: string | number, max?: number) => {
@@ -168,13 +170,14 @@ const returnTotalsFor = (items: any[], invoice?: Invoice | null, selectedCharges
 };
 
 /** Nota sin factura ni productos: un cupón que la empresa concede y queda como saldo a favor del cliente. */
-const isFavorCoupon = (record: any) => !record?.invoiceId && !record?.invoice && !record?.items?.length;
+const isFavorCoupon = (record: any) => !isLossNote(record) && !record?.invoiceId && !record?.invoice && !record?.items?.length;
 
 /** Nota con factura pero sin productos: un descuento por monto sobre lo que falta cobrar. */
-const isInvoiceDiscount = (record: any) => Boolean(record?.invoiceId) && !record?.items?.length;
+const isInvoiceDiscount = (record: any) => !isLossNote(record) && Boolean(record?.invoiceId) && !record?.items?.length;
 
 /** En vista previa e impresión el descuento se muestra como una sola línea con su motivo. */
 const withDiscountLine = <T extends SalesReturn>(row: T): T => {
+  if (isLossNote(row)) return { ...row, items: [{ id: row.id, description: `Pérdida: ${row.reason || ''}`, quantity: 1, unitPrice: Number(row.total || 0), total: Number(row.total || 0) }] } as unknown as T;
   if (!isInvoiceDiscount(row)) return row;
   const items = row.priceAdjustments?.length
     ? row.priceAdjustments.map((line) => ({ id: line.invoiceItemId, description: `${line.description} (precio ${line.oldPrice} → ${line.newPrice})`, quantity: line.quantity || 1, unitPrice: Number(line.amount) / Number(line.quantity || 1), total: Number(line.amount) }))
@@ -220,6 +223,8 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const { user, canPerform } = useAuth();
   const canTypeReturnNumber = useCanTypeReturnNumber();
   const { themeConfig } = useTheme();
+  const lossNotesEnabled = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
+  const [applyingNote, setApplyingNote] = useState<SalesReturn | null>(null);
   const salesDraftStorageKey = getSalesEditorDraftKey('sales-return', user?.tenantId, user?.id);
   const [searchTerm, setSearchTerm] = useState('');
   const [layoutMode, setLayoutMode] = useState<'table' | 'cards'>('table');
@@ -228,6 +233,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [localDoc, setLocalDoc] = useState<any>(null);
+  const patchLossDoc = useCallback((patch: Record<string, unknown>) => setLocalDoc((current: any) => (current ? { ...current, ...patch } : current)), []);
   const priceDetailEnabled = useSalesGeneralSettings().data?.creditNoteDetailEnabled === true;
   const priceByProduct = priceDetailEnabled && Boolean(localDoc?.byProduct ?? localDoc?.priceAdjustments?.length);
   const [editorInvoice, setEditorInvoice] = useState<Invoice | null>(null);
@@ -395,13 +401,14 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   };
 
   // Todas las facturas del cliente: el catálogo general solo trae las más recientes y dejaba fuera las pendientes antiguas.
-  const editorCustomerId = (editingId || isCreating) ? localDoc?.customerId || '' : '';
+  const editorCustomerId = applyingNote?.customerId || ((editingId || isCreating) ? localDoc?.customerId || '' : '');
+  const amountOnly = Boolean(applyingNote) || Boolean(localDoc?.isDiscount) || isLossNote(localDoc);
   const customerInvoicesQuery = useQuery({
-    queryKey: ['sales', 'return-customer-invoices', user?.tenantId, editorCustomerId, selectedBranchId, Boolean(localDoc?.isDiscount)],
+    queryKey: ['sales', 'return-customer-invoices', user?.tenantId, editorCustomerId, selectedBranchId, amountOnly],
     queryFn: async ({ signal }) => {
       const rows: Invoice[] = [];
       for (let page = 1; page <= 20; page += 1) {
-        const response: any = await invoicesService.getAll({ customerId: editorCustomerId, page, pageSize: 200, branchId: selectedBranchId || undefined, ...(localDoc?.isDiscount ? {} : { excludeReturned: true }) }, signal);
+        const response: any = await invoicesService.getAll({ customerId: editorCustomerId, page, pageSize: 200, branchId: selectedBranchId || undefined, ...(amountOnly ? {} : { excludeReturned: true }) }, signal);
         const batch: Invoice[] = Array.isArray(response) ? response : response?.data || [];
         rows.push(...batch);
         if (batch.length < 200) break;
@@ -423,6 +430,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   const handleSave = guard('handleSave', async () => {
     if (!localDoc) return;
     if (!localDoc.customerId) { toast.error('Selecciona un cliente'); return; }
+    if (isLossNote(localDoc)) { await saveLoss(); return; }
     if (localDoc.isCoupon || (!isCreating && isFavorCoupon(localDoc))) { await saveCoupon(); return; }
     if (!localDoc.invoiceId) { toast.error('Selecciona la factura de origen'); return; }
     if (localDoc.isDiscount || (!isCreating && isInvoiceDiscount(localDoc))) { await saveDiscount(); return; }
@@ -497,6 +505,47 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
       setIsCreating(false); setEditingId(null); commitLocalDoc(null); await onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'No se pudo guardar', { id: saveToastId }); }
   });
+
+  const saveLoss = async () => {
+    const total = roundMoney(Number(localDoc.total || 0));
+    const byDriver = (localDoc.lossAssumedBy || 'DRIVER') === 'DRIVER';
+    if (!(total > 0)) { toast.error('Ingresa el monto de la pérdida'); return; }
+    if (!localDoc.reason?.trim()) { toast.error('Ingresa el motivo de la pérdida'); return; }
+    if (byDriver && !localDoc.driverEmployeeId) { toast.error('Selecciona el conductor'); return; }
+    const saveToastId = toast.loading('Guardando nota por pérdida...');
+    try {
+      const payload: any = {
+        customerId: localDoc.customerId,
+        invoiceId: localDoc.invoiceId || '',
+        date: new Date(localDoc.date).toISOString(),
+        reason: localDoc.reason.trim(),
+        total,
+        lossAssumedBy: byDriver ? 'DRIVER' : 'COMPANY',
+        driverEmployeeId: byDriver ? localDoc.driverEmployeeId : '',
+        currency: localDoc.currency || displayCurrency,
+        exchangeRate: localDoc.exchangeRate || globalRate,
+        warehouseId: localDoc.warehouseId || '',
+        customerAccountId: localDoc.customerAccountId || undefined,
+        driverAccountId: byDriver ? localDoc.driverAccountId || undefined : undefined,
+      };
+      if (isCreating) {
+        const created = await salesReturnsService.create({ ...payload, kind: 'LOSS', number: localDoc.number?.trim() || undefined });
+        if (created?.id) {
+          setStatusFilter('ALL');
+          setSearchTerm('');
+          onSearchChange?.('');
+          Object.keys(colFilters.state).forEach((key) => colFilters.reset(key));
+          onCreated?.(created.id);
+        }
+      } else {
+        await salesReturnsService.update(localDoc.id, payload);
+      }
+      toast.success('Nota por pérdida guardada; apruébala para que rebaje la deuda', { id: saveToastId });
+      clearSalesEditorDraft(salesDraftStorageKey);
+      localDocRef.current = null;
+      setIsCreating(false); setEditingId(null); commitLocalDoc(null); await onRefresh();
+    } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'No se pudo guardar la nota por pérdida', { id: saveToastId }); }
+  };
 
   const saveDiscount = async () => {
     const total = roundMoney(Number(localDoc.total || 0));
@@ -599,7 +648,8 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     sourceCurrency: row.currency,
     sourceExchangeRate: row.exchangeRate,
     summaryDetails: [
-      { label: 'Tipo', value: isFavorCoupon(row) ? 'Cupón' : isInvoiceDiscount(row) ? 'Descuento' : isReturnPartial(row) ? 'Parcial' : 'Total' },
+      { label: 'Tipo', value: noteTypeLabel(row) },
+      ...(isLossNote(row) ? [{ label: 'La asume', value: row.lossAssumedBy === 'DRIVER' ? row.driverName || 'Conductor' : 'La empresa' }] : []),
       { label: 'Moneda', value: row.currency || 'NIO' },
     ],
     additionalCharges: (row.selectedCharges || [])
@@ -611,7 +661,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
       })),
     metadata: [
       { label: 'Fecha', value: formatCivilDateTime(row.date, row.createdAt) },
-      { label: 'Factura origen', value: row.invoice?.number || (isFavorCoupon(row) ? 'Sin factura (cupón)' : 'No disponible') },
+      { label: 'Factura origen', value: row.invoice?.number || (isLossNote(row) ? (String(row.status).toUpperCase() === 'APPROVED' ? 'Pendiente de aplicar' : 'Sin factura') : isFavorCoupon(row) ? 'Sin factura (cupón)' : 'No disponible') },
     ],
     lines: (withDiscountLine(row).items || []).map((item) => ({
       id: item.id,
@@ -630,17 +680,22 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     const approveToastId = toast.loading('Aprobando nota de crédito...');
     try {
       await salesReturnsService.approve(id);
-      toast.success('Nota de crédito aprobada; lista para aplicar', { id: approveToastId });
+      toast.success('Nota de crédito aprobada', { id: approveToastId });
       onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al aprobar', { id: approveToastId }); }
   });
 
-  const handleProcess = guard('handleProcess', async (id: string) => {
+  const handleProcess = guard('handleProcess', async (id: string, invoiceId?: string) => {
     if (!canPerform('SALES_RETURNS', 'process')) return;
+    const note = data.find((row) => row.id === id);
+    // Una pérdida sin factura pide primero a cuál se aplica.
+    if (note && isLossNote(note) && !note.invoiceId && !invoiceId) { setDetailReturn(null); setApplyingNote(note); return; }
     const processToastId = toast.loading('Aplicando saldo y actualizando inventario...');
     try {
-      await salesReturnsService.process(id);
-      toast.success('Nota de crédito aplicada; inventario y saldo actualizados', { id: processToastId });
+      await salesReturnsService.process(id, undefined, invoiceId);
+      setApplyingNote(null);
+      if (editingId === id) { setEditingId(null); setLocalDoc(null); }
+      toast.success('Nota de crédito aplicada; saldo actualizado', { id: processToastId });
       onRefresh();
     } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Error al aplicar la nota de crédito', { id: processToastId }); }
   });
@@ -654,8 +709,16 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
   // Un descuento solo aplica a facturas que aún deben.
   const customerInvoices = localDoc?.customerId
     ? invoiceCatalog.filter(i => i.customerId === localDoc.customerId && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(i.status || '').toUpperCase())
-      && (!creatingDiscount || invoicePendingBalance(i) > 0.01))
+      && (!(creatingDiscount || isLossNote(localDoc)) || invoicePendingBalance(i) > 0.01))
     : [];
+  const applicableInvoices = applyingNote
+    ? customerInvoiceRows
+      .filter((i) => i.customerId === applyingNote.customerId && !['DRAFT', 'CANCELLED', 'VOIDED'].includes(String(i.status || '').toUpperCase())
+        && String(i.currency || '').toUpperCase() === String(applyingNote.currency || '').toUpperCase()
+        && invoicePendingBalance(i) + 0.001 >= Number(applyingNote.total || 0))
+      .map((i) => ({ id: i.id, number: i.number || 'Sin número', balance: invoicePendingBalance(i) }))
+    : [];
+  const noteTypeLabel = (row: SalesReturn) => isLossNote(row) ? 'Pérdida' : isFavorCoupon(row) ? 'Cupón' : isInvoiceDiscount(row) ? 'Descuento' : isReturnPartial(row) ? 'Parcial' : 'Total';
 
   const columns: ColumnDef<SalesReturn>[] = [
     { key: 'number', header: 'N° Devolución', width: '140px',
@@ -677,8 +740,8 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
       const opt = statusOptions.find(o => o.value === (val||'').toUpperCase());
       return <Badge variant="outline" className={cn("text-[9px] font-black uppercase tracking-widest px-2 py-0.5 border-none shadow-none", opt?.color || 'bg-muted/20 text-muted-foreground')}>{opt?.label || val}</Badge>; } },
     { key: 'total', header: 'Total', width: '130px', headerExtra: <ColumnFilterMenu label="Total" sort={colFilters.state.total?.sort || null} onSort={(sort) => colFilters.setSort('total', sort)} />, render: (val, row) => <span className="text-[13px] font-black tabular-nums text-rose-500">{formatConvertedAmount(Number(val||0), (row as any).currency, (row as any).exchangeRate)}</span> },
-    { key: 'invoice', header: 'Factura Origen', render: (_, row) => <span className="text-xs font-bold text-primary">{row.invoice?.number || (isFavorCoupon(row) ? 'Sin factura' : 'N/A')}</span> },
-    { key: 'isPartial', header: 'Tipo', width: '95px', render: (_, row) => <Badge variant="outline" className={cn('border-none text-[9px] font-black uppercase', isFavorCoupon(row) ? 'bg-emerald-500/10 text-emerald-600' : isInvoiceDiscount(row) ? 'bg-sky-500/10 text-sky-600' : isReturnPartial(row) ? 'bg-amber-500/10 text-amber-500' : 'bg-primary/10 text-primary')}>{isFavorCoupon(row) ? 'Cupón' : isInvoiceDiscount(row) ? 'Descuento' : isReturnPartial(row) ? 'Parcial' : 'Total'}</Badge> },
+    { key: 'invoice', header: 'Factura Origen', render: (_, row) => <span className="text-xs font-bold text-primary">{row.invoice?.number || (isLossNote(row) && String(row.status).toUpperCase() === 'APPROVED' ? 'Pendiente de aplicar' : isLossNote(row) || isFavorCoupon(row) ? 'Sin factura' : 'N/A')}</span> },
+    { key: 'isPartial', header: 'Tipo', width: '95px', render: (_, row) => <Badge variant="outline" className={cn('border-none text-[9px] font-black uppercase', isLossNote(row) ? 'bg-rose-500/10 text-rose-600' : isFavorCoupon(row) ? 'bg-emerald-500/10 text-emerald-600' : isInvoiceDiscount(row) ? 'bg-sky-500/10 text-sky-600' : isReturnPartial(row) ? 'bg-amber-500/10 text-amber-500' : 'bg-primary/10 text-primary')}>{noteTypeLabel(row)}</Badge> },
   ];
 
   const totalReturnedInDisplayCurrency = hasColumnValueFilters ? summaryFilteredData.reduce(
@@ -708,13 +771,14 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     const invoiceReturnCharges = invoiceReturnChargesFor(selectedInvoice);
     const isCoupon = isCreating ? Boolean(localDoc.isCoupon) : isFavorCoupon(localDoc);
     const isDiscount = isCreating ? Boolean(localDoc.isDiscount) : isInvoiceDiscount(localDoc);
+    const isLoss = isLossNote(localDoc);
     const discountBalance = invoicePendingBalance(selectedInvoice);
     const discountApplied = String(localDoc?.status || '').toUpperCase() === 'APPLIED';
     // Descuentos ya aplicados antes: el total en que queda la factura los resta también.
     const previousDiscounts = (((selectedInvoice as any)?.salesReturns || []) as Array<{ total: number; items?: unknown[] }>)
       .filter((note) => !note.items?.length)
       .reduce((sum, note) => sum + Number(note.total || 0), 0);
-    const editorTotals = isCoupon || isDiscount
+    const editorTotals = isCoupon || isDiscount || isLoss
       ? { subtotal: Number(localDoc.total || 0), discountAmount: 0, taxAmount: 0, irAmount: 0, total: Number(localDoc.total || 0) }
       : returnTotalsFor(localDoc.items || [], selectedInvoice, selectedCharges);
     const toggleReturnCharge = (charge: SelectedSalesReturnCharge) => {
@@ -732,7 +796,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             <Button variant="ghost" size="icon" onClick={closeEditor} className="rounded-full"><ChevronLeft className="size-5" /></Button>
             <div>
               <h2 className="nh-module-title">{isCreating ? 'Nueva Nota de Crédito' : `Nota ${localDoc?.number}`}</h2>
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">{isCoupon ? 'Cupón, sin factura' : isDiscount ? 'Descuento por monto a una factura' : isCreating ? 'Aplicar ' + favorTerms().term + ' desde una factura' : 'Detalle de la nota de crédito'}</p>
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/40">{isLoss ? 'Pérdida de producto' : isCoupon ? 'Cupón, sin factura' : isDiscount ? 'Descuento por monto a una factura' : isCreating ? 'Aplicar ' + favorTerms().term + ' desde una factura' : 'Detalle de la nota de crédito'}</p>
             </div>
           </div>
           <SalesActionTooltips documentLabel="devolución"><div className="flex items-center gap-3" data-tour="sales-form-actions">
@@ -758,11 +822,12 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Información General</p>
               <SalesAccountingLegend flow="return" />
               {isCreating && <label className="block text-[10px] text-muted-foreground">Tipo de nota
-                <select aria-label="Tipo de nota de crédito" className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-bold text-foreground" value={isCoupon ? 'COUPON' : isDiscount ? 'DISCOUNT' : 'RETURN'}
-                  onChange={(event) => { const kind = event.target.value; setLocalDoc({ ...localDoc, isCoupon: kind === 'COUPON', isDiscount: kind === 'DISCOUNT', invoiceId: '', items: [], selectedCharges: [], total: 0 }); }}>
+                <select aria-label="Tipo de nota de crédito" className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-xs font-bold text-foreground" value={isLoss ? 'LOSS' : isCoupon ? 'COUPON' : isDiscount ? 'DISCOUNT' : 'RETURN'}
+                  onChange={(event) => { const kind = event.target.value; setLocalDoc({ ...localDoc, isCoupon: kind === 'COUPON', isDiscount: kind === 'DISCOUNT', isLoss: kind === 'LOSS', lossAssumedBy: kind === 'LOSS' ? 'DRIVER' : undefined, driverEmployeeId: '', driverAccountId: '', invoiceId: '', items: [], selectedCharges: [], total: 0 }); }}>
                   <option value="RETURN">Devolución de factura</option>
                   <option value="DISCOUNT">Descuento por monto</option>
                   <option value="COUPON">Cupón sin factura</option>
+                  {lossNotesEnabled && <option value="LOSS">Pérdida</option>}
                 </select>
               </label>}
               {isCreating && canTypeReturnNumber && <label className="block text-[10px] text-muted-foreground">Número de la nota (opcional)
@@ -775,11 +840,11 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                       .filter(c => (c.status || '').toUpperCase() === 'ACTIVE' || c.id === localDoc?.customerId)
                       .map(c => ({ label: getCustomerDisplayName(c), value: c.id, description: getCustomerPickerDescription(c) || 'Sin datos adicionales' }))}
                     value={localDoc?.customerId || ''} 
-                    onChange={(val) => { const customer = customers?.find((entry) => entry.id === val); const priceListId = customer?.priceListId || null; const items = (localDoc?.items || []).map((item: any) => item.productId ? { ...item, priceListId, unitPrice: 0, total: 0, priceMissing: false } : { ...item, priceListId }); if (hasSalesProductPriceListConflicts(items, priceListId)) { toast.error('No se puede aplicar esta lista: hay productos repetidos con la misma lista de precios.'); return; } setLocalDoc({ ...localDoc, customerId: val, priceListId, items, invoiceId: '', selectedCharges: [], total: 0 }); }}
+                    onChange={(val) => { const customer = customers?.find((entry) => entry.id === val); const priceListId = customer?.priceListId || null; const items = (localDoc?.items || []).map((item: any) => item.productId ? { ...item, priceListId, unitPrice: 0, total: 0, priceMissing: false } : { ...item, priceListId }); if (hasSalesProductPriceListConflicts(items, priceListId)) { toast.error('No se puede aplicar esta lista: hay productos repetidos con la misma lista de precios.'); return; } setLocalDoc({ ...localDoc, customerId: val, priceListId, items, invoiceId: '', selectedCharges: [], customerAccountId: '', total: isLoss ? localDoc.total : 0 }); }}
                     placeholder="Seleccionar Cliente" 
                   /></div>
-                {!isCoupon && <div><p className="text-[10px] text-muted-foreground mb-1">Factura Origen</p>
-                  <Combobox options={customerInvoices.map(i => ({ label: `${i.number} — ${formatConvertedAmount(Number(i.total||0), i.currency, i.exchangeRate)}`, value: i.id }))} value={localDoc?.invoiceId || ''} onChange={(val) => {
+                {!isCoupon && <div><p className="text-[10px] text-muted-foreground mb-1">{isLoss ? 'Factura (opcional)' : 'Factura Origen'}</p>
+                  <Combobox options={[...(isLoss ? [{ label: 'Sin factura: aplicar después', value: '' }] : []), ...customerInvoices.map(i => ({ label: `${i.number} — ${formatConvertedAmount(Number(i.total||0), i.currency, i.exchangeRate)}`, value: i.id }))]} value={localDoc?.invoiceId || ''} onChange={(val) => {
                     const inv = invoiceCatalog.find(i => i.id === val);
                     const invoiceItems = buildInvoiceReturnItems(inv).map((item: any) => {
                       const product = products.find((candidate) => candidate.id === item.productId);
@@ -792,6 +857,10 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                         discardReason: itemType === 'SERVICE' ? 'Servicio no inventariable' : '',
                       };
                     });
+                    if (isLoss) {
+                      setLocalDoc({ ...localDoc, invoiceId: val, warehouseId: inv?.warehouseId || localDoc.warehouseId || null, currency: inv?.currency || localDoc.currency || displayCurrency, exchangeRate: inv?.exchangeRate || localDoc.exchangeRate || globalRate, driverEmployeeId: '', driverAccountId: '' });
+                      return;
+                    }
                     if (isDiscount) {
                       setLocalDoc({ ...localDoc, invoiceId: val, warehouseId: inv?.warehouseId || null, currency: inv?.currency || displayCurrency, exchangeRate: inv?.exchangeRate || globalRate, items: [], selectedCharges: [], total: 0 });
                       return;
@@ -816,6 +885,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                   </select></label>}
                 {isDiscount && <div><p className="text-[10px] text-muted-foreground mb-1">Monto del descuento</p>
                   <Input type="number" min="0" step="any" aria-label="Monto del descuento" className="h-8 text-xs" readOnly={priceByProduct} value={localDoc?.total || ''} onChange={(event) => setLocalDoc({ ...localDoc, total: Math.max(0, Number(event.target.value) || 0) })} /></div>}
+                {isLoss && <LossNoteFields doc={{ ...localDoc, lossAssumedBy: localDoc.lossAssumedBy || 'DRIVER' }} onChange={patchLossDoc} />}
                 {isCoupon && <>
                   <div><p className="text-[10px] text-muted-foreground mb-1">Monto del cupón</p>
                     <Input type="number" min="0" step="any" aria-label="Monto del cupón" className="h-8 text-xs" value={localDoc?.total || ''} onChange={(event) => setLocalDoc({ ...localDoc, total: Math.max(0, Number(event.target.value) || 0) })} /></div>
@@ -825,7 +895,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                       <option value="USD">Dólares (US$)</option>
                     </select></div>
                 </>}
-                {!isDiscount && <SalesWarehouseSelect
+                {!isDiscount && !isLoss && <SalesWarehouseSelect
                   warehouses={warehouses}
                   value={localDoc?.warehouseId || selectedInvoice?.warehouseId}
                   onChange={(warehouseId) => setLocalDoc({ ...localDoc, warehouseId })}
@@ -838,7 +908,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                 {!isCreating && <div><p className="text-[10px] text-muted-foreground mb-1">Estado</p>
                   <span className={`text-xs font-black px-2 py-0.5 rounded-lg ${statusOpt?.color || 'bg-muted/20 text-muted-foreground'}`}>{statusOpt?.label || localDoc?.status}</span></div>}
                 {!isCreating && <div><p className="text-[10px] text-muted-foreground mb-1">Tipo de nota</p>
-                  <Badge variant="outline" className={cn('w-fit border-none text-[9px] font-black uppercase', isReturnPartial(localDoc) ? 'bg-amber-500/10 text-amber-500' : 'bg-primary/10 text-primary')}>{isReturnPartial(localDoc) ? 'Parcial' : 'Total'}</Badge></div>}
+                  <Badge variant="outline" className={cn('w-fit border-none text-[9px] font-black uppercase', isReturnPartial(localDoc) ? 'bg-amber-500/10 text-amber-500' : 'bg-primary/10 text-primary')}>{isLoss ? 'Pérdida' : isReturnPartial(localDoc) ? 'Parcial' : 'Total'}</Badge></div>}
               </div>
               <div><p className="text-[10px] text-muted-foreground mb-1">Motivo de la Nota</p>
                 <textarea value={localDoc?.reason || ''} onChange={(e) => setLocalDoc({ ...localDoc, reason: e.target.value })}
@@ -849,7 +919,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
             <CardContent className="p-6 space-y-3">
               <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Resumen</p>
               <div className="flex justify-between items-center text-base border-b pb-3 border-border/50">
-                <span className="font-black">{isDiscount ? 'Descuento' : favorTerms().Term}</span>
+                <span className="font-black">{isLoss ? 'Pérdida' : isDiscount ? 'Descuento' : favorTerms().Term}</span>
                 <span className="text-rose-500 font-black text-lg">{formatConvertedAmount(editorTotals.total, editorCurrency, localDoc?.exchangeRate)}</span>
               </div>
               {isDiscount && selectedInvoice && <div className="rounded-xl border border-primary/25 bg-primary/[0.06] p-3">
@@ -859,7 +929,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
               {isDiscount && selectedInvoice && <dl className="space-y-1 text-xs">
                 {([['Total original', Number(selectedInvoice.total || 0)], ['Saldo pendiente actual', discountBalance], ['Por cobrar con el descuento', discountApplied ? discountBalance : Math.max(0, discountBalance - editorTotals.total)]] as const).map(([label, amount]) => <div key={label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-black tabular-nums">{formatConvertedAmount(amount, editorCurrency, localDoc?.exchangeRate)}</dd></div>)}
               </dl>}
-              {!isCoupon && !isDiscount && <div className="grid grid-cols-2 gap-2 text-[10px]">
+              {!isCoupon && !isDiscount && !isLoss && <div className="grid grid-cols-2 gap-2 text-[10px]">
                 <div className="rounded-lg border border-border/50 bg-muted/10 p-2"><p className="text-muted-foreground">Subtotal</p><p className="mt-1 font-black">{formatConvertedAmount(editorTotals.subtotal, editorCurrency, localDoc?.exchangeRate)}</p></div>
                 <div className="rounded-lg border border-border/50 bg-muted/10 p-2"><p className="text-muted-foreground">Descuento</p><p className="mt-1 font-black text-rose-500">-{formatConvertedAmount(editorTotals.discountAmount, editorCurrency, localDoc?.exchangeRate)}</p></div>
                 <div className="rounded-lg border border-border/50 bg-muted/10 p-2"><p className="text-muted-foreground">IVA incluido</p><p className="mt-1 font-black">{formatConvertedAmount(editorTotals.taxAmount, editorCurrency, localDoc?.exchangeRate)}</p></div>
@@ -868,11 +938,13 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
                 <p className="font-black uppercase tracking-widest text-primary">Cargos seleccionados</p>
                 {selectedCharges.map((charge, index) => <div key={`${charge.kind}-${charge.sourceIndex}-${index}`} className="mt-1 flex justify-between gap-3 text-muted-foreground"><span>{charge.description || (charge.kind === 'DELIVERY' ? 'Delivery' : `Coste extra ${index + 1}`)}</span><span className="shrink-0 font-black text-foreground">{formatConvertedAmount(Number(charge.amount || 0), editorCurrency, localDoc?.exchangeRate)}</span></div>)}
               </div>}
-              {!isCreating && String(localDoc?.status || '').toUpperCase() === 'APPROVED' && <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-bold text-amber-700 dark:text-amber-300">Aprobada, pero todavía sin efecto: pulsa «Aplicar» para que {isDiscount ? 'rebaje la factura' : 'genere el saldo'}.</p>}
-              <p className="text-[10px] text-muted-foreground italic">{isDiscount ? 'Al aprobar y aplicar, rebaja el saldo de la factura y al cobrarla solo se pide la diferencia. No mueve inventario.' : isCoupon ? 'Al aprobar y aplicar, queda como ' + favorTerms().term + ' del cliente. Se usa al cobrar una factura eligiendo «' + favorTerms().Term + '». No mueve inventario.' : 'Al aplicar esta nota, el sistema actualiza la factura, el inventario y el saldo del cliente.'}</p>
+              {!isCreating && String(localDoc?.status || '').toUpperCase() === 'APPROVED' && <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-bold text-amber-700 dark:text-amber-300">{isLoss ? 'Aprobada y contabilizada, pendiente de aplicar: pulsa «Aplicar» y elige la factura.' : <>Aprobada, pero todavía sin efecto: pulsa «Aplicar» para que {isDiscount ? 'rebaje la factura' : 'genere el saldo'}.</>}</p>}
+              <p className="text-[10px] text-muted-foreground italic">{isLoss ? 'Al aprobar se contabiliza. Con factura, además rebaja su saldo; sin factura queda pendiente de aplicar. No mueve inventario.' : isDiscount ? 'Al aprobar y aplicar, rebaja el saldo de la factura y al cobrarla solo se pide la diferencia. No mueve inventario.' : isCoupon ? 'Al aprobar y aplicar, queda como ' + favorTerms().term + ' del cliente. Se usa al cobrar una factura eligiendo «' + favorTerms().Term + '». No mueve inventario.' : 'Al aplicar esta nota, el sistema actualiza la factura, el inventario y el saldo del cliente.'}</p>
             </CardContent>
           </Card>
         </div>
+        <ApplyLossNoteDialog key={applyingNote?.id || 'sin-nota'} note={applyingNote} invoices={applicableInvoices} loading={customerInvoicesQuery.isFetching}
+    formatAmount={formatConvertedAmount} onClose={() => setApplyingNote(null)} onApply={(invoiceId) => { if (applyingNote) void handleProcess(applyingNote.id, invoiceId); }} />
 
         {isDiscount && priceByProduct && selectedInvoice && <PriceAdjustmentEditor
           lines={buildInvoiceReturnItems(selectedInvoice).map((item) => ({ invoiceItemId: item.invoiceItemId, description: item.description, quantity: item.originalQuantity, unitPrice: item.unitPrice, lineTotal: item.total }))}
@@ -887,7 +959,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
           canCreateDebitNote={canPerform('SALES_CREDIT_NOTES', 'create')}
         />}
 
-        {!isCoupon && !isDiscount && <Card className="rounded-2xl border-border/50" data-tour="sales-form-items">
+        {!isCoupon && !isDiscount && !isLoss && <Card className="rounded-2xl border-border/50" data-tour="sales-form-items">
           <CardContent className="p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Detalle de la Nota de Crédito</p><p className="mt-1 text-[10px] text-muted-foreground">La factura seleccionada define las líneas; registra cantidades parciales y su destino.</p></div><Badge variant="outline" className="border-primary/20 bg-primary/5 text-primary">{localDoc.items?.length || 0} líneas</Badge></div>
             <div className="space-y-3">{(localDoc.items || []).map((item: any, idx: number) => {
@@ -1016,6 +1088,9 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
         </> : undefined}
         onDownloadPdf={canPerform('SALES_RETURNS', 'export') ? (format) => { if (detailReturn) void handleExportPDF(detailReturn, format); } : undefined}
       />
+
+      <ApplyLossNoteDialog key={applyingNote?.id || 'sin-nota'} note={applyingNote} invoices={applicableInvoices} loading={customerInvoicesQuery.isFetching}
+    formatAmount={formatConvertedAmount} onClose={() => setApplyingNote(null)} onApply={(invoiceId) => { if (applyingNote) void handleProcess(applyingNote.id, invoiceId); }} />
 
       <ConfirmDialog
         open={pendingDeleteId !== null}

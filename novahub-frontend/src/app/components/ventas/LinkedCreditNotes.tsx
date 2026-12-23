@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { FileMinus2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import { useSalesGeneralSettings } from '../../hooks/useSalesGeneralSettings';
 import { customerDebitNotesService } from '../../services/customer-debit-notes.service';
 import { invoicesService } from '../../services/ventas.service';
@@ -11,7 +12,8 @@ export function LinkedCreditNotes({ invoiceId, formatAmount, formatDate, enabled
 }) {
   const { user, canPerform } = useAuth();
   const settings = useSalesGeneralSettings();
-  const active = enabled && Boolean(invoiceId) && settings.data?.creditNoteDetailEnabled === true;
+  const lossNotes = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
+  const active = enabled && Boolean(invoiceId) && (settings.data?.creditNoteDetailEnabled === true || lossNotes);
   const tenantId = user?.tenantId || user?.clientTenantId;
   const invoiceQuery = useQuery({
     queryKey: ['sales', 'invoice-credit-notes', tenantId, invoiceId],
@@ -27,7 +29,7 @@ export function LinkedCreditNotes({ invoiceId, formatAmount, formatDate, enabled
   const rows = [
     ...((invoice?.salesReturns || []) as any[]).map((note) => ({
       id: note.id, number: note.number, date: note.date, amount: -Number(note.appliedToInvoice || note.total || 0), reason: note.reason,
-      kind: note.items?.length ? 'Devolución' : note.priceAdjustments?.length ? 'Descuento de precio' : 'Descuento',
+      kind: note.kind === 'LOSS' ? 'Pérdida' : note.items?.length ? 'Devolución' : note.priceAdjustments?.length ? 'Descuento de precio' : 'Descuento',
       details: note.priceAdjustments?.length
         ? note.priceAdjustments.map((line: any) => `${line.description}: ${line.quantity} de ${formatAmount(line.oldPrice, invoice.currency, invoice.exchangeRate)} a ${formatAmount(line.newPrice, invoice.currency, invoice.exchangeRate)}`)
         : (note.items || []).map((item: any) => `${item.description}: ${Number(item.quantity)} devuelto(s)`),

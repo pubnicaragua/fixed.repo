@@ -752,6 +752,9 @@ export function CustomerDetailDrawer({
                   <MetricCard label="Tipo Cliente" value={typeInfo.label} icon={TypeIcon} accent="text-primary" loading={loading} />
                     <MetricCard label="Estado" value={statusInfo.label} icon={CheckCircle2} accent="text-primary" loading={loading} />
                 </div>
+                {Number(overviewQuery.data?.totals.pendingCredit || 0) > 0 && <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                  Créditos por aplicar a una factura: {formatConvertedAmount(Number(overviewQuery.data?.totals.pendingCredit || 0), baseCurrency)}
+                </p>}
                 {customerBalanceStatusLabel && <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5">
                   <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Estado del pendiente</span>
                   <Badge variant="outline" className={`text-[10px] font-bold ${customerBalanceStatusClass}`}>{customerBalanceStatusLabel}</Badge>

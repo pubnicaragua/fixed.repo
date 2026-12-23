@@ -390,6 +390,9 @@ const CREDIT_NOTE_DETAIL_FIELDS = [
   { key: 'priceIncreaseIncome', label: 'Aumento de precio (nota de débito)', side: 'credit' as const, description: 'Contrapartida de la nota de débito cuando el precio sube', defaultCode: '', defaultName: 'Ajuste de precio', defaultType: 'INCOME' as const, anyType: true },
 ]
 
+/** Nota por pérdida que asume la empresa. Vacía, usa «Pérdida por devolución». */
+const DELIVERY_LOSS_FIELD = { key: 'deliveryLossExpense', label: 'Pérdida en entregas asumida por la empresa', side: 'debit' as const, description: 'Se debita con una nota por pérdida que no se cobra al conductor; vacía usa «Pérdida por devolución»', defaultCode: '', defaultName: 'Pérdida en entregas', defaultType: 'EXPENSE' as const, anyType: true }
+
 const SALES_MODULE_IDS = new Set(['invoice', 'payment', 'cashSale', 'customerLoan', 'saleReturn', 'creditNote', 'debitNote', 'cashRegister'])
 
 const OPERATIONAL_ONLY_MODULE_IDS = new Set(['paymentMade'])
@@ -1535,7 +1538,9 @@ const [mappingsSearch, setMappingsSearch] = useState('')
       && (m.id !== 'debitNote' || creditNoteDetailEnabled || dinicoEnabled)).map(m => ({
       ...m,
       isBuiltin: true as const,
-      fields: m.id === 'saleReturn' && creditNoteDetailEnabled ? [...m.fields, ...CREDIT_NOTE_DETAIL_FIELDS] : m.fields,
+      fields: m.id === 'saleReturn'
+        ? [...m.fields, ...(creditNoteDetailEnabled ? CREDIT_NOTE_DETAIL_FIELDS : []), ...(dinicoEnabled ? [DELIVERY_LOSS_FIELD] : [])]
+        : m.fields,
     }))
     const customs = customModules.map(m => ({
       id: m.id,

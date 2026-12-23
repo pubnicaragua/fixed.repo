@@ -68,6 +68,8 @@ export interface CustomerOverviewResponse {
   totals: {
     cashTotal: number;
     creditOutstanding: number;
+    /** Notas por pérdida aprobadas que aún no se aplican a una factura. */
+    pendingCredit?: number;
   };
 }
 
@@ -118,6 +120,15 @@ export interface SalesOrderKpiSummary {
     count: number;
     total: number;
   }>;
+}
+
+export interface LossNoteContext {
+  driverEmployeeId: string | null;
+  employees: Array<{ id: string; name: string }>;
+  customerAccounts: Array<{ id: string; code: string; name: string }>;
+  customerAccountId: string | null;
+  driverAccounts: Array<{ id: string; code: string; name: string }>;
+  driverAccountId: string | null;
 }
 
 export interface SalesReturnKpiSummary {
@@ -676,7 +687,8 @@ export const salesReturnsService = {
   create: (data: Partial<SalesReturn>, idempotencyKey?: string) => api.idempotentPost<SalesReturn>('/sales/returns', data, idempotencyKey),
   update: (id: string, data: Partial<SalesReturn>) => api.patch<SalesReturn>(`/sales/returns/${id}`, data),
   approve: (id: string, idempotencyKey?: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/approve`, {}, idempotencyKey),
-  process: (id: string, idempotencyKey?: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/process`, {}, idempotencyKey),
+  process: (id: string, idempotencyKey?: string, invoiceId?: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/process`, invoiceId ? { invoiceId } : {}, idempotencyKey),
+  getLossContext: (params: { customerId?: string; invoiceId?: string; driverEmployeeId?: string; search?: string }, signal?: AbortSignal) => api.get<LossNoteContext>('/sales/returns/loss-context', { params: params as any, signal }),
   reject: (id: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/reject`, {}),
   delete: (id: string) => api.delete<void>(`/sales/returns/${id}`),
   renumber: (id: string, number: string) => api.put<{ id: string; number: string }>(`/sales/returns/${id}/number`, { number }),

@@ -797,6 +797,10 @@ export interface SelectedSalesReturnCharge {
 export interface PriceAdjustmentInput { invoiceItemId: string; newPrice: number; quantity?: number }
 
 export interface SalesReturn {
+  kind?: 'LOSS' | null;
+  lossAssumedBy?: 'DRIVER' | 'COMPANY' | null;
+  driverEmployeeId?: string | null;
+  driverName?: string | null;
   priceAdjustments?: Array<PriceAdjustmentInput & { description: string; oldPrice: number; amount: number }> | null;
   id: string;
   tenantId: string;
