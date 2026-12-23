@@ -77,7 +77,7 @@ const invoiceIdOf = (row: PaymentReceived) => receiptInvoiceId(row) || row.credi
  */
 export function receiptConcept(payment: PaymentReceived, invoiceNumber?: string | null, history: PaymentReceived[] = []) {
   const target = invoiceIdOf(payment);
-  if (payment.debitNoteNumber) return `PAGA NOTA DE DÉBITO ${payment.debitNoteNumber}`.toUpperCase();
+  if (payment.debitNoteNumber) return `${receiptDocumentSettled(payment) ? 'CANCELA' : 'ABONA A'} NOTA DE DÉBITO ${payment.debitNoteNumber}`.toUpperCase();
   const creditNumber = !invoiceNumber ? payment.creditNote?.number : undefined;
   if (!invoiceNumber && !creditNumber) return /^Anticipo/i.test(String(payment.notes || '')) ? 'ANTICIPA A CUENTA DEL CLIENTE' : 'ABONA A CUENTA';
   const superseded = history.some((other) => other.id !== payment.id && other.isActive !== false && Number(other.amount) > 0
@@ -174,7 +174,7 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
       cancels.length ? `CANCELA FACTURA${cancels.length > 1 ? 'S' : ''} ${cancels.join(', ')}` : '',
       pays.length ? `ABONA A FACTURA${pays.length > 1 ? 'S' : ''} ${pays.join(', ')}` : '',
       ...listed.filter((item) => item.kind === 'CREDIT').map((item) => `${item.concept === 'CANCELA' ? 'CANCELA' : 'ABONA AL'} CRÉDITO ${item.number}`),
-      ...listed.filter((item) => item.kind === 'DEBIT_NOTE').map((item) => `PAGA NOTA DE DÉBITO ${item.number}`),
+      ...listed.filter((item) => item.kind === 'DEBIT_NOTE').map((item) => `${item.concept === 'CANCELA' ? 'CANCELA' : 'ABONA A'} NOTA DE DÉBITO ${item.number}`),
       advance > 0 ? `ANTICIPA ${formatCurrencyAmount(advance, single.currency || 'NIO')} A FAVOR DEL CLIENTE` : '',
     ].filter(Boolean);
     return { ...single, concept: parts.join(' · ') || single.concept };
@@ -189,7 +189,7 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
   const rows = flat.filter((row) => !isWithholdingRow(row));
   const money = withoutFavor(rows);
   if (rows.length < 2) return single;
-  const applications = receiptApplications(rows, (row) => row.debitNoteNumber || receiptConcept(row, receiptInvoice(row)?.number || row.invoiceNumber, all).startsWith('CANCELA') ? 'CANCELA' : 'ABONA');
+  const applications = receiptApplications(rows, (row) => receiptConcept(row, receiptInvoice(row)?.number || row.invoiceNumber, all).startsWith('CANCELA') ? 'CANCELA' : 'ABONA');
   const advances = rows.filter(isReceiptAdvance);
   const settledNumbers = applications.filter((item) => item.kind === 'INVOICE' && item.concept === 'CANCELA').map((item) => item.number);
   const partialNumbers = applications.filter((item) => item.kind === 'INVOICE' && item.concept === 'ABONA').map((item) => item.number);
@@ -198,7 +198,7 @@ export function groupedReceiptData(payment: PaymentReceived, all: PaymentReceive
     settledNumbers.length ? `CANCELA FACTURA${settledNumbers.length > 1 ? 'S' : ''} ${settledNumbers.map(shortInvoiceNumber).join(', ')}` : '',
     partialNumbers.length ? `ABONA A FACTURA${partialNumbers.length > 1 ? 'S' : ''} ${partialNumbers.map(shortInvoiceNumber).join(', ')}` : '',
     ...applications.filter((item) => item.kind === 'CREDIT').map((item) => `${item.concept === 'CANCELA' ? 'CANCELA' : 'ABONA AL'} CRÉDITO ${item.number}`),
-    ...applications.filter((item) => item.kind === 'DEBIT_NOTE').map((item) => `PAGA NOTA DE DÉBITO ${item.number}`),
+    ...applications.filter((item) => item.kind === 'DEBIT_NOTE').map((item) => `${item.concept === 'CANCELA' ? 'CANCELA' : 'ABONA A'} NOTA DE DÉBITO ${item.number}`),
     advanceTotal > 0 ? `ANTICIPA ${formatCurrencyAmount(advanceTotal, single.currency || 'NIO')} A FAVOR DEL CLIENTE` : '',
   ].filter(Boolean);
   const concept = parts.join(' · ') || single.concept;

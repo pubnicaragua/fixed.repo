@@ -309,7 +309,7 @@ export function InvoiceDetailSheet({
 
             {debitNotes.length > 0 && (
               <TabsContent value="debito" className="mt-0 outline-none">
-                <InvoiceDebitNotes key={invoice.id} notes={debitNotes} formatAmount={formatAmount} formatDate={formatDate} />
+                <InvoiceDebitNotes key={invoice.id} invoice={invoice} notes={debitNotes} formatAmount={formatAmount} formatDate={formatDate} />
               </TabsContent>
             )}
 

@@ -723,6 +723,8 @@ export interface PaymentReceived {
   /** Cobro de una nota de débito. */
   debitNoteId?: string | null;
   debitNoteNumber?: string | null;
+  /** false: el cobro fue un abono a la nota; no la dejó pagada. */
+  debitNoteSettled?: boolean | null;
   id: string;
   tenantId: string;
   number: string;

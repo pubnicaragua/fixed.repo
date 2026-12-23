@@ -19,7 +19,7 @@ export const isReceiptAdvance = (payment: PaymentReceived) =>
   !payment.invoiceId && !payment.creditNoteId && !receiptDocumentNumber(payment) && payment.balanceApplicationType !== 'GENERAL_BALANCE';
 
 export const receiptDocumentSettled = (payment: PaymentReceived) => {
-  if (payment.debitNoteNumber) return true; // La nota de débito se paga completa.
+  if (payment.debitNoteNumber) return payment.debitNoteSettled !== false;
   if (typeof payment.settlesInvoice === 'boolean') return payment.settlesInvoice;
   const document = receiptInvoice(payment) || payment.creditNote;
   return Boolean(document && (String(document.status || '').toUpperCase() === 'PAID' || (document.balance != null && Number(document.balance) <= 0.005)));
@@ -75,7 +75,7 @@ export function groupReceivedPayments(
   });
   // El servidor decide «cancela» con todos los cobros de la factura; con una búsqueda o página parcial, la lista local no basta.
   const conceptOf = (row: PaymentReceived): 'CANCELA' | 'ABONA' | 'ANTICIPA' => {
-    if (row.debitNoteNumber) return 'CANCELA';
+    if (row.debitNoteNumber) return row.debitNoteSettled === false ? 'ABONA' : 'CANCELA';
     if (!targetOf(row) && !receiptDocumentNumber(row)) return 'ANTICIPA';
     const settles = row.settlesInvoice;
     if (typeof settles === 'boolean') return settles ? 'CANCELA' : 'ABONA';

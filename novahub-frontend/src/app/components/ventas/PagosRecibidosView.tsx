@@ -1154,7 +1154,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           const advance = Number((row as any).receiptAdvance || 0);
           return (
             <div className="flex min-w-0 flex-col gap-1">
-              <CompactDocumentList title={receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'documentos' : 'facturas'} items={receiptInvoices.map((item) => ({ key: `${item.kind}:${item.number}`, label: item.number, detail: <><b>{item.kind === 'DEBIT_NOTE' ? 'Nota de débito' : item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</> }))} />
+              <CompactDocumentList title={receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'documentos' : 'facturas'} items={receiptInvoices.map((item) => ({ key: `${item.kind}:${item.number}`, label: item.number, detail: <><b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</> }))} />
               {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
@@ -1703,7 +1703,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                       return (
                         <div key={`${item.kind}:${item.number}`} className="rounded-xl border border-border/50 bg-background/70 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                            <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.kind === 'DEBIT_NOTE' ? 'Pago de nota de débito' : item.concept === 'CANCELA' ? `Cancela ${documentLabel}` : `Abona ${item.kind === 'INVOICE' ? 'a la factura' : 'al crédito'}`}</span></span>
+                            <span className="font-black">{item.number} · <span className={item.concept === 'CANCELA' ? 'text-emerald-700' : 'text-amber-700'}>{item.concept === 'CANCELA' ? `Cancela ${documentLabel}` : `Abona ${item.kind === 'CREDIT' ? 'al crédito' : `a ${documentLabel}`}`}</span></span>
                             <div className="shrink-0 text-right">
                               <span className="block text-[10px] text-muted-foreground">Monto aplicado en este recibo</span>
                               {Number(item.amount || 0) === 0 && children.some((part) => Number(part.cancelledAmount || 0) > 0)
