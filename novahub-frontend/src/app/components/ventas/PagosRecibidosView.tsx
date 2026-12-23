@@ -1510,21 +1510,22 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       </div>
       <div className="space-y-2" data-tour="sales-list-kpis" aria-busy={Boolean(isKpiSummaryLoading)}>
         <KpiSummaryNotice loading={isKpiSummaryLoading} error={isKpiSummaryError} />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Una sola cuadrícula: todas las tarjetas tienen el mismo ancho y alto. */}
+        <div className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-4 2xl:grid-cols-5">
         {!summaryAvailable
-          ? <SalesKpiCard title="Total Recaudado" value="—" icon={TrendingUp} color="text-primary" bg="bg-primary/10" />
+          ? <SalesKpiCard title="Total Recaudado" value="—" sub="en el período" icon={TrendingUp} color="text-primary" bg="bg-primary/10" />
           : displayMode === 'ORIGINAL'
-          ? originalCollectedAmounts.map((summary) => <SalesKpiCard key={`collected-${summary.currency}`} title={`Total Recaudado (${summary.currency})`} value={formatExplicitAmount(summary.amount, summary.currency)} icon={TrendingUp} color="text-primary" bg="bg-primary/10" />)
-          : <SalesKpiCard title={`Total Recaudado (${displayCurrency})`} value={formatConvertedAmount(totalCollectedInDisplayCurrency, baseCurrency)} icon={TrendingUp} color="text-primary" bg="bg-primary/10" />}
-        <SalesKpiCard title="Pagos" value={summaryAvailable ? hasColumnValueFilters ? fallbackFilteredSummaryRows.length : Number(activeSummary?.count || 0) : '—'} icon={CheckCircle2} color="text-primary" bg="bg-primary/10" />
-        <SalesKpiCard title="Con documento" value={summaryAvailable ? hasColumnValueFilters ? fallbackFilteredSummaryRows.filter(p => p.invoiceId || p.creditNoteId).length : Number(summaryData?.documented.count || 0) : '—'} icon={Clock} color="text-primary" bg="bg-primary/10" active={paymentSource === 'DOCUMENT'} onClick={() => onPaymentSourceChange(paymentSource === 'DOCUMENT' ? 'ALL' : 'DOCUMENT')} />
-        <SalesKpiCard title="Método Principal" value={summaryAvailable ? mainMethod : '—'} icon={Wallet} color="text-primary" bg="bg-primary/10" />
-        </div>
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5" data-testid="payment-method-counts">
+          ? originalCollectedAmounts.map((summary) => <SalesKpiCard key={`collected-${summary.currency}`} title={`Total Recaudado (${summary.currency})`} value={formatExplicitAmount(summary.amount, summary.currency)} sub="en el período" icon={TrendingUp} color="text-primary" bg="bg-primary/10" />)
+          : <SalesKpiCard title={`Total Recaudado (${displayCurrency})`} value={formatConvertedAmount(totalCollectedInDisplayCurrency, baseCurrency)} sub="en el período" icon={TrendingUp} color="text-primary" bg="bg-primary/10" />}
+        <SalesKpiCard title="Pagos" sub="registrados" value={summaryAvailable ? hasColumnValueFilters ? fallbackFilteredSummaryRows.length : Number(activeSummary?.count || 0) : '—'} icon={CheckCircle2} color="text-primary" bg="bg-primary/10" />
+        <SalesKpiCard title="Con documento" sub="con factura o crédito" value={summaryAvailable ? hasColumnValueFilters ? fallbackFilteredSummaryRows.filter(p => p.invoiceId || p.creditNoteId).length : Number(summaryData?.documented.count || 0) : '—'} icon={Clock} color="text-primary" bg="bg-primary/10" active={paymentSource === 'DOCUMENT'} onClick={() => onPaymentSourceChange(paymentSource === 'DOCUMENT' ? 'ALL' : 'DOCUMENT')} />
+        <SalesKpiCard title="Método Principal" sub="el más usado" value={summaryAvailable ? mainMethod : '—'} icon={Wallet} color="text-primary" bg="bg-primary/10" />
+        <div className="contents" data-testid="payment-method-counts">
           {([['UNAPPLIED', 'Pendientes por aplicar', null], ['METHOD_TRANSFER', 'Transferencias', 'TRANSFER'], ['METHOD_CHECK', 'Cheques (CK)', 'CHECK'], ['METHOD_CARD', 'Tarjeta', 'CARD'], ['METHOD_CASH', 'Efectivo', 'CASH']] as const).map(([source, title, method]) => {
             const count = !summaryAvailable ? '—' : method ? Number(paymentMethodCounts[method] || 0) : hasColumnValueFilters ? fallbackFilteredSummaryRows.filter((payment) => !payment.invoiceId && !payment.creditNoteId && !payment.debitNoteId).length : Number(summaryData?.unapplied?.count || 0);
             return <SalesKpiCard key={source} title={title} value={count} sub={method ? 'pagos' : 'sin factura ni crédito'} icon={method ? Wallet : Clock} color="text-primary" bg="bg-primary/10" active={paymentSource === source} onClick={() => onPaymentSourceChange(paymentSource === source ? 'ALL' : source)} />;
           })}
+        </div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2" data-testid="payment-quick-dates">
