@@ -51,6 +51,8 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
   const [date, setDate] = useState(today());
   const [notes, setNotes] = useState('');
   const [advances, setAdvances] = useState<Record<string, string>>({});
+  // Saldos cuyo monto se está escribiendo en la moneda base: guarda lo digitado; en `advances` queda el equivalente en la moneda del saldo.
+  const [typedBase, setTypedBase] = useState<Record<string, string>>({});
   const [otherUse, setOtherUse] = useState<string | null>(null);
   const [targets, setTargets] = useState<Record<string, TargetState>>({});
   const [saving, setSaving] = useState(false);
@@ -73,9 +75,12 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     retry: 2,
   });
 
-  const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setOtherUse(null); setTargets({}); setAdvanceSearch(''); setInvoiceSearch(''); idempotencyKey.current = crypto.randomUUID(); };
+  const changeCustomer = (value: string) => { setCustomerId(value); setAdvances({}); setTypedBase({}); setOtherUse(null); setTargets({}); setAdvanceSearch(''); setInvoiceSearch(''); idempotencyKey.current = crypto.randomUUID(); };
 
   const toBase = (amount: number, currency: string, rate: number) => round2(toBaseAmount(amount, currency as any, rate));
+
+  const fromBase = (amount: number, currency: string, rate: number) => round2(currency === 'USD' ? amount / rate : amount * rate);
+  const forgetTypedBase = (id: string) => setTypedBase((current) => { const next = { ...current }; delete next[id]; return next; });
 
   const summary = useMemo(() => {
     if (!data) return { originsBase: 0, targetsBase: 0, valid: false, problems: [] as string[], originCurrencies: new Set<string>(), targetCurrencies: new Set<string>() };
@@ -155,20 +160,40 @@ export function NuevaConciliacionView({ customers, initialCustomerId, onCreated,
     const checked = advances[advance.id] !== undefined;
     return (
       <div key={advance.id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${checked ? 'border-primary bg-primary/5' : 'border-border/60'}`}>
-        <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
+        <Checkbox checked={checked} onCheckedChange={(value) => setAdvances((current) => { const next = { ...current }; if (value) next[advance.id] = String(advance.available); else delete next[advance.id]; forgetTypedBase(advance.id); return next; })} aria-label={`Usar ${favorTerms().term} ${advance.number}`} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-black font-mono">{advance.number} <Badge variant="secondary" className="ml-1">{favorTerms().Term}</Badge></p>
           <p className="text-xs text-muted-foreground">Disponible {formatExplicitAmount(advance.available, advance.currency as any)}{advance.currency !== data!.baseCurrency && ` (${formatExplicitAmount(toBase(advance.available, advance.currency, advance.exchangeRate), data!.baseCurrency as any)}) · tasa ${advance.exchangeRate}`}</p>
         </div>
-        {checked && (
-          <div className="flex flex-col items-end gap-1">
-          <label className="flex items-center gap-2 text-xs font-bold">Usar
-            <Input type="number" min="0" step="0.01" value={advances[advance.id]} onChange={(event) => setAdvances((current) => ({ ...current, [advance.id]: event.target.value }))} className="h-9 w-32 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
-            <span className="text-muted-foreground">{advance.currency}</span>
-          </label>
-          {advance.currency !== data!.baseCurrency && <p className="text-xs font-bold tabular-nums text-primary" data-testid="advance-base-equivalent">Equivale a {formatExplicitAmount(toBase(Number(advances[advance.id]) || 0, advance.currency, advance.exchangeRate), data!.baseCurrency as any)}</p>}
-          </div>
-        )}
+        {checked && (() => {
+          const foreign = advance.currency !== data!.baseCurrency;
+          const inBase = foreign && typedBase[advance.id] !== undefined;
+          const used = Number(advances[advance.id]) || 0;
+          const usedBase = toBase(used, advance.currency, advance.exchangeRate);
+          return (
+            <div className="flex flex-col items-end gap-1">
+              <div className="flex items-center gap-2 text-xs font-bold">Usar
+                <Input type="number" min="0" step="0.01" value={inBase ? typedBase[advance.id] : advances[advance.id]} onChange={(event) => {
+                  const value = event.target.value;
+                  if (inBase) setTypedBase((current) => ({ ...current, [advance.id]: value }));
+                  setAdvances((current) => ({ ...current, [advance.id]: inBase && value !== '' ? String(fromBase(Number(value), advance.currency, advance.exchangeRate)) : value }));
+                }} className="h-9 w-40 text-right tabular-nums" aria-label={`Monto a usar del ${favorTerms().term} ${advance.number}`} />
+                {foreign ? (
+                  <select value={inBase ? data!.baseCurrency : advance.currency} onChange={(event) => {
+                    if (event.target.value === advance.currency) forgetTypedBase(advance.id);
+                    else setTypedBase((current) => ({ ...current, [advance.id]: String(usedBase) }));
+                  }} className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-bold" aria-label={`Moneda del monto del ${favorTerms().term} ${advance.number}`}>
+                    <option value={advance.currency}>{advance.currency}</option>
+                    <option value={data!.baseCurrency}>{data!.baseCurrency}</option>
+                  </select>
+                ) : <span className="text-muted-foreground">{advance.currency}</span>}
+              </div>
+              {foreign && <p className="text-xs font-bold tabular-nums text-primary" data-testid="advance-equivalent">{inBase
+                ? `Equivale a ${formatExplicitAmount(used, advance.currency as any)} (${formatExplicitAmount(usedBase, data!.baseCurrency as any)})`
+                : `Equivale a ${formatExplicitAmount(usedBase, data!.baseCurrency as any)}`}</p>}
+            </div>
+          );
+        })()}
       </div>
     );
   };
