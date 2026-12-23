@@ -2,6 +2,7 @@ import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
 import type { CustomerDebitNote } from '../../services/customer-debit-notes.service';
 import type { Invoice } from '../../types';
 import { Badge } from '../ui/badge';
+import { RequestOrderCancellationButton } from '../ui/OrderCancellation';
 import { DINICO_FORMS_FEATURE, DinicoFormButton } from './dinico/DinicoFormButton';
 import { noteFormData } from './dinico/formData';
 
@@ -35,7 +36,10 @@ export function InvoiceDebitNotes({ invoice, notes, formatAmount, formatDate }: 
               {paid
                 ? <Badge className="border-none bg-emerald-500/10 text-[10px] font-black text-emerald-700">Pagada{note.collectedAt ? ` · ${formatDate(String(note.collectedAt))}` : ''}</Badge>
                 : <Badge className="border-none bg-amber-500/10 text-[10px] font-black text-amber-700">{collected > 0 ? `Abonada ${formatAmount(collected, note.currency)} · saldo ${formatAmount(Number(note.balance ?? note.amount), note.currency)}` : 'Pendiente de pago'}</Badge>}
-              {printable && <div className="flex flex-wrap items-center gap-2"><DinicoFormButton kind="note" data={printData(note)} /></div>}
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {printable && <DinicoFormButton kind="note" data={printData(note)} />}
+                <RequestOrderCancellationButton documentType="DEBIT_NOTE" documentId={note.id} documentNumber={note.number} />
+              </div>
             </div>
             {(note.receipts?.length ?? 0) > 0 && (
               <ul className="space-y-1 border-t border-border/50 pt-2 text-xs text-muted-foreground">

@@ -25,7 +25,7 @@ export interface NumberVetoCandidate { number: string; state: string; eligible: 
 
 export const DOCUMENT_NAME: Record<string, string> = {
   INVOICE: 'una factura', ESTIMATE: 'una cotización', SALES_ORDER: 'una orden de venta',
-  PAYMENT_RECEIVED: 'un pago recibido', CREDIT_NOTE: 'un crédito', SALES_RETURN: 'una nota de crédito',
+  PAYMENT_RECEIVED: 'un pago recibido', CREDIT_NOTE: 'un crédito', SALES_RETURN: 'una nota de crédito', DEBIT_NOTE: 'una nota de débito',
 };
 
 export const DOCUMENT_TYPES = [
@@ -37,6 +37,7 @@ export const DOCUMENT_TYPES = [
   { id: 'RECONCILIATION', label: 'Conciliaciones', editable: false },
   { id: 'CREDIT_NOTE', label: 'Créditos', editable: true },
   { id: 'SALES_RETURN', label: 'Notas de crédito', editable: true },
+  { id: 'DEBIT_NOTE', label: 'Notas de débito', editable: true },
 ];
 
 export const numberingService = {

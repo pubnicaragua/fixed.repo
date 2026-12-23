@@ -14,6 +14,7 @@ import { errorMessage } from '../../organizacion/organizacion.utils';
 import { customerDebitNotesService, type CustomerDebitNote } from '../../../services/customer-debit-notes.service';
 import { DINICO_FORMS_FEATURE, DinicoFormButton } from './DinicoFormButton';
 import { noteFormData } from './formData';
+import { RequestOrderCancellationButton } from '../../ui/OrderCancellation';
 import { formatCurrencyAmount } from '../../../utils/currency';
 
 interface Props {
@@ -25,7 +26,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 /**
  * Nota de débito de DINICO (p. ej. la comisión del POS que el cliente reembolsa). Queda pendiente y se cobra en Pagos Recibidos;
- * genera el asiento, queda anulable y luego se imprime en el formato oficial.
+ * genera el asiento, se anula con aprobación de Contabilidad y luego se imprime en el formato oficial.
  */
 export function DebitNoteButton({ invoice, customer }: Props) {
   const enabled = useEnabledTenantFeatures().has(DINICO_FORMS_FEATURE);
@@ -34,7 +35,6 @@ export function DebitNoteButton({ invoice, customer }: Props) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ number: '', concept: '', amount: '', date: today(), creditAccountId: '' });
   const [saving, setSaving] = useState(false);
-  const [reason, setReason] = useState('');
   const notes = useTenantQuery(['customer-debit-notes', invoice.id || ''], (signal) => customerDebitNotesService.list({ invoiceId: invoice.id }, signal), { enabled: enabled && open && Boolean(invoice.id) });
   // Con la nota pendiente de conciliación contable no se preguntan cuentas ni banco: contabilidad completa el asiento.
   const options = useTenantQuery(['customer-debit-notes-options'], (signal) => customerDebitNotesService.options(signal), { enabled: enabled && open });
@@ -58,11 +58,6 @@ export function DebitNoteButton({ invoice, customer }: Props) {
       await notes.refetch();
     } catch (error) { toast.error(errorMessage(error)); } finally { setSaving(false); }
   };
-  const cancel = async (note: CustomerDebitNote) => {
-    if (reason.trim().length < 3) { toast.error('Escriba el motivo de la anulación.'); return; }
-    try { await customerDebitNotesService.cancel(note.id, reason.trim()); toast.success('Nota anulada y asiento revertido'); setReason(''); await invalidateTenantQueries(client); await notes.refetch(); } catch (error) { toast.error(errorMessage(error)); }
-  };
-
   return (
     <>
       <Button type="button" variant="outline" className="gap-2 rounded-xl text-xs" onClick={() => setOpen(true)} data-no-action-lock><FilePlus2 className="size-3.5" aria-hidden="true" />Nota de débito</Button>
@@ -75,7 +70,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
           {canPerform('SALES_CREDIT_NOTES', 'create') && (
             <div className="space-y-2 rounded-xl border border-border/60 p-3">
               <div className="grid grid-cols-2 gap-2">
-                <label className="block text-xs font-semibold">Número de la nota<Input value={form.number} onChange={(event) => setForm({ ...form, number: event.target.value })} className="mt-1 h-9" placeholder="Del talonario" /></label>
+                <label className="block text-xs font-semibold">Número de la nota<Input value={form.number} onChange={(event) => setForm({ ...form, number: event.target.value })} className="mt-1 h-9" placeholder={options.data?.nextNumber ? `Del talonario (sigue ${options.data.nextNumber})` : 'Del talonario'} /></label>
                 <label className="block text-xs font-semibold">Fecha<DateField value={form.date} onChange={(date) => setForm({ ...form, date })} className="mt-1 h-9" placeholder="Fecha" title="Fecha" /></label>
                 <label className="col-span-2 block text-xs font-semibold">Concepto del cargo<Input value={form.concept} onChange={(event) => setForm({ ...form, concept: event.target.value })} className="mt-1 h-9" placeholder="Ej. Comisión por pago con tarjeta" /></label>
                 <label className="block text-xs font-semibold">Monto<Input type="number" min="0" step="0.01" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} className="mt-1 h-9"  currencyPrecision/></label>
@@ -94,7 +89,7 @@ export function DebitNoteButton({ invoice, customer }: Props) {
                 {note.status === 'ACTIVE' && (
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <DinicoFormButton kind="note" data={printable(note)} />
-                    {canPerform('SALES_CREDIT_NOTES', 'cancel') && <><Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motivo" className="h-8 w-32" /><Button type="button" size="sm" variant="outline" onClick={() => void cancel(note)}>Anular</Button></>}
+                    <RequestOrderCancellationButton documentType="DEBIT_NOTE" documentId={note.id} documentNumber={note.number} />
                   </div>
                 )}
               </div>

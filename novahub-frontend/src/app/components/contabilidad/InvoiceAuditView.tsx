@@ -363,6 +363,7 @@ export function InvoiceAuditView() {
       </div>
 
       <OrderCancellationPanel documentType="PAYMENT_RECEIVED" onChanged={() => queryClient.invalidateQueries()} />
+      <OrderCancellationPanel documentType="DEBIT_NOTE" onChanged={() => queryClient.invalidateQueries()} />
 
       {tab === 'invoices' && (
         <>
