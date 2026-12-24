@@ -173,7 +173,7 @@ export function CustomerCreditReminderRulesButton({
     : `El primer aviso de mora se genera ${rule.firstOverdueDays} día(s) después y se repite cada ${rule.repeatEveryDays} día(s), hasta ${rule.maxOverdueReminders} aviso(s).`;
 
   return <>
-    <Button type="button" variant="outline" size={iconOnly ? 'icon' : 'default'} onClick={() => { setOpen(true); void load(); }} className={iconOnly ? 'size-10 shrink-0 rounded-xl' : 'h-10 rounded-xl px-4 text-xs font-semibold'} aria-label="Configurar avisos" title="Configurar avisos">
+    <Button type="button" variant="outline" size={iconOnly ? 'icon' : 'default'} onClick={() => { setOpen(true); void load(); }} className={iconOnly ? 'size-10 shrink-0 rounded-xl' : 'h-10 rounded-xl px-4 text-xs font-semibold'} aria-label="Configurar avisos" title="Define cuándo se crean los avisos de créditos y préstamos">
       <Settings2 className={iconOnly ? 'size-4' : 'mr-2 size-4'} /> {iconOnly ? null : 'Configurar avisos'}
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
