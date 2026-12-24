@@ -1,5 +1,7 @@
 import { Table } from "@/app/components/ui/table";
 import { ExtraSupplierOrders, SupplierCodeHint, type SupplierCodeStatus, type SupplierOrderRow } from './ExtraSupplierOrders';
+import { SupplierReferenceCheck } from './SupplierReferenceCheck';
+import type { SaleLine } from './supplierReference';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Loader2, Save, Trash2, Truck, TriangleAlert, Wand2 } from 'lucide-react';
@@ -44,6 +46,8 @@ interface Props {
    * Recibe los datos en cada cambio (o null cuando no aplica).
    */
   onDraftChange?: (payload: TripCostInput | null) => void;
+  /** Renglones de la venta: con ellos se avisa si el pedido del proveedor trae otro producto. */
+  saleLines?: SaleLine[];
 }
 
 const DRIVER_LABEL: Record<DriverType, string> = { PAYROLL: 'Empleado de nómina', SUBCONTRACTED: 'Subcontratado', PER_TRIP: 'Solo por viaje' };
@@ -134,7 +138,7 @@ function toPayload(draft: Draft, props: Pick<Props, 'revenue' | 'currency' | 'li
  *  - En la factura (mode FULL) esos datos ya vienen de la orden, el camión autocompleta el resto, y ahí está el costo interno, las fórmulas y el precio.
  * El cliente y el PDF nunca lo ven: ahí solo va el precio final.
  */
-export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quantity, currency, readOnly, mode = 'FULL', onApplyPrice, onDraftChange }: Props) {
+export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quantity, currency, readOnly, mode = 'FULL', onApplyPrice, onDraftChange, saleLines }: Props) {
   const { canPerform, user } = useAuth();
   const full = mode === 'FULL';
   // Cada bloque depende de SU vista, que el superadmin habilita por empresa: la remisión (órdenes de venta) y el costo interno
@@ -173,6 +177,7 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
   // Buscador en toda la empresa (no solo las compras recientes): cada código escrito se consulta en Compras tras una pausa al teclear.
   const typedCodes = [...new Set([draft.supplierOrderNumber, ...draft.extraOrders.map((row) => row.supplierOrderNumber)].map((code) => code.trim().toLowerCase()).filter(Boolean))];
   const codesKey = useDebouncedValue(typedCodes.join('\u0001'), 400);
+  const checkReference = Boolean(saleLines) && (tenantFeatures.has('FLEET_TRIP_REMISSION') || fuelTrace);
   const codeLookup = useTenantQuery(['fleet', 'supplier-orders', 'check', codesKey], async (signal) => {
     const found: Record<string, SupplierOrderOption | null> = {};
     await Promise.all(codesKey.split('\u0001').filter(Boolean).map(async (code) => {
@@ -406,6 +411,11 @@ export function TripCostBlock({ sourceType, sourceId, lineId = '', revenue, quan
                   <Field label="Fecha y hora de llegada" htmlFor={id('arrival')}><Input id={id('arrival')} type="datetime-local" disabled={disabled} value={draft.arrivalAt} onChange={(event) => set({ arrivalAt: event.target.value })} /></Field>
                   </>}
                 </div>
+                {checkReference && codesKey && (
+                  <div className="mt-3 space-y-2">
+                    {codesKey.split('\u0001').map((code) => <SupplierReferenceCheck key={code} code={code} lines={saleLines || []} />)}
+                  </div>
+                )}
                 {fuelTrace && (
                   <div className="mt-3">
                     <ExtraSupplierOrders mainQuantity={draft.supplierOrderQuantity} rows={draft.extraOrders} options={supplierOrders.data} statusOf={codeStatus} disabled={disabled} idPrefix={id('extra')} onChange={(change) => set(change)} />

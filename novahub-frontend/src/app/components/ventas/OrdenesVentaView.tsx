@@ -65,6 +65,7 @@ import { getSalesOrderOriginBadge } from '../../utils/document-origin-badges';
 import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { TripCostBlock } from '../flota/TripCostBlock';
+import { referenceMatches } from '../flota/supplierReference';
 import { flotaService, type TripCostInput } from '../../services/flota.service';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { roundDecimal } from '../../utils/currency';
@@ -672,6 +673,17 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
           return false;
         }
       }
+      // Una orden nueva guarda su remisión después de crearse: la referencia se revisa antes de emitirla.
+      const trip = String(localDoc.id).startsWith('local-') ? pendingTripRef.current?.trip : null;
+      const codes = [trip, ...(trip?.extraOrders || [])].map((entry) => String(entry?.supplierOrderNumber || '').trim()).filter(Boolean);
+      for (const code of codes) {
+        // Si la empresa no usa esta validación o la consulta falla, decide el servidor.
+        const reference = await flotaService.supplierOrderReference(code).catch(() => null);
+        if (reference && !referenceMatches(reference, localDoc.items || [])) {
+          toast.error(`No se puede emitir la orden: el pedido ${code} no coincide por producto con la compra ${reference.purchases.map((purchase) => purchase.number).join(', ')}. Revisa el detalle en los datos de la remisión.`);
+          return false;
+        }
+      }
     }
     const saveToastId = toast.loading(
       sendToCash ? 'Guardando orden y enviándola a Caja...' : saveStatus === 'APPROVED' ? 'Aprobando orden de venta...' : 'Guardando orden de venta...',
@@ -1153,7 +1165,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
             </CardContent>
           </Card>
           {(
-            <TripCostBlock mode="REMISION" onDraftChange={handlePendingTrip} sourceType="ORDER" sourceId={String(localDoc?.id || '').startsWith('local-') ? null : String(localDoc?.id)} revenue={toBaseAmount(Number(localDoc?.subtotal ?? localDoc?.total ?? 0), localDoc?.currency, Number(localDoc?.exchangeRate || 0) || undefined)} quantity={Number(localDoc?.items?.[0]?.quantity) || undefined} currency={baseCurrency} />
+            <TripCostBlock mode="REMISION" onDraftChange={handlePendingTrip} sourceType="ORDER" sourceId={String(localDoc?.id || '').startsWith('local-') ? null : String(localDoc?.id)} revenue={toBaseAmount(Number(localDoc?.subtotal ?? localDoc?.total ?? 0), localDoc?.currency, Number(localDoc?.exchangeRate || 0) || undefined)} quantity={Number(localDoc?.items?.[0]?.quantity) || undefined} currency={baseCurrency} saleLines={localDoc?.items || []} />
           )}
           <AppOrderTrackingBlock orderId={String(localDoc?.id || '').startsWith('local-') || !localDoc?.id ? null : String(localDoc.id)} />
           <Card className="rounded-2xl border-border/50" data-tour="sales-form-summary">

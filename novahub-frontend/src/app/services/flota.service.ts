@@ -159,6 +159,7 @@ export const flotaService = {
   removeTrip: (sourceType: TripSourceType, sourceId: string, lineId = '') => api.delete<{ deleted: number }>(`/fleet/trips/${sourceType}/${sourceId}?lineId=${encodeURIComponent(lineId)}`),
   /** Compras con código de pedido del proveedor (sin precios) y reporte de ventas con su compra. */
   supplierOrders: (signal?: AbortSignal, search?: string) => api.get<SupplierOrderOption[]>('/fleet/supplier-orders', { params: search ? { search } : undefined, signal }),
+  supplierOrderReference: (code: string, signal?: AbortSignal) => api.get<SupplierOrderReference>('/fleet/supplier-orders/reference', { params: { code }, signal }),
   pendingTripCosts: (signal?: AbortSignal) => api.get<PendingTripCosts>('/fleet/trips/pending-costs', { signal }),
   linkedSales: (purchaseOrderId: string, signal?: AbortSignal) => api.get<{ code: string | null; sales: LinkedSale[] }>(`/fleet/supplier-orders/${purchaseOrderId}/linked-sales`, { signal }),
   fuelTrace: (params: { dateFrom?: string; dateTo?: string; search?: string }, signal?: AbortSignal) => api.get<FuelTraceReportData>('/fleet/reports/fuel-trace', { params, signal }),
@@ -229,6 +230,11 @@ export function parseRateSheet(matrix: unknown[][]): { rows: RateImportRow[]; wa
 }
 
 export interface SupplierOrderOption { id: string; code: string; purchaseOrderNumber: string; date: string; supplierName: string | null }
+
+export interface SupplierOrderReference {
+  code: string; remisionNumbers: string[];
+  purchases: Array<{ number: string; date: string | null; supplierName: string | null; items: Array<{ productId: string | null; name: string; quantity: number }> }>;
+}
 
 export interface LinkedSale {
   id: string; date: string; customer: string | null; salesOrderNumber: string | null; salesOrderStatus: string | null;
