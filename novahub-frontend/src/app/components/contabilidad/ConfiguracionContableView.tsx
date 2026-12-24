@@ -765,8 +765,22 @@ function AccountCodeInput({ code, field, moduleId, account, accountOptions, sugg
   )
 }
 
-/** Ventas: con las cuentas de clientes vinculadas, la cuenta por cobrar la pone la ficha de cada cliente. */
-const CUSTOMER_RECEIVABLE_MODULES = new Set(['invoice', 'payment', 'cashSale', 'saleReturn', 'creditNote', 'debitNote'])
+/** Campos cuya cuenta la pone la ficha del cliente, proveedor o conductor cuando su vinculación está activa. */
+const PARTY_ACCOUNT_FIELDS = [
+  { link: 'customers', party: 'cliente', key: 'receivable', modules: ['invoice', 'payment', 'cashSale', 'saleReturn', 'creditNote', 'debitNote'] },
+  { link: 'customers', party: 'cliente', key: 'customerReceivable', modules: ['inventoryShortfall'] },
+  { link: 'suppliers', party: 'proveedor', key: 'payable', modules: ['purchaseReceipt', 'supplierInvoice', 'supplierCredit', 'paymentMade'] },
+  { link: 'employees', party: 'conductor', key: 'driverReceivable', modules: ['inventoryShortfall'] },
+] as const
+
+/** Vacíos, estos campos de la nota de débito usan la cuenta de Ventas y Cobros. */
+const isAutomaticWhenEmpty = (moduleId: string, key: string) => moduleId === 'debitNote' && (key === 'receivable' || key === 'cash')
+
+/** Campos donde cada producto vinculado manda su propia cuenta. */
+const PRODUCT_ACCOUNT_FIELDS: Record<string, string[]> = {
+  invoice: ['income', 'cogs'], cashSale: ['income', 'cogs'], creditNote: ['income', 'cogs'], payment: ['cogs'], saleReturn: ['cogs'],
+  purchaseReceipt: ['inventory'], supplierInvoice: ['inventory'], supplierCredit: ['inventory'],
+}
 
 function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, accountOptions, suggestions, configuredValid, configuredReason, onChange, pending, onPendingChange }: {
   codes: string[]
@@ -782,15 +796,19 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
   onPendingChange?: (value: boolean) => void
 }) {
   const [addingOption, setAddingOption] = useState(false)
-  const customersLinked = useAccountLinkSettings().query.data?.customers === true
-  const customerBase = customersLinked && field.key === 'receivable' && CUSTOMER_RECEIVABLE_MODULES.has(moduleId)
-  const displayedCodes = customerBase
+  const links = useAccountLinkSettings().query.data
+  const partyField = PARTY_ACCOUNT_FIELDS.find(entry => entry.key === field.key
+    && (entry.modules as readonly string[]).includes(moduleId) && links?.[entry.link] === true)
+  const partyBase = Boolean(partyField)
+  const automatic = !codes.length && isAutomaticWhenEmpty(moduleId, field.key)
+  const byProduct = links?.products === true && PRODUCT_ACCOUNT_FIELDS[moduleId]?.includes(field.key)
+  const displayedCodes = partyBase
     ? [codes[0] || '']
     : codes.length
       ? [...codes, ...(addingOption ? [''] : [])]
       : addingOption ? ['', ''] : ['']
   const updateOption = (index: number, value: string) => {
-    if (customerBase) { onChange(value ? [value] : []); return }
+    if (partyBase) { onChange(value ? [value] : []); return }
     const next = [...codes]
     if (index >= next.length) next.push(value)
     else next[index] = value
@@ -814,15 +832,25 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
           )}>
             {postingSideLabel(field.side)}
           </Badge>
-          <h4 className="min-w-0 text-sm font-bold leading-5 text-foreground">{customerBase ? 'Cuenta del cliente' : field.label}</h4>
+          <h4 className="min-w-0 text-sm font-bold leading-5 text-foreground">{partyField ? `Cuenta del ${partyField.party}` : field.label}</h4>
         </div>
         <Badge variant="outline" className="max-w-full shrink-0 text-[10px] font-medium text-muted-foreground">
           {field.anyType ? 'Cualquier tipo de cuenta' : `Espera: ${accountTypeLabel(field.defaultType)}`}
         </Badge>
       </div>
       <p className="text-xs leading-5 text-muted-foreground">
-        {customerBase ? 'Cada asiento va a la cuenta vinculada en la ficha del cliente. Aquí solo se elige una cuenta base, que indica a qué grupo pertenecen.' : field.description}
+        {partyField ? `Cada asiento va a la cuenta vinculada en la ficha del ${partyField.party}. Aquí solo se elige una cuenta base, que indica a qué grupo pertenecen.` : field.description}
       </p>
+      {automatic && (
+        <p className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
+          Automática: vacía usa la cuenta de Ventas y Cobros. No necesita llenarla.
+        </p>
+      )}
+      {byProduct && (
+        <p className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
+          Cada producto vinculado usa su propia cuenta. Estas quedan como base y para los productos sin vínculo.
+        </p>
+      )}
       {isBankParentMapping(moduleId, field.key) && (
         <p className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
           Esta es la cuenta mayor; cada banco hijo recibirá el asiento y su saldo se consolidará aquí.
@@ -830,8 +858,8 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
       )}
       <div className="min-w-0 space-y-2">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-foreground">{customerBase ? 'Cuenta base del grupo' : 'Cuentas configuradas'}</p>
-          {!customerBase && <Badge variant="secondary" className="text-[10px]">
+          <p className="text-xs font-semibold text-foreground">{partyBase ? 'Cuenta base del grupo' : 'Cuentas configuradas'}</p>
+          {!partyBase && <Badge variant="secondary" className="text-[10px]">
             {codes.length} {codes.length === 1 ? 'cuenta' : 'cuentas'}
           </Badge>}
         </div>
@@ -843,13 +871,13 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
               moduleId={moduleId}
               account={accountsByCode.get(code)}
               accountOptions={accountOptions}
-              suggestions={suggestions}
-              configuredValid={customerBase ? null : configuredValid}
-              configuredReason={customerBase ? null : configuredReason}
+              suggestions={partyBase || automatic ? [] : suggestions}
+              configuredValid={partyBase || automatic ? null : configuredValid}
+              configuredReason={partyBase || automatic ? null : configuredReason}
               ariaLabel={`Cuenta ${index + 1} configurada para ${field.label}`}
               onChange={value => updateOption(index, value)}
             />
-            {!customerBase && <Button
+            {!partyBase && <Button
               type="button"
               variant="ghost"
               size="icon"
@@ -863,7 +891,7 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
           </div>
         ))}
       </div>
-      {!customerBase && <Button
+      {!partyBase && <Button
         type="button"
         variant="outline"
         size="sm"
@@ -1665,6 +1693,7 @@ const [mappingsSearch, setMappingsSearch] = useState('')
     const total = fields.length
     const defined = fields.filter(f => {
       const code = getPrimaryMappingCode(mapping[f.key])
+      if (!code && isAutomaticWhenEmpty(mod.id, f.key)) return true
       const account = accountsByCode.get(code)
       return Boolean(code && account)
         && (f.key !== 'ivaPayable' || isSalesVatPayableAccount(account!))
