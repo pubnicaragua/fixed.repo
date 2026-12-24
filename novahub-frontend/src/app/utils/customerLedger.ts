@@ -7,6 +7,8 @@ export type LedgerGroup = { currency: string; lines: LedgerLine[]; charged: numb
 const day = (value?: string | null) => String(value || '').slice(0, 10);
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const HIDDEN = new Set(['VOIDED', 'CANCELLED', 'DRAFT']);
+const ADJUSTMENT = 'Ajuste sin nota ni recibo';
+const isCreditLine = (detail: string) => detail === ADJUSTMENT || detail.startsWith('Nota de crédito');
 
 export type LedgerProduct = 'all' | 'diesel' | 'bunker' | 'gasolina';
 export const LEDGER_PRODUCT_LABEL: Record<LedgerProduct, string> = { all: 'Todos', diesel: 'Diésel', bunker: 'Bunker', gasolina: 'Gasolina' };
@@ -31,7 +33,7 @@ function markReceipts(moves: { number: string; detail: string; invoice?: string;
   const totals = new Map<string, number>(invoices.map((invoice) => [String(invoice.number || ''), Number(invoice.total || 0)]));
   // Lo rebajado sin recibo (notas de crédito) se descuenta primero.
   const left = new Map(totals);
-  for (const move of moves) if (move.detail === 'Nota de crédito o ajuste' && move.invoice) left.set(move.invoice, round((left.get(move.invoice) || 0) - (move.settled || 0)));
+  for (const move of moves) if (isCreditLine(move.detail) && move.invoice) left.set(move.invoice, round((left.get(move.invoice) || 0) - (move.settled || 0)));
   const deposits = new Map<string, { total: number; parts: number; currency: string }>();
   const depositKey = (payment: any) => payment.reference ? `${day(payment.date)}|${payment.currency || 'NIO'}|${payment.reference}` : '';
   const keyByReceipt = new Map<string, string>();
@@ -61,17 +63,13 @@ export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProd
   const byId = new Map<string, any>(valid.map((invoice) => [invoice.id, invoice]));
   const applied = new Map<string, number>();
   type Move = Omit<LedgerLine, 'balance'> & { currency: string; kind: number };
+  // La factura ligada a una nota de débito es solo referencia: la nota se carga una vez y la factura no cambia.
+  const numberById = new Map<string, string>(invoices.map((invoice) => [invoice.id, String(invoice.number || '')]));
+  const appliedTo = (invoiceId?: string | null) => !invoiceId ? 'Sin factura aplicada' : numberById.has(invoiceId) ? `Aplicada a ${numberById.get(invoiceId)}` : 'Aplicada a una factura';
   const moves: Move[] = valid.map((invoice) => ({
     currency: String(invoice.currency || 'NIO'), kind: 0, date: day(invoice.date), number: String(invoice.number || ''),
-    detail: invoice.debitNote ? `Nota de débito · ${invoice.debitNote.concept}` : 'Factura', charge: Number(invoice.total || 0), credit: 0, invoice: String(invoice.number || ''),
+    detail: invoice.debitNote ? `Nota de débito · ${invoice.debitNote.concept} · ${appliedTo(invoice.debitNote.invoiceId)}` : 'Factura', charge: Number(invoice.total || 0), credit: 0, invoice: String(invoice.number || ''),
   }));
-  // Una nota de débito pagada: su abono sale en la fecha y con la referencia con que se marcó.
-  for (const note of valid) {
-    if (!note.debitNote?.paidAt) continue;
-    const number = String(note.number || '');
-    moves.push({ currency: String(note.currency || 'NIO'), kind: 1, date: day(note.debitNote.paidAt), number, detail: `Pago de nota de débito${note.debitNote.reference ? ` · ref. ${note.debitNote.reference}` : ''}`, charge: 0, credit: Number(note.total || 0), invoice: number, settled: Number(note.total || 0) });
-    applied.set(note.id, Number(note.total || 0));
-  }
   // Anticipo aplicado: el dinero cuenta en la fecha del anticipo; la aplicación solo salda la factura.
   const known = new Map<string, string>(payments.filter((payment) => payment.isCustomerAdvance && !/^ANULADA/i.test(String(payment.number || ''))).map((payment) => [payment.id, day(payment.date)]));
   const used = new Map<string, Map<string, number>>();
@@ -85,7 +83,14 @@ export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProd
     const bank = paymentBank(payment);
     const reference = `${bank ? ` · ${bank}` : ''}${payment.reference ? ` · ref. ${payment.reference}` : ''}`;
     const paymentCurrency = String(payment.currency || 'NIO');
-    if (invoice) {
+    const note = payment.debitNoteId ? byId.get(payment.debitNoteId) : undefined;
+    if (note) {
+      // Recibo de una nota de débito: es un abono de esa nota (guarda el monto aplicado en moneda base).
+      const amount = round(Number(payment.baseAmount) || Number(payment.amount));
+      const key = String(note.number || '');
+      applied.set(note.id, (applied.get(note.id) || 0) + amount);
+      moves.push({ currency: String(note.currency || 'NIO'), kind: 1, date: day(payment.date), number: receipt, detail: `Abono a ${key}${reference}`, charge: 0, credit: amount, invoice: key, settled: amount });
+    } else if (invoice) {
       const currency = String(invoice.currency || 'NIO');
       const rate = Number(payment.exchangeRate) || 1;
       // El monto en córdobas ya viene calculado y guardado con el recibo; reconvertir el monto en dólares (redondeado a 2 decimales) deja centavos de más.
@@ -113,24 +118,54 @@ export function buildCustomerLedger(invoices: any[], payments: any[], fuelByProd
     }
   }
 
+  // Nota de débito marcada como pagada sin recibo: su abono sale en la fecha y con la referencia con que se marcó.
+  for (const note of valid) {
+    if (!note.debitNote?.paidAt) continue;
+    const rest = round(Number(note.total || 0) - (applied.get(note.id) || 0));
+    if (rest < 0.01) continue;
+    const number = String(note.number || '');
+    moves.push({ currency: String(note.currency || 'NIO'), kind: 1, date: day(note.debitNote.paidAt), number, detail: `Pago de nota de débito${note.debitNote.reference ? ` · ref. ${note.debitNote.reference}` : ''}`, charge: 0, credit: rest, invoice: number, settled: rest });
+    applied.set(note.id, Number(note.total || 0));
+  }
+
   for (const payment of payments) {
     for (const [currency, amount] of used.get(payment.id) || []) {
       moves.push({ currency, kind: 1, date: day(payment.date), number: `RC ${String(payment.number || '').replace(/^0+/, '')}`, detail: `Anticipo recibido${paymentBank(payment) ? ` · ${paymentBank(payment)}` : ''}${payment.reference ? ` · ref. ${payment.reference}` : ''}`, charge: 0, credit: round(amount) });
     }
   }
 
-  // Cupón a favor (nota sin factura): solo lo que falta por usar; lo ya usado sale como abono de la factura.
-  for (const coupon of returns) {
-    if (String(coupon.status).toUpperCase() !== 'APPLIED' || coupon.invoiceId || coupon.invoice || coupon.items?.length) continue;
-    const free = round(Number(coupon.total || 0) - Number(coupon.appliedToInvoice || 0));
-    if (free > 0) moves.push({ currency: String(coupon.currency || 'NIO'), kind: 1, date: day(coupon.date), number: String(coupon.number || ''), detail: `Cupón a favor sin usar${coupon.reason ? ` · ${coupon.reason}` : ''}`, charge: 0, credit: free });
+  // Cada nota de crédito sale con su número y la factura a la que se aplicó. Su monto solo reparte la rebaja que la
+  // factura ya tiene sin recibo (nunca la supera), así que el saldo no cambia ni se cuenta dos veces.
+  const unexplained = new Map<string, number>(valid.filter((invoice) => !invoice.debitNote).map((invoice) => [invoice.id, round(Number(invoice.total || 0) - Number(invoice.balance || 0) - (applied.get(invoice.id) || 0))]));
+  const notes = returns.filter((note) => String(note.status).toUpperCase() === 'APPLIED').sort((a, b) => day(a.date).localeCompare(day(b.date)) || String(a.number).localeCompare(String(b.number), 'es', { numeric: true }));
+  for (const note of notes) {
+    const invoiceId = note.invoiceId || note.invoice?.id;
+    const invoice = invoiceId ? byId.get(invoiceId) : undefined;
+    const currency = String(invoice?.currency || note.currency || 'NIO');
+    const noteCurrency = String(note.currency || 'NIO');
+    const used = Number(note.appliedToInvoice || 0);
+    const rate = Number(note.exchangeRate) || 1;
+    const inInvoiceCurrency = round(noteCurrency === currency ? used : currency === 'NIO' ? used * rate : used / rate);
+    const credit = invoice ? Math.max(0, Math.min(inInvoiceCurrency, unexplained.get(invoice.id) || 0)) : 0;
+    if (invoice) unexplained.set(invoice.id, round((unexplained.get(invoice.id) || 0) - credit));
+    // Cupón (sin factura ni productos): lo que falta por usar queda a favor; lo ya usado sale como abono de cada factura.
+    const free = !invoiceId && !note.items?.length ? Math.max(0, round(Number(note.total || 0) - used)) : 0;
+    const key = invoice ? String(invoice.number || '') : undefined;
+    const money = (value: number) => `${noteCurrency === 'USD' ? 'US$' : 'C$'} ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    // Si la nota vale más que lo que rebajó (el resto quedó a favor), se dice cuánto vale.
+    const whole = noteCurrency === currency && Number(note.total || 0) - credit > 0.01 ? ` · nota de ${money(Number(note.total))}` : '';
+    const target = invoice ? (credit > 0 ? `Aplicada a ${key}` : `De ${key}, sin rebajar su saldo`) + whole
+      : invoiceId ? `De ${note.invoice?.number || 'una factura'} (anulada o fuera del historial)`
+      : free > 0 ? `Sin factura aplicada · ${money(free)} a favor sin usar`
+      : used > 0 ? 'Sin factura propia · usada como saldo a favor' : 'Sin factura aplicada';
+    moves.push({ currency, kind: 2, date: day(note.date), number: String(note.number || ''), detail: `Nota de crédito${note.reason ? ` · ${note.reason}` : ''} · ${target}`, charge: 0, credit: credit || free, invoice: key, settled: credit });
   }
 
-  // Notas de crédito y otros ajustes rebajan la factura sin recibo: se muestran para que el saldo cuadre.
+  // Rebajas sin recibo que ninguna nota explica: se muestran para que el saldo cuadre.
   for (const invoice of valid) {
-    const rest = round(Number(invoice.total || 0) - Number(invoice.balance || 0) - (applied.get(invoice.id) || 0));
+    const rest = unexplained.get(invoice.id) ?? round(Number(invoice.total || 0) - Number(invoice.balance || 0) - (applied.get(invoice.id) || 0));
     if (Math.abs(rest) < 0.01) continue;
-    moves.push({ currency: String(invoice.currency || 'NIO'), kind: 2, date: day(invoice.date), number: String(invoice.number || ''), detail: 'Nota de crédito o ajuste', charge: rest < 0 ? -rest : 0, credit: rest > 0 ? rest : 0, invoice: String(invoice.number || ''), settled: rest > 0 ? rest : 0 });
+    moves.push({ currency: String(invoice.currency || 'NIO'), kind: 2, date: day(invoice.date), number: String(invoice.number || ''), detail: ADJUSTMENT, charge: rest < 0 ? -rest : 0, credit: rest > 0 ? rest : 0, invoice: String(invoice.number || ''), settled: rest > 0 ? rest : 0 });
   }
 
   moves.sort((a, b) => a.date.localeCompare(b.date) || a.kind - b.kind || a.number.localeCompare(b.number, 'es', { numeric: true }));
@@ -169,7 +204,7 @@ export function filterLedger(groups: LedgerGroup[], from = '', to = ''): LedgerG
 export type LedgerDocKind = 'all' | 'invoice' | 'receipt' | 'debit' | 'adjustment';
 
 export const ledgerLineKind = (line: LedgerLine): Exclude<LedgerDocKind, 'all'> | 'opening' =>
-  line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' ? 'invoice' : line.detail.startsWith('Nota de débito') ? 'debit' : line.detail === 'Nota de crédito o ajuste' ? 'adjustment' : 'receipt';
+  line.detail === 'Saldo anterior' ? 'opening' : line.detail === 'Factura' ? 'invoice' : line.detail.startsWith('Nota de débito') ? 'debit' : isCreditLine(line.detail) ? 'adjustment' : 'receipt';
 
 /** Deja solo las facturas de un combustible y sus recibos; el saldo corrido se recalcula con esas líneas (lo que se debe de ese producto). */
 export function filterLedgerProduct(groups: LedgerGroup[], product: LedgerProduct = 'all'): LedgerGroup[] {

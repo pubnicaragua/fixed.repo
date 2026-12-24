@@ -14,7 +14,7 @@ export async function loadDebitNoteDocuments(customerId?: string): Promise<Invoi
       id: note.id, number: `ND-${note.number}`, date: note.date, dueDate: note.date, currency: note.currency || 'NIO',
       total: Number(note.amount), balance, amountPaid: Number(note.amount) - balance, status: balance <= 0 ? 'PAID' : balance < Number(note.amount) ? 'PARTIAL' : 'PENDING',
       customerId: note.customerId, customerName: note.customerName, customer: { id: note.customerId, name: note.customerName, taxId: note.customerTaxId || '' },
-      debitNote: { concept: note.concept, paidAt: note.collectedAt || null, reference: note.collectedReference || null },
+      debitNote: { concept: note.concept, invoiceId: note.invoiceId || null, paidAt: note.collectedAt || null, reference: note.collectedReference || null },
     };
   });
   return documents as unknown as Invoice[];
