@@ -290,7 +290,7 @@ export function DevolucionesView({ data, summaryData, summaryLoading, summaryErr
     let alive = true;
     void paymentsService.getDocumentNumbers()
       .then((series) => {
-        const next = series.find((item) => item.prefix === 'DEV')?.nextNumber;
+        const next = series.find((item) => item.prefix === 'NC')?.nextNumber;
         if (!alive || !next) return;
         setSuggestedNumber(next);
         setLocalDoc((current: any) => (current && !current.number ? { ...current, number: next } : current));
