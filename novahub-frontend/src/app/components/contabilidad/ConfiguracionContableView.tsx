@@ -17,6 +17,7 @@ import { Badge } from '../ui/badge'
 import { Switch } from '../ui/switch'
 import { ConfiguracionConciliacionCard } from '../ventas/ConfiguracionConciliacionCard'
 import { CostCentersDialog } from './CostCentersDialog'
+import { useAccountLinkSettings } from './AccountLinking'
 import { HorizontalTableScroller } from '../ui/HorizontalTableScroller'
 import { SalesLineIncomeSettings } from './SalesLineIncomeSettings'
 import { Label } from '../ui/label'
@@ -764,6 +765,9 @@ function AccountCodeInput({ code, field, moduleId, account, accountOptions, sugg
   )
 }
 
+/** Ventas: con las cuentas de clientes vinculadas, la cuenta por cobrar la pone la ficha de cada cliente. */
+const CUSTOMER_RECEIVABLE_MODULES = new Set(['invoice', 'payment', 'cashSale', 'saleReturn', 'creditNote', 'debitNote'])
+
 function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, accountOptions, suggestions, configuredValid, configuredReason, onChange, pending, onPendingChange }: {
   codes: string[]
   field: ModuleField
@@ -778,10 +782,15 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
   onPendingChange?: (value: boolean) => void
 }) {
   const [addingOption, setAddingOption] = useState(false)
-  const displayedCodes = codes.length
-    ? [...codes, ...(addingOption ? [''] : [])]
-    : addingOption ? ['', ''] : ['']
+  const customersLinked = useAccountLinkSettings().query.data?.customers === true
+  const customerBase = customersLinked && field.key === 'receivable' && CUSTOMER_RECEIVABLE_MODULES.has(moduleId)
+  const displayedCodes = customerBase
+    ? [codes[0] || '']
+    : codes.length
+      ? [...codes, ...(addingOption ? [''] : [])]
+      : addingOption ? ['', ''] : ['']
   const updateOption = (index: number, value: string) => {
+    if (customerBase) { onChange(value ? [value] : []); return }
     const next = [...codes]
     if (index >= next.length) next.push(value)
     else next[index] = value
@@ -805,13 +814,15 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
           )}>
             {postingSideLabel(field.side)}
           </Badge>
-          <h4 className="min-w-0 text-sm font-bold leading-5 text-foreground">{field.label}</h4>
+          <h4 className="min-w-0 text-sm font-bold leading-5 text-foreground">{customerBase ? 'Cuenta del cliente' : field.label}</h4>
         </div>
         <Badge variant="outline" className="max-w-full shrink-0 text-[10px] font-medium text-muted-foreground">
           {field.anyType ? 'Cualquier tipo de cuenta' : `Espera: ${accountTypeLabel(field.defaultType)}`}
         </Badge>
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">{field.description}</p>
+      <p className="text-xs leading-5 text-muted-foreground">
+        {customerBase ? 'Cada asiento va a la cuenta vinculada en la ficha del cliente. Aquí solo se elige una cuenta base, que indica a qué grupo pertenecen.' : field.description}
+      </p>
       {isBankParentMapping(moduleId, field.key) && (
         <p className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
           Esta es la cuenta mayor; cada banco hijo recibirá el asiento y su saldo se consolidará aquí.
@@ -819,10 +830,10 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
       )}
       <div className="min-w-0 space-y-2">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-foreground">Cuentas configuradas</p>
-          <Badge variant="secondary" className="text-[10px]">
+          <p className="text-xs font-semibold text-foreground">{customerBase ? 'Cuenta base del grupo' : 'Cuentas configuradas'}</p>
+          {!customerBase && <Badge variant="secondary" className="text-[10px]">
             {codes.length} {codes.length === 1 ? 'cuenta' : 'cuentas'}
-          </Badge>
+          </Badge>}
         </div>
         {displayedCodes.map((code, index) => (
           <div key={`${field.key}-${index}`} className="flex min-w-0 items-start gap-2 rounded-xl border border-border/50 bg-background/70 p-2">
@@ -833,12 +844,12 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
               account={accountsByCode.get(code)}
               accountOptions={accountOptions}
               suggestions={suggestions}
-              configuredValid={configuredValid}
-              configuredReason={configuredReason}
+              configuredValid={customerBase ? null : configuredValid}
+              configuredReason={customerBase ? null : configuredReason}
               ariaLabel={`Cuenta ${index + 1} configurada para ${field.label}`}
               onChange={value => updateOption(index, value)}
             />
-            <Button
+            {!customerBase && <Button
               type="button"
               variant="ghost"
               size="icon"
@@ -848,11 +859,11 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
               title="Quitar cuenta"
             >
               <Trash2 className="size-4" />
-            </Button>
+            </Button>}
           </div>
         ))}
       </div>
-      <Button
+      {!customerBase && <Button
         type="button"
         variant="outline"
         size="sm"
@@ -861,7 +872,7 @@ function AccountMappingOptionsEditor({ codes, field, moduleId, accountsByCode, a
         aria-label={`Agregar cuenta configurada para ${field.label}`}
       >
         <Plus className="mr-2 size-4" /> Agregar cuenta
-      </Button>
+      </Button>}
       {onPendingChange && (
         <label className="flex min-w-0 items-start gap-3 rounded-xl border border-border/50 bg-background/70 p-3">
           <Switch checked={pending} onCheckedChange={onPendingChange} aria-label={`Dejar pendiente de conciliación contable: ${field.label}`} />
