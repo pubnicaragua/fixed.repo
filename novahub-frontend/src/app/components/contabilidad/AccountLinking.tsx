@@ -8,23 +8,24 @@ import { Combobox } from '../ui/Combobox';
 import { Switch } from '../ui/switch';
 
 export type AccountLinkKind = 'customers' | 'suppliers' | 'employees';
-type Settings = Record<AccountLinkKind, boolean>;
+type Settings = Record<AccountLinkKind | 'products', boolean>;
 type Field = { accountId: string | null; options: Array<{ id: string; code: string; name: string }> };
 
-const NAMES: Record<AccountLinkKind, { plural: string; group: string }> = {
+const NAMES: Record<AccountLinkKind | 'products', { plural: string; group: string }> = {
   customers: { plural: 'clientes', group: 'por cobrar' },
   suppliers: { plural: 'proveedores', group: 'por pagar' },
   employees: { plural: 'empleados', group: 'por cobrar' },
+  products: { plural: 'productos', group: '' },
 };
 
-function useAccountLinkSettings() {
+export function useAccountLinkSettings() {
   const { user } = useAuth();
   const queryKey = ['account-links', 'settings', user?.tenantId];
   return { queryKey, query: useQuery({ queryKey, queryFn: () => api.get<Settings>('/account-links/settings') }) };
 }
 
 /** Interruptor de la vista de configuración de cada módulo. */
-export function AccountLinkSwitchCard({ kind, disabled = false }: { kind: AccountLinkKind; disabled?: boolean }) {
+export function AccountLinkSwitchCard({ kind, disabled = false }: { kind: AccountLinkKind | 'products'; disabled?: boolean }) {
   const { queryKey, query } = useAccountLinkSettings();
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
@@ -47,7 +48,9 @@ export function AccountLinkSwitchCard({ kind, disabled = false }: { kind: Accoun
       <label htmlFor={id} className="min-w-0 cursor-pointer">
         <span className="block text-sm font-semibold">Vincular cuentas contables a {NAMES[kind].plural}</span>
         <span className="mt-1 block text-sm leading-6 text-muted-foreground">
-          En la ficha se elige la subcuenta {NAMES[kind].group} de cada registro y los asientos la usan.
+          {kind === 'products'
+            ? 'Cada producto lleva su cuenta de ingreso, costo e inventario y los asientos la usan. Un producto nuevo recibe la suya al registrar su primer movimiento.'
+            : `En la ficha se elige la subcuenta ${NAMES[kind].group} de cada registro y los asientos la usan.`}
         </span>
         {query.isError && <span role="alert" className="mt-1 block text-sm text-destructive">{getApiErrorMessage(query.error, 'No se pudo cargar la opción.')}</span>}
       </label>

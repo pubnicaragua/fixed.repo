@@ -28,6 +28,7 @@ import { tenantsService } from '../../services/tenants.service'
 import { api, getApiErrorMessage } from '../../services/api'
 import { useAuth } from '../../contexts/AuthContext'
 import { AlmacenesView } from './AlmacenesView'
+import { ProductAccountsPanel } from './ProductAccountsPanel'
 import { cn } from '../ui/utils'
 import { InventoryViewTutorial } from './InventoryViewTutorial'
 import { beginNotificationAction, completeNotificationAction, failNotificationAction } from '../../services/notification-action-coordinator'
@@ -47,7 +48,7 @@ const STATUS_META: Record<string, { label: string; tone: 'success' | 'warn' | 'd
   CUENTA_INACTIVA: { label: 'Cuenta inactiva', tone: 'danger', description: 'La cuenta vinculada está inactiva. Vincula una cuenta activa.' },
   CUENTA_NO_POSTEABLE: { label: 'No posteable', tone: 'danger', description: 'La cuenta vinculada no acepta movimientos. Debe ser una cuenta de detalle que acepte posteos.' },
 }
-const ACCOUNTING_ONLY_TABS = ['general', 'contable', 'estado', 'costos']
+const ACCOUNTING_ONLY_TABS = ['general', 'contable', 'productos-cuentas', 'estado', 'costos']
 
 function StatusBadge({ status }: { status?: string }) {
   const meta = STATUS_META[status || 'PENDIENTE'] || STATUS_META.PENDIENTE
@@ -582,6 +583,7 @@ export function ConfiguracionInventarioView(_props: ConfiguracionInventarioViewP
           <TabsTrigger className="!flex-none !whitespace-nowrap px-3 py-2 text-xs sm:text-sm" value="almacenes" data-tour="config-tab-almacenes"><Link2 className="size-4 mr-1.5" /> Bodegas</TabsTrigger>
           {accountingConnectionEnabled && <>
             <TabsTrigger className="!flex-none !whitespace-nowrap px-3 py-2 text-xs sm:text-sm" value="contable" data-tour="config-tab-contable"><Settings2 className="size-4 mr-1.5" /> Configuración Contable</TabsTrigger>
+            <TabsTrigger className="!flex-none !whitespace-nowrap px-3 py-2 text-xs sm:text-sm" value="productos-cuentas"><Link2 className="size-4 mr-1.5" /> Cuentas de productos</TabsTrigger>
             <TabsTrigger className="!flex-none !whitespace-nowrap px-3 py-2 text-xs sm:text-sm" value="estado" data-tour="config-tab-estado"><Activity className="size-4 mr-1.5" /> Estado de Vinculación</TabsTrigger>
             {isManufacturing && <TabsTrigger className="!flex-none !whitespace-nowrap px-3 py-2 text-xs sm:text-sm" value="costos"><Factory className="size-4 mr-1.5" /> Centros de Costos</TabsTrigger>}
           </>}
@@ -726,6 +728,10 @@ export function ConfiguracionInventarioView(_props: ConfiguracionInventarioViewP
         </TabsContent>}
 
         {/* Bodegas */}
+        {accountingConnectionEnabled && <TabsContent value="productos-cuentas" className="m-0 mt-4">
+          <ProductAccountsPanel />
+        </TabsContent>}
+
         <TabsContent value="almacenes" className="m-0 mt-4">
           <p className="mb-3 text-xs text-muted-foreground">
             {accountingConnectionEnabled
