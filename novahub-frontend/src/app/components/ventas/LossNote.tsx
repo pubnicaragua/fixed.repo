@@ -6,10 +6,15 @@ import { Button } from '../ui/button';
 import { Combobox } from '../ui/Combobox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
+import { NoteChargeAccountField } from './NoteChargeAccountField';
 
 const selectClass = 'mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground';
 
 export const isLossNote = (record: any) => record?.kind === 'LOSS' || Boolean(record?.isLoss);
+
+/** Descuento registrado sin factura: se aplica después, igual que una pérdida. */
+export const isPendingDiscount = (record: any) => record?.kind === 'DISCOUNT';
+export const isDeferredNote = (record: any) => isLossNote(record) || isPendingDiscount(record);
 
 /** Monto, responsable y cuentas contables de una nota por pérdida. */
 export function LossNoteFields({ doc, onChange }: { doc: any; onChange: (patch: Record<string, unknown>) => void }) {
@@ -59,6 +64,7 @@ export function LossNoteFields({ doc, onChange }: { doc: any; onChange: (patch: 
     <div className="min-w-0"><p className="mb-1 text-[10px] text-muted-foreground">Cuenta por cobrar del cliente</p>
       <Combobox ariaLabel="Cuenta por cobrar del cliente" placeholder="Automática por nombre o RUC" options={accountOptions(context?.customerAccounts)}
         value={doc.customerAccountId || ''} onChange={(customerAccountId) => onChange({ customerAccountId })} /></div>
+    {!byDriver && <NoteChargeAccountField field="deliveryLossExpense" value={doc.counterAccountId} onChange={(counterAccountId) => onChange({ counterAccountId })} />}
     {contextQuery.isError && <p role="alert" className="text-xs text-destructive sm:col-span-2">No se pudieron cargar los conductores y las cuentas.</p>}
   </>;
 }

@@ -6,6 +6,6 @@ export interface CustomerDebitNoteInput { number: string; customerId: string; in
 export const customerDebitNotesService = {
   list: (params?: { from?: string; to?: string; invoiceId?: string }, signal?: AbortSignal) => api.get<CustomerDebitNote[]>('/customer-debit-notes', { params, signal }),
   receivable: (customerId?: string) => api.get<Array<CustomerDebitNote & { customerTaxId?: string }>>('/customer-debit-notes/receivable', { params: { customerId } }),
-  options: (signal?: AbortSignal) => api.get<{ bankOptional: boolean; nextNumber?: string | null }>('/customer-debit-notes/options', { signal }),
+  options: (signal?: AbortSignal) => api.get<{ bankOptional: boolean; nextNumber?: string | null; chargeAccounts?: Array<{ id: string; code: string; name: string }> }>('/customer-debit-notes/options', { signal }),
   create: (data: CustomerDebitNoteInput) => api.post<CustomerDebitNote>('/customer-debit-notes', data),
 };

@@ -688,6 +688,7 @@ export const salesReturnsService = {
   update: (id: string, data: Partial<SalesReturn>) => api.patch<SalesReturn>(`/sales/returns/${id}`, data),
   approve: (id: string, idempotencyKey?: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/approve`, {}, idempotencyKey),
   process: (id: string, idempotencyKey?: string, invoiceId?: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/process`, invoiceId ? { invoiceId } : {}, idempotencyKey),
+  getChargeAccounts: (signal?: AbortSignal) => api.get<Record<'discountExpense' | 'couponExpense' | 'deliveryLossExpense', Array<{ id: string; code: string; name: string }>>>('/sales/returns/charge-accounts', { signal }),
   getLossContext: (params: { customerId?: string; invoiceId?: string; driverEmployeeId?: string; search?: string }, signal?: AbortSignal) => api.get<LossNoteContext>('/sales/returns/loss-context', { params: params as any, signal }),
   reject: (id: string) => api.idempotentPatch<SalesReturn>(`/sales/returns/${id}/reject`, {}),
   delete: (id: string) => api.delete<void>(`/sales/returns/${id}`),
