@@ -77,7 +77,7 @@ export function LossNoteFields({ doc, onChange }: { doc: any; onChange: (patch: 
     {doc.customerId && !contextQuery.isFetching && !customerAccount && <div className="min-w-0"><p className="mb-1 text-[10px] text-muted-foreground">Cuenta por cobrar del cliente</p>
       <Combobox ariaLabel="Cuenta por cobrar del cliente" placeholder="Automática por nombre o RUC" options={accountOptions(context?.customerAccounts)}
         value={doc.customerAccountId || ''} onChange={(customerAccountId) => onChange({ customerAccountId })} /></div>}
-    {(customerAccount || driverAccount) && <p className="text-[10px] text-muted-foreground sm:col-span-2">
+    {(customerAccount || driverAccount) && <p className="order-last text-[10px] text-muted-foreground sm:col-span-2">
       {[customerAccount && `Cuenta del cliente: ${customerAccount}`, driverAccount && `Cuenta del conductor: ${driverAccount}`].filter(Boolean).join(' · ')}
     </p>}
     {!byDriver && <NoteChargeAccountField field="deliveryLossExpense" value={doc.counterAccountId} onChange={(counterAccountId) => onChange({ counterAccountId })} />}

@@ -71,6 +71,7 @@ import { splitFavorSurplus } from '../../utils/customerFavor';
 import { useCustomerFavorSurplus } from './CustomerFavorPanel';
 import { CustomerCouponRow } from './CustomerCouponRow';
 import { InvoicePickList, MultiInvoiceReceiptPanel, MultiInvoiceReceiptPrint, debitNoteAsDocument, useMultiInvoicePayment } from './MultiInvoicePayment';
+import { PendingCreditNotes } from './PendingCreditNotes';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RequiredReasonField } from '../ui/RequiredReasonField';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
@@ -1366,7 +1367,7 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
               </div>
             </CardContent>
           </Card>
-          {localDoc.paymentTarget === 'INVOICE' && localDoc.customerId && (
+          {localDoc.paymentTarget === 'INVOICE' && localDoc.customerId && (<>
             <Card className="rounded-2xl border-border/50" data-tour="sales-form-invoices">
               <CardContent className="space-y-3 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1383,7 +1384,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
                     </>}
               </CardContent>
             </Card>
-          )}
+            <PendingCreditNotes customerIds={queryCustomerIds} onApplied={() => { void paymentInvoicesQuery.refetch(); onRefresh(); }} />
+          </>)}
           </div>
 
           {multiActive ? (

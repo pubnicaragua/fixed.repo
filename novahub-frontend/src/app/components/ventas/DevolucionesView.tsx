@@ -173,10 +173,10 @@ const returnTotalsFor = (items: any[], invoice?: Invoice | null, selectedCharges
 };
 
 /** Nota sin factura ni productos: un cupón que la empresa concede y queda como saldo a favor del cliente. */
-const isFavorCoupon = (record: any) => !isLossNote(record) && !isPendingDiscount(record) && !record?.invoiceId && !record?.invoice && !record?.items?.length;
+const isFavorCoupon = (record: any) => !isLossNote(record) && !isPendingDiscount(record) && !record?.items?.length && (record?.kind === 'COUPON' || (!record?.invoiceId && !record?.invoice));
 
 /** Nota con factura pero sin productos: un descuento por monto sobre lo que falta cobrar. */
-const isInvoiceDiscount = (record: any) => !isLossNote(record) && (isPendingDiscount(record) || Boolean(record?.invoiceId)) && !record?.items?.length;
+const isInvoiceDiscount = (record: any) => !isLossNote(record) && record?.kind !== 'COUPON' && (isPendingDiscount(record) || Boolean(record?.invoiceId)) && !record?.items?.length;
 
 /** En vista previa e impresión el descuento se muestra como una sola línea con su motivo. */
 const withDiscountLine = <T extends SalesReturn>(row: T): T => {
