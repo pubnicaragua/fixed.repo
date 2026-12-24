@@ -59,6 +59,8 @@ import { buildDatedDownloadFileName } from '../../utils/exportFileNames';
 import { createReportWorkbook } from '../../utils/reportWorkbook';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { favorTerms } from '../../utils/favorTerminology';
+import { recoverFromStaleModule } from '../../utils/chunk-recovery';
+import { reportChunkLoadIncident } from '../../utils/chunk-telemetry';
 
 interface ClientesViewProps {
   data: Customer[];
@@ -1082,6 +1084,12 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
     };
   };
 
+  /** Cada despliegue retira los módulos de la versión anterior: en una pestaña vieja el reporte solo sale tras recargar. */
+  const recoverIfOutdated = (moduleName: string, error: unknown) => {
+    const recovering = recoverFromStaleModule(moduleName, error, reportChunkLoadIncident);
+    if (recovering) toast.info('Hay una versión nueva de NovaHub. Actualizando la página; vuelve a generar el reporte.');
+    return recovering;
+  };
   const exportCustomers = async (format: 'pdf' | 'xlsx', paperFormat: PdfPaperFormat = 'letter', selectedColumnKeys = visibleColumnKeys, previewSession: PdfBrowserPreviewSession | null = null) => {
     if (!canPerform('SALES_CLIENTS', 'export')) {
       closePdfBrowserPreview(previewSession);
@@ -1148,6 +1156,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
         : 'Vista previa del reporte lista. Puedes descargar el PDF desde el visor.');
     } catch (error) {
       closePdfBrowserPreview(previewSession);
+      if (recoverIfOutdated('clientes-exportar', error)) return;
       toast.error(error instanceof Error ? error.message : 'No se pudo exportar el reporte de clientes.');
     } finally {
       setExportingCustomers(false);
@@ -1164,7 +1173,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       const customerFilter = await buildCustomerReportFilter();
       const done = await downloadAllReceivablesPdf({ customerFilter, tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', onProgress: (message) => toast.loading(message, { id: toastId }) });
       if (!done) toast.info('No hay facturas con saldo pendiente.');
-    } catch {
+    } catch (error) {
+      if (recoverIfOutdated('clientes-cuentas-por-cobrar', error)) return;
       toast.error('No se pudo generar el PDF de cuentas por cobrar.');
     } finally {
       toast.dismiss(toastId);
@@ -1186,6 +1196,7 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       if (!done) toast.info('No hay facturas con saldo pendiente ni ' + favorTerms().term + '.');
     } catch (error: any) {
       console.error('Estados de cuenta de todos', error);
+      if (recoverIfOutdated('clientes-estados-de-cuenta', error)) return;
       toast.error(`No se pudieron generar los estados de cuenta. ${error?.response?.data?.message || error?.message || ''}`.trim());
     } finally {
       toast.dismiss(toastId);
@@ -1203,7 +1214,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
       const customerFilter = await buildCustomerReportFilter();
       const done = await downloadAgingBalancesPdf({ customerFilter, tenantName: user?.sessionBranding?.name || user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '', onProgress: (message) => toast.loading(message, { id: toastId }) });
       if (!done) toast.info('No hay facturas con saldo pendiente.');
-    } catch {
+    } catch (error) {
+      if (recoverIfOutdated('clientes-antiguedad-de-saldos', error)) return;
       toast.error('No se pudo generar la antigüedad de saldos.');
     } finally {
       toast.dismiss(toastId);
@@ -1222,7 +1234,8 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
         .map((customer) => ({ id: String(customer.id), name: String(customer.name || customer.code || 'Cliente'), doc: customer.taxId || customer.ruc || null }));
       const done = await downloadReceivablesPdf({ customers: customers.length ? customers : customerIds.map((id) => ({ id, name: 'Cliente' })), tenantName: user?.tenantName || 'Mi Empresa', tenantLogo: user?.sessionBranding?.logo || '' });
       if (!done) toast.info('Los clientes seleccionados no tienen facturas.');
-    } catch {
+    } catch (error) {
+      if (recoverIfOutdated('clientes-cuentas-por-cobrar', error)) return;
       toast.error('No se pudo generar el PDF de cuentas por cobrar.');
     } finally {
       if (toastId !== undefined) toast.dismiss(toastId);

@@ -238,6 +238,19 @@ export function recoverFromChunk(
   return true;
 }
 
+/**
+ * Para acciones que cargan su módulo al hacer clic (reportes, exportaciones), no solo vistas con `lazy`: si el
+ * fallo es porque la pestaña quedó con una versión anterior, recarga la página y devuelve true. Se llama desde el
+ * `catch` de la acción, así cubre también los módulos que el reporte importa por dentro.
+ */
+export function recoverFromStaleModule(
+  moduleName: string,
+  error: unknown,
+  reportImmediately?: (incident: ChunkLoadIncident) => void,
+): boolean {
+  return isDynamicImportLoadError(error) && recoverFromChunk(moduleName, error, reportImmediately);
+}
+
 export async function loadModuleWithChunkRecovery<T>(
   loader: () => Promise<T>,
   moduleName: string,

@@ -478,6 +478,16 @@ test('installing an updated worker does not call skipWaiting', async () => {
   assert.equal(runtime.calls.skipWaiting, 0);
 });
 
+test('an action that cannot load its report module reloads the outdated tab, other errors do not', () => {
+  const runtime = createRecoveryRuntime();
+  assert.equal(runtime.api.recoverFromStaleModule('clientes-estados-de-cuenta', new Error('Request failed with status 500')), false);
+  assert.equal(runtime.navigations.length, 0);
+
+  const stale = new TypeError('Failed to fetch dynamically imported module: https://novahub.test/assets/allStatementsReport-old.js');
+  assert.equal(runtime.api.recoverFromStaleModule('clientes-estados-de-cuenta', stale), true);
+  assert.equal(runtime.navigations.length, 1);
+});
+
 test('ordinary missing-export errors are not classified as asset-load failures', () => {
   const runtime = createRecoveryRuntime();
   assert.equal(runtime.api.isDynamicImportLoadError(new TypeError("Cannot read properties of undefined (reading 'VentasPage')")), false);
