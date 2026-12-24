@@ -127,6 +127,19 @@ export function PurchaseOrderAdjustDialog({ orderId, mode, requestId, products, 
   const productOptions = products.map((product: any) => ({ value: String(product.id), label: String(product.name || product.code || product.id), description: String(product.code || product.sku || '') }));
   const variantsOf = (productId: string): any[] => products.find((product: any) => String(product.id) === productId)?.variants || [];
   const patch = (key: string, changes: Partial<Row>) => setRows((current) => current.map((row) => (row.key === key ? { ...row, ...changes } : row)));
+  // Al cambiar de producto el precio es el costo registrado del nuevo, no el del anterior; sin costo queda vacío para escribirlo.
+  const choose = (row: Row, productId: string, variantId = '') => {
+    const original = data?.lines.find((line) => line.id === row.id);
+    if (original && productId === original.productId && (!variantId || variantId === original.variantId)) {
+      patch(row.key, { productId, variantId: original.variantId || '', unitPrice: String(original.unitPrice) });
+      return;
+    }
+    const product = products.find((item: any) => String(item.id) === productId);
+    const variants = variantsOf(productId);
+    const variant = variants.find((item: any) => String(item.id) === variantId) || (variants.length === 1 ? variants[0] : undefined);
+    const cost = variant?.costPrice != null ? Number(variant.costPrice) : Number(product?.costPrice ?? product?.details?.costPrice ?? product?.cost ?? 0) + Number(variant?.costModifier || 0);
+    patch(row.key, { productId, variantId, unitPrice: cost > 0 ? String(cost) : '' });
+  };
   const setField = (field: keyof typeof header) => (value: string) => setHeader((current) => ({ ...current, [field]: value }));
 
   const save = async () => {
@@ -204,8 +217,8 @@ export function PurchaseOrderAdjustDialog({ orderId, mode, requestId, products, 
                 <span>Producto</span>
                 {mode === 'QUANTITY'
                   ? <p className="truncate py-2 text-sm">{original?.description}</p>
-                  : <Combobox options={productOptions} value={row.productId} onChange={(value) => patch(row.key, { productId: value, variantId: '' })} placeholder={original?.description || 'Elegir producto'} searchPlaceholder="Buscar producto..." ariaLabel={`Producto de la línea ${index + 1}`} disabled={saving} className="w-full" contentClassName="z-[80]" />}
-                {mode !== 'QUANTITY' && variants.length > 1 && <Combobox options={variants.map((variant: any) => ({ value: String(variant.id), label: String(variant.name || variant.sku || variant.id) }))} value={row.variantId} onChange={(value) => patch(row.key, { variantId: value })} placeholder="Elegir variante" ariaLabel={`Variante de la línea ${index + 1}`} disabled={saving} className="w-full" contentClassName="z-[80]" />}
+                  : <Combobox options={productOptions} value={row.productId} onChange={(value) => choose(row, value)} placeholder={original?.description || 'Elegir producto'} searchPlaceholder="Buscar producto..." ariaLabel={`Producto de la línea ${index + 1}`} disabled={saving} className="w-full" contentClassName="z-[80]" />}
+                {mode !== 'QUANTITY' && variants.length > 1 && <Combobox options={variants.map((variant: any) => ({ value: String(variant.id), label: String(variant.name || variant.sku || variant.id) }))} value={row.variantId} onChange={(value) => choose(row, row.productId, value)} placeholder="Elegir variante" ariaLabel={`Variante de la línea ${index + 1}`} disabled={saving} className="w-full" contentClassName="z-[80]" />}
               </div>
               <label className="space-y-1 text-xs font-medium">
                 <span>Cantidad</span>
