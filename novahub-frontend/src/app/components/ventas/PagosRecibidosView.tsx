@@ -4,7 +4,6 @@ import { displayReceiptNumber, receiptNumberLabel } from '../../utils/receiptNum
 import { DinicoFormButton } from './dinico/DinicoFormButton';
 import { groupedReceiptData, receiptFormData } from './dinico/formData';
 import { groupReceivedPayments, isReceiptAdvance, receiptDocumentNumber, receiptInvoice, receiptWithholdings } from '../../utils/paymentReceiptDocuments';
-import { CompactDocumentList } from './CompactDocumentList';
 import { EditableDocumentNumber } from './EditableDocumentNumber';
 import { RequestOrderCancellationButton, useOrderCancellations, ReleaseNumberCheckbox } from '../ui/OrderCancellation';
 import { useEnabledTenantFeatures } from '../../hooks/useEnabledTenantFeatures';
@@ -1138,10 +1137,16 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
       const paymentReference = String(val || '').trim();
       const methodText = paymentMethodLabel(String(row.method || '').toUpperCase());
       const remissions = (row.remisionNumbers || []).filter(Boolean);
+      // Un recibo puede juntar varios cobros (pago mixto): se listan los bancos distintos, sin contar la retención.
+      const banks = [...new Set((row.payments?.length ? row.payments : [row])
+        .filter((part) => String(part.method || '').toUpperCase() !== 'WITHHOLDING')
+        .map((part) => part.bankAccount?.bankName || part.bankAccount?.accountNumber)
+        .filter(Boolean))];
       return (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs font-bold text-primary">{row.receiptInvoices ? (row.receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'Varios documentos' : 'Varias facturas') : documentNumber || (row.balanceApplicationType === 'GENERAL_BALANCE' ? 'Abono al saldo general' : favorTerms().Term)}</span>
           {(documentNumber || (row as any).receiptInvoices || row.balanceApplicationType !== 'GENERAL_BALANCE') && paymentReference && <span className="text-[10px] text-muted-foreground">Ref. {paymentReference} · {methodText}</span>}
+          {banks.length > 0 && <span className="max-w-[220px] whitespace-normal break-words text-[10px] font-bold text-foreground">Banco: {banks.join(', ')}</span>}
           {(row as any).receiptInvoices && <span className="text-[10px] font-black text-emerald-700">Recibo único · {voidedOriginalAmount(row) > 0 ? <span className="text-muted-foreground">{formatCurrencyAmount(voidedOriginalAmount(row), row.currency || baseCurrency)}</span> : formatCurrencyAmount(row.amount, row.currency || baseCurrency)}</span>}
           {remissions.length > 0 && <span className="max-w-[220px] whitespace-normal break-words text-[10px] text-muted-foreground">Remisión: {remissions.join(', ')}</span>}
         </div>
@@ -1154,7 +1159,8 @@ export function PagosRecibidosView({ data, summaryData, summaryLoading, summaryE
           const advance = Number((row as any).receiptAdvance || 0);
           return (
             <div className="flex min-w-0 flex-col gap-1">
-              <CompactDocumentList title={receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'documentos' : 'facturas'} items={receiptInvoices.map((item) => ({ key: `${item.kind}:${item.number}`, label: item.number, detail: <><b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</> }))} />
+              <Badge className="w-fit border-none bg-primary/10 px-2 py-0.5 text-[9px] font-black text-primary">{receiptInvoices.some((item) => item.kind !== 'INVOICE') ? 'Varios documentos' : 'Varias facturas'}</Badge>
+              {receiptInvoices.map((item) => <span key={`${item.kind}:${item.number}`} className="text-[10px] text-muted-foreground">{item.number} · <b>{item.concept === 'CANCELA' ? 'Cancela' : 'Abona'}</b> · {(() => { const voided = Number(item.amount || 0) === 0 ? (row.payments || []).filter((part) => item.paymentIds.includes(part.id)).reduce((sum, part) => sum + Number(part.cancelledAmount || 0), 0) : 0; return voided > 0 ? <span>{formatCurrencyAmount(voided, row.currency || baseCurrency)}</span> : formatCurrencyAmount(item.amount, row.currency || baseCurrency); })()}{item.remissions.length ? ` · Rem. ${item.remissions.join(', ')}` : ''}</span>)}
               {advance > 0 && <span className="text-[10px] font-bold text-amber-700">Anticipa · {formatCurrencyAmount(advance, row.currency || baseCurrency)}</span>}
             </div>
           );
