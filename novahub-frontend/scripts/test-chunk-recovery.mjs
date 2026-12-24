@@ -484,8 +484,14 @@ test('an action that cannot load its report module reloads the outdated tab, oth
   assert.equal(runtime.navigations.length, 0);
 
   const stale = new TypeError('Failed to fetch dynamically imported module: https://novahub.test/assets/allStatementsReport-old.js');
+  assert.equal(runtime.api.consumeStaleModuleReload(), false);
   assert.equal(runtime.api.recoverFromStaleModule('clientes-estados-de-cuenta', stale), true);
   assert.equal(runtime.navigations.length, 1);
+
+  // El documento nuevo avisa una sola vez.
+  const reloaded = createRecoveryRuntime({ storage: runtime.session });
+  assert.equal(reloaded.api.consumeStaleModuleReload(), true);
+  assert.equal(reloaded.api.consumeStaleModuleReload(), false);
 });
 
 test('ordinary missing-export errors are not classified as asset-load failures', () => {

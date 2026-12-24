@@ -4,6 +4,7 @@ const BUILD_ID = __NOVAHUB_BUILD_ID__;
 const RECOVERY_QUERY_PARAM = '__asset_recovery';
 const RECOVERY_STORAGE_KEY = 'novahub:chunk-recovery';
 const INCIDENT_STORAGE_PREFIX = 'novahub:chunk-incident:';
+const RELOADED_NOTICE_KEY = 'novahub:stale-module-reloaded';
 
 // La recuperación avanza por etapas dentro de una misma versión (BUILD_ID) y una ventana corta:
 //   1) recargar la página con una marca nueva en la dirección;
@@ -241,14 +242,32 @@ export function recoverFromChunk(
 /**
  * Para acciones que cargan su módulo al hacer clic (reportes, exportaciones), no solo vistas con `lazy`: si el
  * fallo es porque la pestaña quedó con una versión anterior, recarga la página y devuelve true. Se llama desde el
- * `catch` de la acción, así cubre también los módulos que el reporte importa por dentro.
+ * `catch` de la acción, así cubre también los módulos que el reporte importa por dentro. La recarga no da tiempo de
+ * leer un mensaje: queda anotado para mostrarlo al volver con `consumeStaleModuleReload`.
  */
 export function recoverFromStaleModule(
   moduleName: string,
   error: unknown,
   reportImmediately?: (incident: ChunkLoadIncident) => void,
 ): boolean {
-  return isDynamicImportLoadError(error) && recoverFromChunk(moduleName, error, reportImmediately);
+  if (!isDynamicImportLoadError(error) || !recoverFromChunk(moduleName, error, reportImmediately)) return false;
+  try {
+    sessionStorage.setItem(RELOADED_NOTICE_KEY, String(Date.now()));
+  } catch {
+    // Sin almacenamiento se recarga igual, solo que sin mensaje.
+  }
+  return true;
+}
+
+/** True una sola vez si la página acaba de recargarse porque una acción no pudo cargar su módulo. */
+export function consumeStaleModuleReload(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(RELOADED_NOTICE_KEY));
+    sessionStorage.removeItem(RELOADED_NOTICE_KEY);
+    return at > 0 && Date.now() - at <= RECOVERY_WINDOW_MS;
+  } catch {
+    return false;
+  }
 }
 
 export async function loadModuleWithChunkRecovery<T>(

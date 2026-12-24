@@ -59,7 +59,7 @@ import { buildDatedDownloadFileName } from '../../utils/exportFileNames';
 import { createReportWorkbook } from '../../utils/reportWorkbook';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { favorTerms } from '../../utils/favorTerminology';
-import { recoverFromStaleModule } from '../../utils/chunk-recovery';
+import { consumeStaleModuleReload, recoverFromStaleModule } from '../../utils/chunk-recovery';
 import { reportChunkLoadIncident } from '../../utils/chunk-telemetry';
 
 interface ClientesViewProps {
@@ -1085,11 +1085,11 @@ export function ClientesView({ data, loading, error, onRefresh, pagination, onSe
   };
 
   /** Cada despliegue retira los módulos de la versión anterior: en una pestaña vieja el reporte solo sale tras recargar. */
-  const recoverIfOutdated = (moduleName: string, error: unknown) => {
-    const recovering = recoverFromStaleModule(moduleName, error, reportChunkLoadIncident);
-    if (recovering) toast.info('Hay una versión nueva de NovaHub. Actualizando la página; vuelve a generar el reporte.');
-    return recovering;
-  };
+  const recoverIfOutdated = (moduleName: string, error: unknown) =>
+    recoverFromStaleModule(moduleName, error, reportChunkLoadIncident);
+  useEffect(() => {
+    if (consumeStaleModuleReload()) toast.info('NovaHub se actualizó. Vuelve a generar el reporte.', { duration: 10_000 });
+  }, []);
   const exportCustomers = async (format: 'pdf' | 'xlsx', paperFormat: PdfPaperFormat = 'letter', selectedColumnKeys = visibleColumnKeys, previewSession: PdfBrowserPreviewSession | null = null) => {
     if (!canPerform('SALES_CLIENTS', 'export')) {
       closePdfBrowserPreview(previewSession);
