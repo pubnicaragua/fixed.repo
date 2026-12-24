@@ -11,6 +11,7 @@ import { getCopyTextFromNode, normalizeCopyText } from "../../utils/table-copy";
 import { formatQuantityNumber } from "../../utils/currency";
 import { useUserViewPreferences } from "../../hooks/useUserViewPreferences";
 import { applyColumnOrder, reorderColumnKeys } from "../../utils/table-column-order";
+import { trackColumnDrag } from "./table-column-drag";
 
 /** Lo provee DataTableViewport: dentro de él las flechas de desplazamiento ya existen y no se duplican. */
 export const TableViewportContext = React.createContext(false);
@@ -227,7 +228,7 @@ function getActionHeaderKeys(headers: React.ReactElement[], children: React.Reac
   });
 }
 
-function reorderTableCells(children: React.ReactNode, savedKeys: string[] | undefined, onDrop: (source: string, target: string) => void, onPointerStart: (key: string, event: React.PointerEvent<HTMLElement>) => void, onPointerEnd: (event: React.PointerEvent<HTMLElement>) => void, onHeaderClickCapture: (event: React.MouseEvent<HTMLElement>) => void): React.ReactNode {
+function reorderTableCells(children: React.ReactNode, savedKeys: string[] | undefined, onPointerStart: (key: string, event: React.PointerEvent<HTMLTableCellElement>) => void, onHeaderClickCapture: (event: React.MouseEvent<HTMLElement>) => void): React.ReactNode {
   const headerRows: React.ReactElement[] = [];
   const collectHeaderRows = (nodes: React.ReactNode) => React.Children.forEach(nodes, (node) => {
     if (!React.isValidElement(node)) return;
@@ -282,9 +283,7 @@ function reorderTableCells(children: React.ReactNode, savedKeys: string[] | unde
           return React.cloneElement(cell, {
             key: cell.key ?? key,
             'data-column-key': key,
-            onPointerDown: movable ? (event: React.PointerEvent<HTMLElement>) => onPointerStart(key, event) : undefined,
-            onPointerUp: movable ? onPointerEnd : undefined,
-            onPointerCancel: movable ? () => onDrop('', '') : undefined,
+            onPointerDown: movable ? (event: React.PointerEvent<HTMLTableCellElement>) => onPointerStart(key, event) : undefined,
             onClickCapture: movable ? onHeaderClickCapture : undefined,
             title: movable ? (cell.props.title ?? 'Arrastra para cambiar el orden') : cell.props.title,
             style: { ...cell.props.style, touchAction: movable ? 'none' : cell.props.style?.touchAction },
@@ -323,14 +322,14 @@ function Table({ className, containerClassName, containerStyle, responsiveCards 
   const generatedTableKey = `table:${safeRouteKey}:${safeTableId}`;
   const tableKey = (columnOrderPreferenceKey || generatedTableKey).replace(/[^a-z0-9._:-]/gi, '.').slice(0, 128);
   const savedView = useUserViewPreferences(columnOrderPreferenceKey || 'ui.table-columns');
-  const pointerSource = React.useRef<string | null>(null);
+  const cancelDrag = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => cancelDrag.current?.(), []);
   const suppressHeaderClick = React.useRef(false);
   const [draftOrder, setDraftOrder] = React.useState<{ scope: string; keys: string[] }>();
   const orderScope = JSON.stringify([savedView.identityKey, tableKey]);
   const currentOrder = (draftOrder?.scope === orderScope ? draftOrder.keys : undefined)
     ?? savedView.preferences.columnOrders?.[tableKey];
   const onColumnDrop = (source: string, target: string) => {
-    if (!source || !target) { pointerSource.current = null; return; }
     const keys = getTableKeys(props.children);
     const headers = getFirstHeaderCells(props.children);
     const keyedHeaders = headers.map((header, index) => ({ header, key: columnKeyForHeader(header, index) }));
@@ -341,7 +340,6 @@ function Table({ className, containerClassName, containerStyle, responsiveCards 
     if (reordered.some((key, index) => key !== next[index])) {
       setDraftOrder({ scope: orderScope, keys: reordered });
     }
-    pointerSource.current = null;
   };
   const savedKeys = currentOrder ?? defaultColumnOrder;
   const { save, isLoading, loadError, canPersist } = savedView;
@@ -359,21 +357,30 @@ function Table({ className, containerClassName, containerStyle, responsiveCards 
     }, 250);
     return () => { active = false; window.clearTimeout(timeout); };
   }, [draftOrder, orderScope, canPersist, isLoading, loadError, tableKey]);
-  const onPointerStart = (key: string, event: React.PointerEvent<HTMLElement>) => {
-    if (event.button !== 0 || (event.target as Element).closest('input, select, textarea, [role="checkbox"]')) return;
+  const onPointerStart = (key: string, event: React.PointerEvent<HTMLTableCellElement>) => {
+    if (event.button !== 0 || (event.target as Element).closest('input, select, textarea, [role="checkbox"], .cursor-col-resize')) return;
+    cancelDrag.current?.();
     suppressHeaderClick.current = false;
-    pointerSource.current = key;
     (event.target as Element).setPointerCapture(event.pointerId);
-  };
-  const onPointerEnd = (event: React.PointerEvent<HTMLElement>) => {
-    const source = pointerSource.current;
-    const targetHeader = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('th[data-column-key]');
-    const target = targetHeader?.closest('table') === event.currentTarget.closest('table') ? targetHeader?.dataset.columnKey : undefined;
-    if (source && target) {
-      suppressHeaderClick.current = source !== target;
-      onColumnDrop(source, target);
-    }
-    else pointerSource.current = null;
+    cancelDrag.current = trackColumnDrag({
+      header: event.currentTarget,
+      startX: event.clientX,
+      startY: event.clientY,
+      // Acciones y columnas sin título quedan fijas: no se ofrecen como destino.
+      canDropOn: (target) => {
+        const headers = getFirstHeaderCells(props.children);
+        const index = headers.findIndex((header, position) => columnKeyForHeader(header, position) === target);
+        return index >= 0 && isMovableHeader(headers[index]);
+      },
+      onEnd: ({ targetKey, dragged }) => {
+        cancelDrag.current = null;
+        if (!dragged) return;
+        // El clic que sigue a un arrastre no debe ordenar ni abrir el menú del encabezado.
+        suppressHeaderClick.current = true;
+        window.setTimeout(() => { suppressHeaderClick.current = false; }, 0);
+        if (targetKey) onColumnDrop(key, targetKey);
+      },
+    });
   };
   const onHeaderClickCapture = (event: React.MouseEvent<HTMLElement>) => {
     if (!suppressHeaderClick.current) return;
@@ -381,7 +388,7 @@ function Table({ className, containerClassName, containerStyle, responsiveCards 
     event.preventDefault();
     event.stopPropagation();
   };
-  const orderedTableChildren = reorderTableCells(props.children, savedKeys, onColumnDrop, onPointerStart, onPointerEnd, onHeaderClickCapture);
+  const orderedTableChildren = reorderTableCells(props.children, savedKeys, onPointerStart, onHeaderClickCapture);
   const insideViewport = React.useContext(TableViewportContext);
   const navigationOverride = React.useContext(TableNavigationContext);
   const containerRef = React.useRef<HTMLDivElement>(null);
