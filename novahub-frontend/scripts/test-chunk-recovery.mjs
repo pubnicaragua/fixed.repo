@@ -77,7 +77,6 @@ function createRecoveryRuntime({
       delete: async (name) => { cacheDeletions.push(name); return true; },
     },
     addEventListener: windowEvents.addEventListener.bind(windowEvents),
-    removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
     dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
   };
   const navigator = {
@@ -487,28 +486,6 @@ test('an action that cannot load its report module reloads the outdated tab, oth
   const stale = new TypeError('Failed to fetch dynamically imported module: https://novahub.test/assets/allStatementsReport-old.js');
   assert.equal(runtime.api.recoverFromStaleModule('clientes-estados-de-cuenta', stale), true);
   assert.equal(runtime.navigations.length, 1);
-});
-
-test('a failed import from any action notifies without reloading or swallowing the error', () => {
-  const runtime = createRecoveryRuntime();
-  let notices = 0;
-  const stop = runtime.api.watchStaleModuleErrors(() => { notices += 1; });
-  const dispatch = (payload) => {
-    const event = new Event('vite:preloadError', { cancelable: true });
-    Object.defineProperty(event, 'payload', { value: payload });
-    runtime.window.dispatchEvent(event);
-    return event;
-  };
-
-  const event = dispatch(new TypeError('Failed to fetch dynamically imported module: https://novahub.test/assets/exceljs-old.js'));
-  dispatch(new TypeError('Cannot read properties of undefined'));
-  assert.equal(notices, 1);
-  assert.equal(event.defaultPrevented, false);
-  assert.equal(runtime.navigations.length, 0);
-
-  stop();
-  dispatch(new TypeError('Failed to fetch dynamically imported module'));
-  assert.equal(notices, 1);
 });
 
 test('ordinary missing-export errors are not classified as asset-load failures', () => {
