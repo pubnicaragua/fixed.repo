@@ -1585,7 +1585,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
               ))}
               {(!localDoc.items || localDoc.items.length === 0) && (
                 <div className="text-center py-6 text-xs text-muted-foreground/50 italic border border-dashed border-border/50 rounded-xl bg-muted/10">
-                  No hay productos o servicios asignados a esta orden. Haz clic en "Agregar Item".
+                  No hay productos o servicios asignados a esta orden. Haz clic en "Agregar Producto".
                 </div>
               )}
             </div>

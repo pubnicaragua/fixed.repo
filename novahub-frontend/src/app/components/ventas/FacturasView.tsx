@@ -3990,7 +3990,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
               ))}
               {(!localDoc.items || localDoc.items.length === 0) && (
                 <div className="text-center py-6 text-xs text-muted-foreground/50 italic border border-dashed border-border/50 rounded-xl bg-muted/10">
-                  No hay productos asignados. Haz clic en "Agregar Item".
+                  No hay productos asignados. Haz clic en "Agregar Producto".
                 </div>
               )}
             </div>
