@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../contexts/AuthContext';
 import { salesReturnsService } from '../../services/ventas.service';
@@ -33,18 +33,31 @@ export function LossNoteFields({ doc, onChange }: { doc: any; onChange: (patch: 
   });
   const context = contextQuery.data;
 
+  // La cuenta elegida para un cliente no vale para otro.
+  const previousCustomer = useRef(doc.customerId);
+  useEffect(() => {
+    if (previousCustomer.current === doc.customerId) return;
+    previousCustomer.current = doc.customerId;
+    onChange({ customerAccountId: '' });
+  }, [doc.customerId, onChange]);
+
   // El conductor sale del viaje de la factura; las cuentas, de la ficha o de la coincidencia por nombre.
   useEffect(() => {
     if (!context || contextQuery.isPlaceholderData) return;
     const patch: Record<string, unknown> = {};
     if (byDriver && !doc.driverEmployeeId && context.driverEmployeeId) patch.driverEmployeeId = context.driverEmployeeId;
-    if (!doc.customerAccountId && context.customerAccountId) patch.customerAccountId = context.customerAccountId;
-    if (byDriver && !doc.driverAccountId && context.driverAccountId) patch.driverAccountId = context.driverAccountId;
+    if (context.customerAccountId && doc.customerAccountId !== context.customerAccountId) patch.customerAccountId = context.customerAccountId;
+    if (byDriver && context.driverAccountId && doc.driverAccountId !== context.driverAccountId) patch.driverAccountId = context.driverAccountId;
     if (Object.keys(patch).length) onChange(patch);
   }, [context, contextQuery.isPlaceholderData, byDriver, doc.driverEmployeeId, doc.customerAccountId, doc.driverAccountId, onChange]);
 
   const accountOptions = (accounts: Array<{ id: string; code: string; name: string }> = []) =>
     accounts.map((account) => ({ value: account.id, label: `${account.code} — ${account.name}` }));
+  // Con la cuenta ya resuelta en la ficha solo se informa; el selector aparece cuando falta.
+  const resolved = (accounts: Array<{ id: string; code: string; name: string }> = [], id?: string | null) =>
+    accountOptions(accounts).find((account) => account.value === id)?.label;
+  const customerAccount = resolved(context?.customerAccounts, context?.customerAccountId);
+  const driverAccount = byDriver ? resolved(context?.driverAccounts, context?.driverAccountId) : undefined;
 
   return <>
     <div><p className="mb-1 text-[10px] text-muted-foreground">Monto de la pérdida</p>
@@ -58,12 +71,15 @@ export function LossNoteFields({ doc, onChange }: { doc: any; onChange: (patch: 
       <Combobox ariaLabel="Conductor" placeholder="Buscar conductor…" onSearchChange={setSearch}
         options={(context?.employees || []).map((employee) => ({ value: employee.id, label: employee.name }))}
         value={doc.driverEmployeeId || ''} onChange={(driverEmployeeId) => onChange({ driverEmployeeId, driverAccountId: '' })} /></div>}
-    {byDriver && <div className="min-w-0"><p className="mb-1 text-[10px] text-muted-foreground">Cuenta por cobrar del conductor</p>
+    {byDriver && doc.driverEmployeeId && !contextQuery.isFetching && !driverAccount && <div className="min-w-0"><p className="mb-1 text-[10px] text-muted-foreground">Cuenta por cobrar del conductor</p>
       <Combobox ariaLabel="Cuenta por cobrar del conductor" placeholder="Elegir cuenta…" options={accountOptions(context?.driverAccounts)}
         value={doc.driverAccountId || ''} onChange={(driverAccountId) => onChange({ driverAccountId })} /></div>}
-    <div className="min-w-0"><p className="mb-1 text-[10px] text-muted-foreground">Cuenta por cobrar del cliente</p>
+    {doc.customerId && !contextQuery.isFetching && !customerAccount && <div className="min-w-0"><p className="mb-1 text-[10px] text-muted-foreground">Cuenta por cobrar del cliente</p>
       <Combobox ariaLabel="Cuenta por cobrar del cliente" placeholder="Automática por nombre o RUC" options={accountOptions(context?.customerAccounts)}
-        value={doc.customerAccountId || ''} onChange={(customerAccountId) => onChange({ customerAccountId })} /></div>
+        value={doc.customerAccountId || ''} onChange={(customerAccountId) => onChange({ customerAccountId })} /></div>}
+    {(customerAccount || driverAccount) && <p className="text-[10px] text-muted-foreground sm:col-span-2">
+      {[customerAccount && `Cuenta del cliente: ${customerAccount}`, driverAccount && `Cuenta del conductor: ${driverAccount}`].filter(Boolean).join(' · ')}
+    </p>}
     {!byDriver && <NoteChargeAccountField field="deliveryLossExpense" value={doc.counterAccountId} onChange={(counterAccountId) => onChange({ counterAccountId })} />}
     {contextQuery.isError && <p role="alert" className="text-xs text-destructive sm:col-span-2">No se pudieron cargar los conductores y las cuentas.</p>}
   </>;
