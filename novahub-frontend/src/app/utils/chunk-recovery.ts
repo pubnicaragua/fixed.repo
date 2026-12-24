@@ -251,6 +251,20 @@ export function recoverFromStaleModule(
   return isDynamicImportLoadError(error) && recoverFromChunk(moduleName, error, reportImmediately);
 }
 
+/**
+ * Vite emite `vite:preloadError` cada vez que falla un `import()`, lo pida una vista, un botón o un módulo por
+ * dentro. Aquí solo se avisa: no se recarga sola porque la pantalla puede tener trabajo sin guardar, y no se llama
+ * a `preventDefault()` para que cada acción siga recibiendo su error.
+ */
+export function watchStaleModuleErrors(notify: () => void): () => void {
+  const listener = (event: Event) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (isDynamicImportLoadError((event as Event & { payload?: unknown }).payload)) notify();
+  };
+  window.addEventListener('vite:preloadError', listener);
+  return () => window.removeEventListener('vite:preloadError', listener);
+}
+
 export async function loadModuleWithChunkRecovery<T>(
   loader: () => Promise<T>,
   moduleName: string,

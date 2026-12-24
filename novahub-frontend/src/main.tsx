@@ -6,7 +6,8 @@ import App from './app/App.tsx';
 import './styles/index.css';
 import { startSessionRenewal } from './app/services/session-renewal';
 import { queryClient } from './app/services/query-client';
-import { flushPendingChunkIncident } from './app/utils/chunk-recovery';
+import { toast } from 'sonner';
+import { clearClientCaches, flushPendingChunkIncident, watchStaleModuleErrors } from './app/utils/chunk-recovery';
 import { reportChunkLoadIncident } from './app/utils/chunk-telemetry';
 import { AuthProvider } from './app/contexts/AuthContext';
 
@@ -35,6 +36,20 @@ Sentry.init({
 });
 
 flushPendingChunkIncident(reportChunkLoadIncident);
+
+// Descargas y demás acciones que cargan su módulo al hacer clic: en una pestaña anterior al último despliegue fallan
+// hasta recargar.
+watchStaleModuleErrors(() => {
+  toast.warning('Actualiza NovaHub para continuar', {
+    id: 'novahub-stale-module',
+    description: 'No se pudo cargar una parte de la aplicación, normalmente porque se publicó una versión nueva. Guarda tus cambios, actualiza y vuelve a intentarlo.',
+    duration: Infinity,
+    action: {
+      label: 'Actualizar',
+      onClick: () => void clearClientCaches({ unregisterWorkers: false }).then(() => window.location.reload()),
+    },
+  });
+});
 
 // Test trigger: visit /?sentry-test to send a metric + force a captured error
 if (new URLSearchParams(window.location.search).has('sentry-test')) {
