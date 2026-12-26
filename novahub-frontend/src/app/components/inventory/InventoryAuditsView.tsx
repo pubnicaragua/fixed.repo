@@ -1708,7 +1708,7 @@ export function InventoryAuditsView({ audits, warehouses, products, onRefresh, o
                 <Button variant="outline" onClick={closeWithoutApproval} disabled={Boolean(workflowLoading)} className="text-xs">
                   {comparisonTargetStatus === 'APPROVED' ? 'Volver' : 'Cerrar sin aprobar'}
                 </Button>
-                {canApproveAudits && (comparisonAudit.status === 'CLOSED' || canCloseAudits) && (
+                {canApproveAudits && (comparisonAudit?.status === 'CLOSED' || canCloseAudits) && (
                   <Button onClick={confirmCloseAndApprove} disabled={Boolean(workflowLoading)} className="gap-2 bg-primary text-xs text-primary-foreground hover:bg-primary/90">
                     {workflowLoading ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
                     {comparisonDifferences.length > 0

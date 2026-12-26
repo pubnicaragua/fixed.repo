@@ -7,6 +7,8 @@ import { isDynamicImportLoadError } from '../../utils/chunk-recovery';
 interface Props {
   children: React.ReactNode;
   moduleName?: string;
+  /** Al cambiar (p. ej. la sección activa), se limpia el error mostrado. */
+  resetKey?: string | null;
 }
 
 interface State {
@@ -35,7 +37,9 @@ export class ModuleErrorBoundary extends React.Component<Props, State> {
   componentDidUpdate(previous: Props) {
     // React reutiliza esta misma barrera al cambiar de módulo: sin esto, el error de un
     // módulo (p. ej. el Dashboard) se quedaba mostrado como «Error en Ventas» al navegar.
-    if (this.state.hasError && previous.moduleName !== this.props.moduleName) {
+    // Lo mismo entre secciones de un módulo, que comparten moduleName: para eso está resetKey.
+    const changedView = previous.moduleName !== this.props.moduleName || previous.resetKey !== this.props.resetKey;
+    if (this.state.hasError && changedView) {
       this.setState({ hasError: false, error: undefined });
     }
   }
