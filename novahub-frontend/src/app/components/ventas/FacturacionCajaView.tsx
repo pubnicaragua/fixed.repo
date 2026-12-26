@@ -2771,7 +2771,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                   </Select>
                 </div>
                 {catalogView === 'list' ? (
-                  <div className="overflow-y-auto overflow-x-auto rounded-xl border border-border/50 max-h-80 sm:max-h-96">
+                  <div className="@container overflow-y-auto overflow-x-auto rounded-xl border border-border/50 max-h-80 sm:max-h-96">
                     {/* Vista lista para móvil */}
                     <div className="divide-y divide-border/25 sm:hidden">
                       {filteredProducts.slice(0, 30).map((prod) => (
@@ -2835,15 +2835,17 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                     {/* Vista tabla para pantallas medianas y grandes */}
                     <Table bare responsiveCards={false} copyableCells={false} data-responsive-cards="false" className="hidden sm:table w-full min-w-[520px] table-fixed text-xs">
                       <colgroup>
+                        <col className="w-[16%]" />
+                        <col className="w-[30%]" />
                         <col className="w-[18%]" />
-                        <col className="w-[38%]" />
-                        <col className="w-[22%]" />
-                        <col className="w-[22%]" />
+                        <col className="w-[15%]" />
+                        <col className="w-[21%]" />
                       </colgroup>
                       <thead className="sticky top-0 z-10">
                         <tr className="border-b border-border/30 bg-muted/50 backdrop-blur-sm">
                           <th className="px-2 sm:px-3 py-2.5 text-left text-[10px] font-black uppercase leading-tight tracking-widest text-muted-foreground whitespace-nowrap">Código</th>
                           <th className="px-2 sm:px-3 py-2.5 text-left text-[10px] font-black uppercase leading-tight tracking-widest text-muted-foreground">Descripción</th>
+                          <th className="px-2 sm:px-3 py-2.5 text-center text-[10px] font-black uppercase leading-tight tracking-widest text-muted-foreground whitespace-nowrap">Existencia</th>
                           <th className="px-2 sm:px-3 py-2.5 text-right text-[10px] font-black uppercase leading-tight tracking-widest text-muted-foreground whitespace-nowrap">Precio unit.</th>
                           <th data-actions-column="compact" className="px-2 sm:px-3 py-2.5 text-center text-[10px] font-black uppercase leading-tight tracking-widest text-muted-foreground whitespace-nowrap">Acción</th>
                         </tr>
@@ -2861,19 +2863,21 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                     <Badge variant="secondary" className="shrink-0 text-[9px]">{prod.itemType === 'SERVICE' ? 'Servicio' : 'Producto'}</Badge>
                                   </div>
                                 </div>
-                                {prod.itemType === 'SERVICE' ? (
-                                  <Badge variant="outline" className={`text-[9px] px-1.5 py-0 ${prod.isActive !== false ? "text-emerald-500 border-emerald-500/30 bg-emerald-500/5" : "text-rose-500 border-rose-500/30 bg-rose-500/5"}`}>
-                                    {prod.isActive !== false ? 'Disponible' : 'No disp.'}
-                                  </Badge>
-                                ) : (
-                                  prod.trackInventory && (
-                                    <Badge variant="outline" className={`shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-black ${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "border-primary bg-primary text-primary-foreground" : "border-destructive bg-destructive text-destructive-foreground"}`}>
-                                      {getSalesStockOptionLabel(prod, selectedWarehouseId)}
-                                    </Badge>
-                                  )
-                                )}
                               </div>
                               {prod.commercialNote && <p className="max-w-[320px] truncate text-[10px] text-primary" title={prod.commercialNote}>Nota: {prod.commercialNote}</p>}
+                            </td>
+                            <td className="px-2 sm:px-3 py-2.5 text-center">
+                              {prod.itemType === 'SERVICE' ? (
+                                <Badge variant="outline" className={`justify-center !min-w-[3.5rem] @[720px]:!min-w-[7.5rem] text-[9px] px-1.5 py-1 ${prod.isActive !== false ? "text-emerald-500 border-emerald-500/30 bg-emerald-500/5" : "text-rose-500 border-rose-500/30 bg-rose-500/5"}`}>
+                                  {prod.isActive !== false ? 'Disponible' : 'No disp.'}
+                                </Badge>
+                              ) : (
+                                prod.trackInventory && (
+                                  <Badge variant="outline" className={`justify-center !min-w-[3.5rem] @[720px]:!min-w-[7.5rem] shrink-0 px-2.5 py-1 text-xs font-black ${prod.currentStock != null && selectedWarehouseId ? "!whitespace-nowrap " : ""}${prod.currentStock == null || !selectedWarehouseId ? "text-muted-foreground border-border" : prod.currentStock > 0 ? "border-primary bg-primary text-primary-foreground" : "border-destructive bg-destructive text-destructive-foreground"}`}>
+                                    {(() => { const stockLabel = getSalesStockOptionLabel(prod, selectedWarehouseId); return stockLabel?.startsWith('Disponible: ') ? <span><span className="hidden @[720px]:inline">Disponible: </span>{stockLabel.slice('Disponible: '.length)}</span> : stockLabel; })()}
+                                  </Badge>
+                                )
+                              )}
                             </td>
                             <td className="px-2 sm:px-3 py-2.5 text-right font-mono whitespace-nowrap">
                               {getCatalogPrice(prod) === undefined ? <span className="text-[10px] font-black uppercase text-rose-500">Sin precio</span> : formatCurrency(getCatalogPrice(prod) ?? 0)}
@@ -2895,6 +2899,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                                     <MapPin className="size-4" />
                                   </Button>
                                 )}
+                                {canViewPosOtherLocations && !(prod.itemType !== 'SERVICE' && prod.trackInventory) && <span aria-hidden="true" className="size-8 shrink-0" />}
                                 {canViewPosOtherLocations && showAvailabilityAction && prod.itemType !== 'SERVICE' && prod.trackInventory && (
                                   <Button size="sm" variant="outline"
                                     onClick={() => void openAvailabilityFor(prod, cart.find((item) => item.productId === prod.id)?.quantity || 1)}
@@ -2909,7 +2914,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                           </tr>
                         ))}
                         {filteredProducts.length === 0 && (
-                          <tr><td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">No hay productos ni servicios disponibles</td></tr>
+                          <tr><td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">No hay productos ni servicios disponibles</td></tr>
                         )}
                       </tbody>
                     </Table>

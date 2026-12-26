@@ -240,7 +240,10 @@ export function FinanceDashboardView({ incomes, expenses, undatedExpenses = [], 
   }, [expenses, includedUndatedExpenses, historicalFilterActive, valuationMode, convertAmount, convertCurrentAmount]);
 
   const fmt = (n: number) => formatCurrentAmount(n, displayCurrency);
-  const fmtShort = fmt;
+  // Los ejes usan la cifra abreviada (C$ 750K, C$ 1M); el monto completo se ve en el tooltip.
+  const currencySymbol = fmt(0).match(/^[^\d-]*/)?.[0].trim() ?? '';
+  const compactNumber = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+  const fmtShort = (n: number) => `${currencySymbol} ${compactNumber.format(n)}`.trim();
   const renderKpi = (
     label: string,
     icon: any,
@@ -263,7 +266,9 @@ export function FinanceDashboardView({ incomes, expenses, undatedExpenses = [], 
 
   return (
     <div className="min-w-0 space-y-6">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      {/* Las columnas dependen del ancho real del módulo (no de la ventana) para que ningún monto se corte. */}
+      <div className="@container min-w-0">
+      <div className="grid grid-cols-1 gap-2 @xl:grid-cols-2 @4xl:grid-cols-3 @[110rem]:grid-cols-6 [&_[data-kpi-value]]:!whitespace-normal [&_[data-kpi-value]]:[overflow-wrap:anywhere]">
         {renderKpi('Saldo Disponible', Landmark, availableCash, originalBank, () => onNavigate?.('caja-bancos'))}
         {renderKpi('Ingresos Cobrados', TrendingUp, totalIncome, originalIncome, () => onNavigate?.('ingresos'))}
         {renderKpi('Pagos Realizados', TrendingDown, totalExpense, originalExpense, () => onNavigate?.('gastos'), (currency) => {
@@ -288,6 +293,7 @@ export function FinanceDashboardView({ incomes, expenses, undatedExpenses = [], 
           const overdue = originalOverdue(pendingSupplierInvoices, currency);
           return overdue > 0 ? `${formatExplicitAmount(overdue, currency)} vencido` : 'Sin vencidos';
         })}
+      </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

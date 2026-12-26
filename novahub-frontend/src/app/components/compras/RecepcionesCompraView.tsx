@@ -2133,8 +2133,9 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
                       {warehouseValidationAttempted && missingWarehouse && <p id={`receipt-item-warehouse-${idx}-error`} role="alert" className="mt-1 text-[10px] text-destructive">Selecciona la bodega donde ingresará este producto.</p>}
                     </div>
                   </div>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-                    <div className="flex min-w-0 items-center gap-2 sm:ml-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-end">
+                    <div className="flex min-w-0 items-start gap-2 sm:ml-2">
+                      <div className="min-w-0 flex-1 sm:w-56 sm:flex-none sm:pt-1.5">
                       <TaxTypeSelect
                         type="WITHHOLDING"
                         value={item.withholdingType || 'NONE'}
@@ -2149,7 +2150,8 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
                           }
                         }}
                       />
-                      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[10px] tabular-nums">
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-y-1 whitespace-nowrap text-[10px] tabular-nums sm:w-48">
                         <span className="text-muted-foreground">Subtotal <b className="text-foreground">{formatReceiptAmount(lineAmounts.lineTotal, receiptCurrency)}</b></span>
                         <span className="text-rose-500">IVA +{formatReceiptAmount(lineAmounts.taxAmount, receiptCurrency)}</span>
                         {lineAmounts.withholdingAmount > 0 && <span className="text-amber-600">Retención -{formatReceiptAmount(lineAmounts.withholdingAmount, receiptCurrency)}</span>}

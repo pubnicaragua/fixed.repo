@@ -1645,7 +1645,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
       </div>
       <div className="space-y-2" data-tour="sales-list-kpis" aria-busy={Boolean(isKpiSummaryLoading)}>
         <KpiSummaryNotice loading={isKpiSummaryLoading} error={isKpiSummaryError} />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="quotes-kpis grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {!summaryAvailable
           ? <SalesKpiCard title="Total Cotizado" value="—" icon={FileSpreadsheet} color="text-primary" bg="bg-primary/10" />
           : displayMode === 'ORIGINAL'
@@ -1654,6 +1654,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
         <SalesKpiCard title="Tasa Conversión" value={summaryAvailable ? `${((approvedCount / (summaryTotal || 1)) * 100).toFixed(0)}%` : '—'} icon={TrendingUp} color="text-primary" bg="bg-primary/10" />
         <SalesKpiCard title="Borradores" value={summaryAvailable ? draftCount : '—'} icon={Clock} color="text-primary" bg="bg-primary/10" active={statusFilter === 'DRAFT'} onClick={() => setStatusFilter(statusFilter === 'DRAFT' ? 'ALL' : 'DRAFT')} />
         <SalesKpiCard title="Aprobadas" value={summaryAvailable ? approvedCount : '—'} icon={CheckCircle2} color="text-primary" bg="bg-primary/10" active={statusFilter === 'APPROVED'} onClick={() => setStatusFilter(statusFilter === 'APPROVED' ? 'ALL' : 'APPROVED')} />
+        <SalesKpiCard title="Todas las cotizaciones" value={summaryAvailable ? summaryTotal : '—'} icon={FileText} active={statusFilter === 'ALL'} onClick={() => setStatusFilter('ALL')} />
         </div>
       </div>
 
@@ -1722,11 +1723,17 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
               <SalesActionTooltip label="Abrir cotización"><Button type="button" variant="ghost" aria-label={`Ver cotización ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} size="icon" className={actionButtonClass} onClick={() => setDetailEstimate(row)}>
                 <Eye className={actionIconClass} />
               </Button></SalesActionTooltip>
-              {canPerform('SALES_QUOTES', 'cancel') && normalizeEstimateStatus(row.status) === 'DRAFT' && (
-                <SalesActionTooltip label="Anular cotización"><Button type="button" aria-label={`Anular cotización ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} variant="ghost" size="icon" className={actionButtonClass} onClick={() => setPendingCancelId(row.id)}>
-                  <Ban className={actionIconClass} />
-                </Button></SalesActionTooltip>
-              )}
+              {/* Mismo juego de iconos en todas las filas: solo un borrador se puede anular (regla del backend). */}
+              {canPerform('SALES_QUOTES', 'cancel') && (() => {
+                const status = normalizeEstimateStatus(row.status);
+                const canCancel = status === 'DRAFT';
+                const reason = status === 'CANCELLED' ? 'La cotización ya está anulada' : 'Solo se pueden anular cotizaciones en borrador';
+                return (
+                  <SalesActionTooltip label={canCancel ? 'Anular cotización' : reason}><Button type="button" aria-label={`Anular cotización ${row.number || `sin número · ${row.id.slice(0, 8)}`}`} aria-disabled={!canCancel} variant="ghost" size="icon" className={cn(actionButtonClass, !canCancel && 'cursor-not-allowed opacity-35')} onClick={() => { if (canCancel) setPendingCancelId(row.id); else toast.info(reason); }}>
+                    <Ban className={actionIconClass} />
+                  </Button></SalesActionTooltip>
+                );
+              })()}
             </div>
           )}
         />

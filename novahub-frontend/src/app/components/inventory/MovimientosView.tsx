@@ -346,6 +346,13 @@ export function MovimientosView({ movements, warehouses, pagination, onExportDat
     return orderedRows.length;
   };
 
+  const clearFilters = () => {
+    setSearchTerm(''); onSearchChange?.('');
+    setTypeFilter('all'); onTypeChange?.('all');
+    setWarehouseFilter('all'); onWarehouseChange?.('all');
+    setDateFrom(''); setDateTo(''); onDateChange?.('', '');
+  };
+
   const openExportDialog = () => {
     const pageAmount = Math.max(1, Math.min(pagination?.pageSize || filteredData.length || 50, totalMovements || pagination?.pageSize || filteredData.length || 50));
     setExportScope('page');
@@ -416,9 +423,9 @@ export function MovimientosView({ movements, warehouses, pagination, onExportDat
           ))}
         </div>
       )}
-      <div className="flex min-w-0 flex-col gap-3 mb-4 md:flex-row md:items-center md:justify-between" data-tour="movements-title">
-        <div className="erp-list-toolbar flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap" data-tour="movements-filters">
-          <div className="relative min-w-0 flex-1 sm:min-w-[200px] sm:max-w-sm">
+      <div className="flex min-w-0 flex-col gap-2 mb-4 md:flex-row md:items-end md:gap-5" data-tour="movements-title">
+        <div className="erp-list-toolbar flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:!items-end md:!flex-[0_1_auto]" data-tour="movements-filters">
+          <div className="relative min-w-0 flex-1 sm:min-w-[200px] sm:max-w-[16rem]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input 
               placeholder="Buscar producto o referencia..." 
@@ -428,7 +435,7 @@ export function MovimientosView({ movements, warehouses, pagination, onExportDat
             />
           </div>
           <Select value={typeFilter} onValueChange={(value) => { setTypeFilter(value); onTypeChange?.(value); }}>
-            <SelectTrigger className="h-9 w-full sm:w-32">
+            <SelectTrigger className="h-9 w-full sm:!w-32">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -436,7 +443,7 @@ export function MovimientosView({ movements, warehouses, pagination, onExportDat
             </SelectContent>
           </Select>
           <Select value={warehouseFilter} onValueChange={(value) => { setWarehouseFilter(value); onWarehouseChange?.(value); }}>
-            <SelectTrigger className="h-9 w-full sm:w-36">
+            <SelectTrigger className="h-9 w-full sm:!w-36">
               <SelectValue placeholder="Almacén" />
             </SelectTrigger>
             <SelectContent>
@@ -444,29 +451,40 @@ export function MovimientosView({ movements, warehouses, pagination, onExportDat
               {(warehouses || []).map((w: any) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
             </SelectContent>
           </Select>
-          <div className="flex min-w-0 items-center gap-1.5">
-            <DateField
-              id="movement-date-from"
-              value={dateFrom}
-              onChange={(value) => { setDateFrom(value); onDateChange?.(value, dateTo); }}
-              maxDate={dateTo || undefined}
-              title="Fecha desde"
-              placeholder="Desde"
-              className="inventory-date-filter h-10 w-full rounded-xl px-3 text-xs font-medium sm:w-36"
-            />
-            <span className="text-muted-foreground text-xs">–</span>
-            <DateField
-              id="movement-date-to"
-              value={dateTo}
-              onChange={(value) => { setDateTo(value); onDateChange?.(dateFrom, value); }}
-              minDate={dateFrom || undefined}
-              title="Fecha hasta"
-              placeholder="Hasta"
-              className="inventory-date-filter h-10 w-full rounded-xl px-3 text-xs font-medium sm:w-36"
-            />
+          {/* Fechas y Limpiar van en un mismo grupo para que no se separen de línea. */}
+          <div className="flex min-w-0 flex-wrap items-end gap-1.5 max-md:col-span-2">
+            <div className="min-w-0 flex-1 space-y-1 sm:w-36 sm:flex-none">
+              <label htmlFor="movement-date-from" className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground">Desde</label>
+              <DateField
+                id="movement-date-from"
+                value={dateFrom}
+                onChange={(value) => { setDateFrom(value); onDateChange?.(value, dateTo); }}
+                maxDate={dateTo || undefined}
+                title="Fecha desde"
+                placeholder="Elegir fecha"
+                className="inventory-date-filter h-10 rounded-xl px-3 text-xs font-medium"
+              />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1 sm:w-36 sm:flex-none">
+              <label htmlFor="movement-date-to" className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground">Hasta</label>
+              <DateField
+                id="movement-date-to"
+                value={dateTo}
+                onChange={(value) => { setDateTo(value); onDateChange?.(dateFrom, value); }}
+                minDate={dateFrom || undefined}
+                title="Fecha hasta"
+                placeholder="Elegir fecha"
+                className="inventory-date-filter h-10 rounded-xl px-3 text-xs font-medium"
+              />
+            </div>
+            {(searchTerm || typeFilter !== 'all' || warehouseFilter !== 'all' || dateFrom || dateTo) && (
+              <Button type="button" variant="outline" size="sm" className="h-10 text-xs font-bold" onClick={clearFilters}>
+                Limpiar
+              </Button>
+            )}
           </div>
         </div>
-        <div className="erp-toolbar-primary-group flex w-full gap-2 sm:w-auto"><Button type="button" variant="ghost" size="icon" data-toolbar-role="help" data-tutorial-trigger="true" className="size-8 shrink-0 rounded-lg text-muted-foreground" onClick={() => setShowTutorial(true)} aria-label="Cómo consultar movimientos" title="Cómo consultar movimientos"><CircleHelp className="size-4" /></Button>{canExportMovements && <Button variant="outline" size="sm" data-toolbar-role="print" className="flex-1 gap-2 rounded-xl font-bold sm:flex-none" onClick={openExportDialog}><Download className="size-4" /> Exportar</Button>}</div>
+        <div className="erp-toolbar-primary-group flex w-full shrink-0 items-center gap-2 sm:w-auto sm:self-end"><Button type="button" variant="ghost" size="icon" data-toolbar-role="help" data-tutorial-trigger="true" className="size-8 shrink-0 rounded-lg text-muted-foreground" onClick={() => setShowTutorial(true)} aria-label="Cómo consultar movimientos" title="Cómo consultar movimientos"><CircleHelp className="size-4" /></Button>{canExportMovements && <Button variant="outline" size="sm" data-toolbar-role="print" className="h-10 flex-1 gap-2 text-xs font-bold sm:flex-none" onClick={openExportDialog}><Download className="size-4" /> Exportar</Button>}</div>
       </div>
 
       <div className={`grid min-w-0 gap-4 ${selectedMovement ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-1'}`}>

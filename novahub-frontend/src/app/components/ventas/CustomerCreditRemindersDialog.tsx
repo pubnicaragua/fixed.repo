@@ -292,12 +292,12 @@ export function CustomerCreditRemindersDialog({
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="!flex !max-h-[calc(100dvh-1rem)] !w-[calc(100%-1rem)] !max-w-[min(96vw,1500px)] !flex-col !overflow-hidden rounded-3xl p-4 sm:!w-[calc(100%-2rem)] sm:p-6">
       <DialogHeader className="shrink-0">
-        <div className="flex min-w-0 items-start justify-between gap-3 text-left">
+        <div className="flex min-w-0 flex-col items-start gap-3 pr-12 text-left sm:flex-row sm:justify-between">
           <div className="min-w-0 space-y-1.5">
             <DialogTitle className="flex items-center gap-2 nh-module-title"><Bell className="size-5 text-primary" /> {title}</DialogTitle>
             <DialogDescription>Revisa un aviso por cliente. NovaHub prepara el borrador; el envío y su confirmación son manuales.</DialogDescription>
           </div>
-          <CustomerCreditReminderRulesButton canEditCredit={canEditCredit} canEditLoan={canEditLoan} loansEnabled={loansEnabled} iconOnly />
+          <CustomerCreditReminderRulesButton canEditCredit={canEditCredit} canEditLoan={canEditLoan} loansEnabled={loansEnabled} />
         </div>
       </DialogHeader>
 

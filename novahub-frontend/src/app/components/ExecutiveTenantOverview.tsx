@@ -648,6 +648,7 @@ export function ExecutiveTenantOverview({ onNavigate }: ExecutiveTenantOverviewP
             return <button type="button" key={id} className="executive-kpi" onClick={() => openKpi(definition)} title={title}><span className="executive-kpi-top"><span className="executive-kpi-icon"><KpiIcon id={id} /></span><span className="executive-kpi-label">{definition.label}</span><ArrowUpRight className="executive-kpi-arrow" /></span><KpiValue definition={definition} value={value} data={data} />{change && <span className="executive-kpi-change">{change} vs. período anterior</span>}</button>;
           })}
           {canPerform('SALES_INVOICES', 'view') && <ReceivablesCard onOpenInvoices={() => navigate('ventas', { subModule: 'facturas' })} />}
+          {canPerform('SALES_INVOICES', 'view') && <ReceivablesCard overdueOnly onOpenInvoices={() => navigate('ventas', { subModule: 'facturas' })} />}
         </section>}
 
       {canViewInventory && <section className="executive-insights-panel" aria-labelledby="nova-insights-title">
