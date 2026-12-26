@@ -101,27 +101,34 @@ export function InventoryLossesView({ warehouses, warehouseId, active = true }: 
             <h3 className="nh-module-title">Pérdidas de Inventario</h3>
           </div>
         </div>
-        <div className="erp-list-toolbar flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center" data-tour="inventory-losses-actions">
+        <div className="erp-list-toolbar flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:!justify-end" data-tour="inventory-losses-actions">
           <InventoryViewTutorial label="Cómo consultar pérdidas" targetPrefix="inventory-losses" copy={{ data: { description: 'Filtra las pérdidas por período y revisa el valor, cantidad, razón, bodega y la cuenta contable asociada cuando exista.' }, actions: { description: 'Usa los filtros para revisar el historial de mermas y su vínculo contable, si fue generado.' } }} />
-          <DateField
-            value={dateFrom}
-            onChange={(value) => { setDateFrom(value); setPage(1); }}
-            maxDate={dateTo || undefined}
-            className="h-9 w-full text-[10px] sm:w-36"
-            placeholder="Desde"
-            title="Desde"
-          />
-          <DateField
-            value={dateTo}
-            onChange={(value) => { setDateTo(value); setPage(1); }}
-            minDate={dateFrom || undefined}
-            className="h-9 w-full text-[10px] sm:w-36"
-            placeholder="Hasta"
-            title="Hasta"
-          />
-          <Button variant="outline" size="sm" className="h-9 w-full text-[10px] font-bold sm:w-auto" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }}>
-            Limpiar
-          </Button>
+          {/* DateField ocupa todo el ancho disponible: el contenedor le fija el suyo para que queden en fila. */}
+          <div className="min-w-0 sm:w-36">
+            <DateField
+              value={dateFrom}
+              onChange={(value) => { setDateFrom(value); setPage(1); }}
+              maxDate={dateTo || undefined}
+              className="h-9 text-[10px]"
+              placeholder="Desde"
+              title="Desde"
+            />
+          </div>
+          <div className="min-w-0 sm:w-36">
+            <DateField
+              value={dateTo}
+              onChange={(value) => { setDateTo(value); setPage(1); }}
+              minDate={dateFrom || undefined}
+              className="h-9 text-[10px]"
+              placeholder="Hasta"
+              title="Hasta"
+            />
+          </div>
+          {(dateFrom || dateTo) && (
+            <Button variant="outline" size="sm" className="h-9 w-full text-[10px] font-bold sm:w-auto" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }}>
+              Limpiar
+            </Button>
+          )}
         </div>
       </div>
 
@@ -251,17 +258,17 @@ export function InventoryLossesView({ warehouses, warehouseId, active = true }: 
           </div>
 
           <div className="hidden overflow-x-auto xl:block">
-          <Table className="min-w-[1180px]">
+          <Table className="min-w-[1280px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="text-[10px] font-black uppercase tracking-widest">Ajuste</TableHead>
                 <TableHead className="text-[10px] font-black uppercase tracking-widest">Fecha</TableHead>
                 <TableHead className="text-[10px] font-black uppercase tracking-widest">Razón</TableHead>
                 <TableHead className="text-[10px] font-black uppercase tracking-widest">Bodega</TableHead>
-                <TableHead className="text-[10px] font-black uppercase tracking-widest">Productos afectados</TableHead>
+                <TableHead className="text-[10px] font-black uppercase tracking-widest !w-[22rem]">Productos afectados</TableHead>
                 <TableHead className="text-[10px] font-black uppercase tracking-widest text-right">Cantidad perdida</TableHead>
                 {canViewInventoryCost && <TableHead className="text-[10px] font-black uppercase tracking-widest text-right">Valor de pérdida</TableHead>}
-                <TableHead className="text-[10px] font-black uppercase tracking-widest">Cuenta contable</TableHead>
+                <TableHead className="text-[10px] font-black uppercase tracking-widest !w-[10rem]">Cuenta contable</TableHead>
                 <TableHead className="text-[10px] font-black uppercase tracking-widest">Detalle</TableHead>
               </TableRow>
             </TableHeader>
@@ -288,7 +295,7 @@ export function InventoryLossesView({ warehouses, warehouseId, active = true }: 
                     </Badge>
                   </TableCell>
                   <TableCell className="text-xs">{warehouse?.name || row.warehouse?.name || '—'}</TableCell>
-                  <TableCell className="min-w-[20rem] text-xs">
+                  <TableCell className="text-xs">
                     <div className="space-y-1.5">
                     {(row.items || []).map((item: any) => (
                       <div key={item.productId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-lg bg-muted/25 px-2 py-1.5">
