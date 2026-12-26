@@ -140,6 +140,8 @@
 /* Con seis indicadores (cinco más «Por cobrar») se acomodan en dos filas de tres. */
 @media (min-width: 1200px) {
   .executive-kpi-grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Siete u ocho (con «Pagos vencidos») quedan en filas de cuatro. */
+  .executive-kpi-grid:has(> :nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 .executive-kpi {
