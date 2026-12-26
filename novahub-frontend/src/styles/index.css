@@ -4275,6 +4275,11 @@ main.module-notificaciones:has([data-message-scroll-layout="contained"]) {
   gap: clamp(0.5rem, 1vw, 1rem) !important;
 }
 
+/* Cotizaciones tiene cinco indicadores: con un mínimo menor entran en una sola fila en escritorio. */
+.sales-module [data-tour="sales-list-kpis"] .quotes-kpis.grid:has(> [data-kpi-card]) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)) !important;
+}
+
 .sales-module [data-sales-kpi] {
   container: sales-kpi / inline-size;
 }
