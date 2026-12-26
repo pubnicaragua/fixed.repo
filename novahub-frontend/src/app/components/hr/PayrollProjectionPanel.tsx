@@ -45,6 +45,36 @@ const startOptions = () => {
   });
 };
 
+type Half = 'ALL' | 'FIRST' | 'SECOND';
+const HALF_LABEL: Record<Half, string> = { ALL: 'Mes completo', FIRST: 'Primera quincena', SECOND: 'Segunda quincena' };
+
+/**
+ * Parte la proyección de un mes en quincenas: cada una lleva la mitad de salarios, bonos, cargas y provisiones
+ * (igual que la nómina quincenal) y el aguinaldo va completo en la quincena de su fecha de pago.
+ * La segunda se obtiene por resta para que ambas sumen exactamente el mes.
+ */
+export function toHalfProjection(data: PayrollProjection, half: Half): PayrollProjection {
+  if (half === 'ALL') return data;
+  const split = (amount: number) => {
+    const first = Math.round(amount * 50) / 100;
+    return half === 'FIRST' ? first : Math.round((amount - first) * 100) / 100;
+  };
+  const payDate = data.aguinaldoDates.find((d) => data.months.some((m) => m.key === d.payDate.slice(0, 7)))?.payDate;
+  const paysAguinaldo = (payDate && Number(payDate.slice(8, 10)) > 15 ? 'SECOND' : 'FIRST') === half;
+  const concepts = <T extends Concepts>(row: T) => {
+    const salaries = split(row.salaries), bonuses = split(row.bonuses), inssPatronal = split(row.inssPatronal), inatec = split(row.inatec);
+    const aguinaldoProvision = split(row.aguinaldoProvision), vacationProvision = split(row.vacationProvision), severanceProvision = split(row.severanceProvision);
+    const aguinaldoPayment = paysAguinaldo ? row.aguinaldoPayment : 0;
+    return {
+      ...row, salaries, bonuses, inssPatronal, inatec, aguinaldoPayment, aguinaldoProvision, vacationProvision, severanceProvision,
+      cashOut: salaries + bonuses + inssPatronal + inatec + aguinaldoPayment,
+      companyCost: salaries + bonuses + inssPatronal + inatec + aguinaldoProvision + vacationProvision + severanceProvision,
+    };
+  };
+  const months = data.months.map(concepts);
+  return { ...data, months, totals: months[0] ?? data.totals, employees: data.employees.map(concepts) };
+}
+
 type RowKey = keyof Concepts | 'cashOut' | 'companyCost' | 'vacationAccrued' | 'severanceAccrued' | 'headcount';
 interface RowDef { key: RowKey; label: string; hint?: string; strong?: boolean; group?: string; money?: boolean; noTotal?: boolean }
 
@@ -69,12 +99,18 @@ export function PayrollProjectionPanel() {
   const { formatExplicitAmount } = useCurrency();
   const [months, setMonths] = useState(12);
   const [from, setFrom] = useState(currentMonthKey);
+  const [half, setHalf] = useState<Half>('ALL');
+  const byHalf = half !== 'ALL';
+  // Una quincena siempre pertenece a un solo mes: se consulta ese mes y se parte.
+  const horizon = byHalf ? 1 : months;
   const [showEmployees, setShowEmployees] = useState(false);
   const query = useTenantQuery<PayrollProjection>(
-    ['hr', 'payroll-projection', from, months],
-    (signal) => hrService.getPayrollProjection({ months, from }, signal) as Promise<PayrollProjection>,
+    ['hr', 'payroll-projection', from, horizon],
+    (signal) => hrService.getPayrollProjection({ months: horizon, from }, signal) as Promise<PayrollProjection>,
   );
-  const data = query.data;
+  const data = useMemo(() => (query.data ? toHalfProjection(query.data, half) : undefined), [query.data, half]);
+  const periodName = byHalf ? 'la quincena' : 'el mes';
+  const rows = byHalf ? ROWS.filter((row) => row.key !== 'vacationAccrued' && row.key !== 'severanceAccrued') : ROWS;
   const money = (amount: number) => formatExplicitAmount(amount, normalizeCurrency(data?.currency || 'NIO'));
   const options = useMemo(() => startOptions(), []);
   const last = data?.months[data.months.length - 1];
@@ -87,24 +123,31 @@ export function PayrollProjectionPanel() {
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-sm font-black uppercase tracking-widest"><TrendingUp className="size-4 text-primary" aria-hidden /> Proyección de gastos de nómina</h3>
           <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
-            Cuánto vas a pagar cada mes en salarios, bonos, cargas patronales y aguinaldo, y cuánto se provisiona. Respeta lo que cada empleado tiene habilitado en nómina (INSS y provisiones).
+            Cuánto vas a pagar cada mes o quincena en salarios, bonos, cargas patronales y aguinaldo, y cuánto se provisiona. Respeta lo que cada empleado tiene habilitado en nómina (INSS y provisiones).
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:items-end">
           <div className="min-w-0 space-y-1">
-            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Desde</Label>
+            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{byHalf ? 'Mes' : 'Desde'}</Label>
             <Select value={from} onValueChange={setFrom}>
               <SelectTrigger className="h-9 w-full text-xs sm:w-[150px]" data-testid="hr-projection-from"><SelectValue /></SelectTrigger>
               <SelectContent>{options.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="min-w-0 space-y-1">
+            <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Período</Label>
+            <Select value={half} onValueChange={(v) => setHalf(v as Half)}>
+              <SelectTrigger className="h-9 w-full text-xs sm:w-[195px]" data-testid="hr-projection-half"><SelectValue /></SelectTrigger>
+              <SelectContent>{(Object.keys(HALF_LABEL) as Half[]).map((key) => <SelectItem key={key} value={key}>{HALF_LABEL[key]}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          {!byHalf && <div className="min-w-0 space-y-1">
             <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Ver</Label>
             <Select value={String(months)} onValueChange={(v) => setMonths(Number(v))}>
               <SelectTrigger className="h-9 w-full text-xs sm:w-[130px]" data-testid="hr-projection-months"><SelectValue /></SelectTrigger>
               <SelectContent>{HORIZONS.map((n) => <SelectItem key={n} value={String(n)}>{n === 1 ? '1 mes' : `${n} meses`}</SelectItem>)}</SelectContent>
             </Select>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -113,12 +156,15 @@ export function PayrollProjectionPanel() {
 
       {data && (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <SalesKpiCard title="Total a pagar" value={money(data.totals.cashOut)} icon={Banknote} sub={`${data.months.length === 1 ? '1 mes' : `${data.months.length} meses`} · salarios, bonos, cargas y aguinaldo`} />
+          {/* Columnas según el ancho del panel (no de la ventana), para que ningún monto se corte. */}
+          <div className="@container">
+          <div className={cn('grid grid-cols-1 gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 [&_[data-kpi-value]]:whitespace-normal [&_[data-kpi-value]]:[overflow-wrap:anywhere]', !byHalf && '@[100rem]:grid-cols-5')}>
+            <SalesKpiCard title="Total a pagar" value={money(data.totals.cashOut)} icon={Banknote} sub={`${byHalf ? HALF_LABEL[half] : data.months.length === 1 ? '1 mes' : `${data.months.length} meses`} · salarios, bonos, cargas y aguinaldo`} />
             <SalesKpiCard title="Costo empresa" value={money(data.totals.companyCost)} icon={Building2} sub="Incluye provisiones" />
-            <SalesKpiCard title="Aguinaldo a pagar" value={money(data.totals.aguinaldoPayment)} icon={Gift} sub={data.totals.aguinaldoPayment > 0 ? `En ${data.aguinaldoDates.filter((d) => data.months.some((m) => m.key === d.payDate.slice(0, 7))).map((d) => d.payDate.split('-').reverse().join('/')).join(', ') || 'el período'}` : 'No cae en estos meses'} />
-            <SalesKpiCard title="Vacaciones acumuladas" value={money(last?.vacationAccrued ?? 0)} icon={PiggyBank} sub="Al final del período" />
-            <SalesKpiCard title="Indemnización acumulada" value={money(last?.severanceAccrued ?? 0)} icon={Users} sub="Reserva para liquidaciones" />
+            <SalesKpiCard title="Aguinaldo a pagar" value={money(data.totals.aguinaldoPayment)} icon={Gift} sub={data.totals.aguinaldoPayment > 0 ? `En ${data.aguinaldoDates.filter((d) => data.months.some((m) => m.key === d.payDate.slice(0, 7))).map((d) => d.payDate.split('-').reverse().join('/')).join(', ') || 'el período'}` : byHalf ? 'No cae en esta quincena' : 'No cae en estos meses'} />
+            {!byHalf && <SalesKpiCard title="Vacaciones acumuladas" value={money(last?.vacationAccrued ?? 0)} icon={PiggyBank} sub="Al final del período" />}
+            {!byHalf && <SalesKpiCard title="Indemnización acumulada" value={money(last?.severanceAccrued ?? 0)} icon={Users} sub="Reserva para liquidaciones" />}
+          </div>
           </div>
 
           {aguinaldoYears.map((year) => <AguinaldoPayDateCard key={year} year={year} />)}
@@ -144,24 +190,24 @@ export function PayrollProjectionPanel() {
                 <TableHead className="sticky left-0 z-10 min-w-[200px] bg-card text-[10px] uppercase tracking-widest">Concepto</TableHead>
                 {data.months.map((m) => (
                   <TableHead key={m.key} className={cn('whitespace-nowrap text-right text-[10px] uppercase tracking-widest', m.aguinaldoPayment > 0 && 'text-primary')}>
-                    {monthLabel(m)}{m.aguinaldoPayment > 0 && <Gift className="ml-1 inline size-3" aria-label="Mes de pago del aguinaldo" />}
+                    {byHalf && (half === 'FIRST' ? '1ª quincena ' : '2ª quincena ')}{monthLabel(m)}{m.aguinaldoPayment > 0 && <Gift className="ml-1 inline size-3" aria-label="Mes de pago del aguinaldo" />}
                   </TableHead>
                 ))}
                 {data.months.length > 1 && <TableHead className="whitespace-nowrap text-right text-[10px] uppercase tracking-widest">Total</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {ROWS.map((row) => (
+              {rows.map((row) => (
                 <Fragment key={row.key}>
                   {row.group && (
                     <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={data.months.length + 2} className="sticky left-0 bg-muted/30 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">{row.group}</TableCell>
+                      <TableCell colSpan={data.months.length + 2} className="sticky left-0 bg-muted/30 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">{row.group.replace('del mes', `de ${periodName}`).replace('el mes', periodName)}</TableCell>
                     </TableRow>
                   )}
                   <TableRow className={cn(row.strong && 'bg-primary/5 font-bold')}>
                     <TableCell className={cn('sticky left-0 z-10 bg-card', row.strong && 'bg-[color-mix(in_srgb,var(--primary)_5%,var(--card))]')}>
-                      <div className={cn('text-xs', row.strong ? 'font-black' : 'font-semibold')}>{row.label}</div>
-                      {row.hint && <div className="text-[10px] font-normal text-muted-foreground">{row.hint}</div>}
+                      <div className={cn('text-xs', row.strong ? 'font-black' : 'font-semibold')}>{row.label.replace('en el mes', `en ${periodName}`)}</div>
+                      {row.hint && <div className="text-[10px] font-normal text-muted-foreground">{row.hint.replace('En el mes', `En ${periodName}`)}</div>}
                     </TableCell>
                     {data.months.map((m) => {
                       const value = Number((m as unknown as Record<string, number>)[row.key] || 0);
