@@ -288,11 +288,33 @@ export function ConfiguracionesGeneralesVentasView() {
         {settingsQuery.data && (
           <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <label htmlFor="sales-form-design" className="cursor-pointer text-sm font-semibold">Diseño de los formularios de venta</label>
+              <label htmlFor="sales-pos-design" className="cursor-pointer text-sm font-semibold">Diseño de Facturación por Caja</label>
               <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-                Aplica a caja, facturas, órdenes de venta y cotizaciones. «Selector unificado» agrega productos y servicios desde una sola ventana con
-                selección múltiple y existencias; en ese diseño el IVA y el descuento empiezan desmarcados y cada usuario conserva lo que marque.
-                «Clásico» deja los formularios como siempre.
+                «Simplificado» lleva el historial a un botón del encabezado; el IVA y el descuento empiezan desmarcados y cada usuario conserva
+                lo que marque. «Clásico» deja la caja como siempre.
+              </p>
+            </div>
+            <NativeSelect
+              id="sales-pos-design"
+              className="h-9 w-full shrink-0 sm:w-56"
+              value={settingsQuery.data.posFormDesign || 'CLASSIC'}
+              disabled={saving || settingsQuery.isLoading}
+              onChange={(event) => void save({ posFormDesign: event.target.value as 'CLASSIC' | 'SIMPLIFIED' })}
+              aria-label="Diseño de Facturación por Caja"
+            >
+              <option value="CLASSIC">Clásico</option>
+              <option value="SIMPLIFIED">Simplificado</option>
+            </NativeSelect>
+          </div>
+        )}
+        {settingsQuery.data && (
+          <div className="flex min-w-0 flex-col gap-4 border-t border-border/50 py-2 pt-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <label htmlFor="sales-form-design" className="cursor-pointer text-sm font-semibold">Selector de productos y servicios</label>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                Aplica a caja, facturas, órdenes de venta y cotizaciones. «Unificado» agrega todo desde un solo botón y una ventana con selección
+                múltiple y existencias; en facturas, órdenes y cotizaciones el IVA y el descuento empiezan desmarcados. «Clásico» usa el selector
+                de siempre.
               </p>
             </div>
             <NativeSelect
@@ -301,10 +323,10 @@ export function ConfiguracionesGeneralesVentasView() {
               value={settingsQuery.data.salesFormDesign || 'CLASSIC'}
               disabled={saving || settingsQuery.isLoading}
               onChange={(event) => void save({ salesFormDesign: event.target.value as 'CLASSIC' | 'UNIFIED' })}
-              aria-label="Diseño de los formularios de venta"
+              aria-label="Selector de productos y servicios"
             >
               <option value="CLASSIC">Clásico</option>
-              <option value="UNIFIED">Selector unificado</option>
+              <option value="UNIFIED">Unificado</option>
             </NativeSelect>
           </div>
         )}

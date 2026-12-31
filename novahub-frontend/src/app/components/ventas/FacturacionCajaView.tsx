@@ -81,7 +81,7 @@ import { CurrencySelector } from '../ui/CurrencySelector';
 import { SalesWarehouseStockHint } from './SalesWarehouseStockHint';
 import { SalesOtherLocationsDialog } from './SalesOtherLocationsDialog';
 import { UnifiedItemPicker, type UnifiedPickSelection } from './UnifiedItemPicker';
-import { useSalesPricingDefaults, useUnifiedSalesForm } from '../../hooks/useUnifiedSalesForm';
+import { useSalesPricingDefaults, useSimplifiedPosDesign, useUnifiedSalesForm } from '../../hooks/useUnifiedSalesForm';
 import { usePosCashOptions } from '../../hooks/usePosCashOptions';
 import { MovimientoManualModal } from './caja/MovimientoManualModal';
 import { HistorialFacturasCajaDialog } from './caja/HistorialFacturasCajaDialog';
@@ -604,15 +604,17 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   const [isSearching, setIsSearching] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [classicIncludeTax, setIncludeTax] = useState(true);
-  // Diseño unificado: IVA y descuento salen de la preferencia del usuario (desmarcados por defecto).
-  const unifiedDesign = useUnifiedSalesForm();
+  // Caja simplificada: IVA y descuento salen de la preferencia del usuario (desmarcados por defecto).
+  const simplifiedDesign = useSimplifiedPosDesign();
+  // El selector de productos y servicios se elige aparte del diseño de la caja.
+  const unifiedPicker = useUnifiedSalesForm();
   const posCashOptionsQuery = usePosCashOptions();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [movementOpen, setMovementOpen] = useState(false);
   const pricingDefaults = useSalesPricingDefaults();
-  const includeTax = unifiedDesign ? pricingDefaults.applyTax : classicIncludeTax;
-  const pricingMode: PricingMode = unifiedDesign ? pricingDefaults.pricingMode : classicPricingMode;
-  const discountPercent = unifiedDesign ? (pricingDefaults.applyDiscount ? pricingDefaults.discountPercent : 0) : classicDiscountPercent;
+  const includeTax = simplifiedDesign ? pricingDefaults.applyTax : classicIncludeTax;
+  const pricingMode: PricingMode = simplifiedDesign ? pricingDefaults.pricingMode : classicPricingMode;
+  const discountPercent = simplifiedDesign ? (pricingDefaults.applyDiscount ? pricingDefaults.discountPercent : 0) : classicDiscountPercent;
   const [itemPickerOpen, setItemPickerOpen] = useState(false);
   const [catalogView, setCatalogView] = useState<CatalogViewMode>(getInitialCatalogView);
   const [showAvailabilityAction, setShowAvailabilityAction] = useState<boolean>(getInitialShowAvailability);
@@ -1696,7 +1698,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
           priceListId: selectedPriceListId || undefined,
           priceMissing,
           discount: 0,
-          taxRate: unifiedDesign && pricingMode === 'individual' && !includeTax ? 0 : isService ? normalizeCatalogTaxRatePercent(product.taxRate) : NICARAGUA_IVA_RATE,
+          taxRate: simplifiedDesign && pricingMode === 'individual' && !includeTax ? 0 : isService ? normalizeCatalogTaxRatePercent(product.taxRate) : NICARAGUA_IVA_RATE,
           lineTotal: calculateLineTotal(quantity, effectivePrice),
         },
       ];
@@ -1765,7 +1767,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
           priceMissing,
           discount: 0,
           // En modo global este valor solo indica si el servicio está gravado.
-          taxRate: unifiedDesign && pricingMode === 'individual' && !includeTax ? 0 : isService ? normalizeCatalogTaxRatePercent(product.taxRate) : NICARAGUA_IVA_RATE,
+          taxRate: simplifiedDesign && pricingMode === 'individual' && !includeTax ? 0 : isService ? normalizeCatalogTaxRatePercent(product.taxRate) : NICARAGUA_IVA_RATE,
           lineTotal: calculateLineTotal(quantity, effectivePrice),
         },
       ];
@@ -2009,7 +2011,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
 
   const changePricingMode = (mode: PricingMode) => {
     if (mode === pricingMode) return;
-    if (unifiedDesign) {
+    if (simplifiedDesign) {
       // No toca las marcas guardadas: solo ajusta las líneas al modo elegido.
       setCart((current) => current.map((item) => {
         const catalogRate = normalizeCatalogTaxRatePercent(productsById.get(item.productId)?.taxRate);
@@ -2649,7 +2651,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
           <ArrowLeftRight className="size-4" /> Movimiento
         </Button>
                   )}
-                  {unifiedDesign && (
+                  {simplifiedDesign && (
         <Button type="button" variant="outline" className="h-10 shrink-0 gap-2 rounded-xl border-primary/30 text-xs font-bold normal-case tracking-normal text-primary" onClick={() => setHistoryOpen(true)} aria-haspopup="dialog" title="Ver, descargar o anular las facturas de esta caja">
           <Clock className="size-4" /> Historial
         </Button>
@@ -2789,7 +2791,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
               }}
             />
 
-            {unifiedDesign ? (
+            {unifiedPicker ? (
               <Card className="border-border/50 shadow-sm" data-tour="pos-catalog">
                 <CardContent className="p-4">
                   <Button type="button" className="h-12 w-full gap-2 rounded-xl font-black" disabled={isRegisterDisabled} onClick={() => setItemPickerOpen(true)}>
@@ -3412,7 +3414,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                   <Button type="button" size="sm" variant={pricingMode === 'global' ? 'default' : 'outline'} className="h-7 rounded-lg px-2 text-[10px]" onClick={() => changePricingMode('global')} disabled={isRegisterDisabled}>Global</Button>
                   <Button type="button" size="sm" variant={pricingMode === 'individual' ? 'default' : 'outline'} className="h-7 rounded-lg px-2 text-[10px]" onClick={() => changePricingMode('individual')} disabled={isRegisterDisabled}>Por producto</Button>
                 </div>
-                {pricingMode === 'global' && unifiedDesign ? (
+                {pricingMode === 'global' && simplifiedDesign ? (
                   <>
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
                       <input type="checkbox" className="size-4 accent-primary" checked={pricingDefaults.applyTax} disabled={isRegisterDisabled} onChange={(event) => pricingDefaults.update({ applyTax: event.target.checked })} />
@@ -3489,7 +3491,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
               </CardContent>
             </Card>
 
-            {!unifiedDesign && <Card className="border-border/50 shadow-sm" data-tour="pos-history">
+            {!simplifiedDesign && <Card className="border-border/50 shadow-sm" data-tour="pos-history">
               <CardContent className="p-5">
                 <h3 className="text-sm font-black uppercase tracking-tight flex items-center gap-2 mb-3">
                   <Clock className="size-4 text-primary" /> Historial Reciente por Caja
@@ -4013,7 +4015,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
           onConfirm={addPickedItems}
         />
       )}
-      {showTutorial && <GuidedTour steps={unifiedDesign ? POS_TOUR_STEPS.filter((step) => !step.target.includes('pos-history')) : POS_TOUR_STEPS} onClose={() => setShowTutorial(false)} title="Facturación por Caja" />}
+      {showTutorial && <GuidedTour steps={simplifiedDesign ? POS_TOUR_STEPS.filter((step) => !step.target.includes('pos-history')) : POS_TOUR_STEPS} onClose={() => setShowTutorial(false)} title="Facturación por Caja" />}
       <ConfirmDialog
         open={duplicateMatches.length > 0}
         onOpenChange={(open) => {

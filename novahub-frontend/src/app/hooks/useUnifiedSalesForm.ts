@@ -10,13 +10,18 @@ export type SalesPricingDefaults = {
   pricingMode: 'global' | 'individual';
 };
 
-/** El tenant eligió en Configuración de Ventas el diseño con selector unificado de productos y servicios. */
+/** El tenant eligió en Configuración de Ventas el selector unificado de productos y servicios. */
 export function useUnifiedSalesForm(): boolean {
   return useSalesGeneralSettings().data?.salesFormDesign === 'UNIFIED';
 }
 
+/** El tenant eligió el diseño simplificado de Facturación por Caja. */
+export function useSimplifiedPosDesign(): boolean {
+  return useSalesGeneralSettings().data?.posFormDesign === 'SIMPLIFIED';
+}
+
 /**
- * Marcas de IVA y descuento del diseño unificado. Empiezan desmarcadas y cada usuario
+ * Marcas de IVA y descuento del selector unificado y de la caja simplificada. Empiezan desmarcadas y cada usuario
  * conserva lo que marque (misma persistencia que columnas y registros por página).
  */
 export function useSalesPricingDefaults() {

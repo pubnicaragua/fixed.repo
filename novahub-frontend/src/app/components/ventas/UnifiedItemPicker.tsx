@@ -274,7 +274,7 @@ export function UnifiedItemPicker({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex h-[min(760px,calc(100dvh-1rem))] w-[calc(100%-1rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl">
+        <DialogContent className="flex h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[1700px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1700px]">
           <DialogHeader className="border-b border-border/60 p-4 pr-12 text-left">
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription className="sr-only sm:not-sr-only">
@@ -290,7 +290,7 @@ export function UnifiedItemPicker({
             </div>
           </DialogHeader>
 
-          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
             <div className={cn('flex min-h-0 min-w-0 flex-col gap-2 p-3', showSelected && 'hidden lg:flex')}>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <div className="relative min-w-0 flex-[1_1_14rem]">
@@ -341,7 +341,7 @@ export function UnifiedItemPicker({
                 </div>
               )}
 
-              <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border/60', view === 'cards' && 'grid grid-cols-1 content-start gap-2 p-2 sm:grid-cols-2 xl:grid-cols-3')}>
+              <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border/60', view === 'cards' && 'grid grid-cols-1 content-start gap-2 p-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4')}>
                 {loading && <p className="col-span-full py-10 text-center text-sm text-muted-foreground">Cargando catálogo...</p>}
                 {!loading && !filtered.length && <p className="col-span-full py-10 text-center text-sm text-muted-foreground">No se encontraron {tab === 'SERVICE' ? 'servicios' : 'productos'} con esos filtros.</p>}
                 {!loading && pageRows.map((row) => {

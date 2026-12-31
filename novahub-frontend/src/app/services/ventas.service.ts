@@ -381,8 +381,10 @@ export interface SalesNumberingSettings {
 }
 
 export interface SalesGeneralSettings {
-  /** Diseño de caja, factura, orden y cotización. UNIFIED usa el selector múltiple de productos y servicios. CLASSIC por defecto. */
+  /** Selector de productos y servicios en caja, factura, orden y cotización. UNIFIED usa el selector múltiple. CLASSIC por defecto. */
   salesFormDesign?: 'CLASSIC' | 'UNIFIED';
+  /** Diseño de Facturación por Caja. CLASSIC por defecto. */
+  posFormDesign?: 'CLASSIC' | 'SIMPLIFIED';
   /** Descuento por producto y contabilidad propia de descuentos, cupones y aumentos de precio. Apagado por defecto. */
   creditNoteDetailEnabled?: boolean;
   /** Filtro de origen y destino en el estado de cuenta del cliente. Apagado por defecto. */
