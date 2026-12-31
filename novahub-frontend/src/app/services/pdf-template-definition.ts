@@ -2238,7 +2238,8 @@ function upgradeReportTemplateNodes(nodes: PdfTemplateNode[], targetKey: string,
       || fallback.nodes.find(item => item.id === 'document-generated');
     const preservedNodes = nodes
       .filter(item => item.id !== existingTable?.id && item.id !== existingReportNode?.id)
-      .filter(item => !['document-number', 'document-status'].includes(item.id))
+      // «Generado» se vuelve a agregar abajo: sin excluirlo aquí salía dos veces.
+      .filter(item => !['document-number', 'document-status', 'document-generated'].includes(item.id))
       .map(item => item.id === 'document-date'
         ? { ...item, label: 'Período', token: 'document.period', x: 8, y: 24, width: 48, height: 4 }
         : item);

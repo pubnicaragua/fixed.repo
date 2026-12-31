@@ -1,11 +1,31 @@
 import type { CashMovementCategory, CashMovementRow } from '../services/caja.service';
 import { formatCurrencyAmount } from './currency';
+import type { PdfDownloadFormat } from './pdfDownloadFormats';
 
 export const NO_CATEGORY = 'NONE';
+/** Las ventas no llevan categoría de movimiento: se agrupan aparte. */
+export const SALES_CATEGORY = 'SALES';
 export type CashMovementContent = 'full' | 'summary' | 'list';
+export type CashMovementType = 'ALL' | CashMovementRow['type'];
+
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  CASH: 'Efectivo', CARD: 'Tarjeta', TRANSFER: 'Transferencia', CHECK: 'Cheque', OTHER: 'Otro',
+};
+/** Sin forma de pago registrada cuenta como efectivo, igual que en el arqueo. */
+export const paymentKey = (row: CashMovementRow) => String(row.paymentMethod || 'CASH').toUpperCase();
+export const paymentLabel = (method: string) => PAYMENT_METHOD_LABELS[method] || method;
+
+/** Cifra del arqueo de un turno; no depende de los filtros. */
+export interface CashTurnFigure {
+  concept: string;
+  nio: number;
+  usd: number;
+}
 
 export interface CashMovementTotals {
   count: number;
+  salesNIO: number;
+  salesUSD: number;
   entriesNIO: number;
   exitsNIO: number;
   entriesUSD: number;
@@ -17,7 +37,7 @@ export interface CashMovementGroup extends CashMovementTotals {
   option: string;
 }
 
-const categoryKey = (row: CashMovementRow) => row.categoryId || NO_CATEGORY;
+const categoryKey = (row: CashMovementRow) => (row.type === 'SALE' ? SALES_CATEGORY : row.categoryId || NO_CATEGORY);
 const optionKey = (row: CashMovementRow) => row.optionId || '';
 
 /**
@@ -25,7 +45,7 @@ const optionKey = (row: CashMovementRow) => row.optionId || '';
  * configuración conserva el nombre con el que quedó registrado.
  */
 export function movementCatalog(categories: CashMovementCategory[], rows: CashMovementRow[]) {
-  const names = new Map<string, string>([[NO_CATEGORY, 'Sin categoría']]);
+  const names = new Map<string, string>([[SALES_CATEGORY, 'Ventas'], [NO_CATEGORY, 'Sin categoría']]);
   const options = new Map<string, { name: string; categoryId: string }>();
   for (const row of rows) {
     if (row.categoryId) names.set(row.categoryId, row.category || 'Categoría');
@@ -44,24 +64,28 @@ export function movementCatalog(categories: CashMovementCategory[], rows: CashMo
  */
 export function filterMovements(
   rows: CashMovementRow[],
-  { categoryIds, optionIds, type }: { categoryIds: string[]; optionIds: string[]; type: 'ALL' | 'ENTRY' | 'EXIT' },
+  { categoryIds, optionIds, type, paymentMethods = [] }: { categoryIds: string[]; optionIds: string[]; type: CashMovementType; paymentMethods?: string[] },
   options: Map<string, { categoryId: string }>,
 ) {
   const narrowed = new Set(optionIds.map((id) => options.get(id)?.categoryId).filter(Boolean));
   return rows.filter((row) => {
     if (type !== 'ALL' && row.type !== type) return false;
+    if (paymentMethods.length && !paymentMethods.includes(paymentKey(row))) return false;
     if (!categoryIds.length && !optionIds.length) return true;
     if (optionIds.includes(optionKey(row))) return true;
     return categoryIds.includes(categoryKey(row)) && !narrowed.has(categoryKey(row));
   });
 }
 
-const emptyTotals = (): CashMovementTotals => ({ count: 0, entriesNIO: 0, exitsNIO: 0, entriesUSD: 0, exitsUSD: 0 });
+const emptyTotals = (): CashMovementTotals => ({ count: 0, salesNIO: 0, salesUSD: 0, entriesNIO: 0, exitsNIO: 0, entriesUSD: 0, exitsUSD: 0 });
 const cents = (value: number) => Math.round(value * 1e6) / 1e6;
 
 function add(totals: CashMovementTotals, row: CashMovementRow) {
   totals.count += 1;
-  if (row.type === 'ENTRY') {
+  if (row.type === 'SALE') {
+    totals.salesNIO = cents(totals.salesNIO + row.amountNIO);
+    totals.salesUSD = cents(totals.salesUSD + row.amountUSD);
+  } else if (row.type === 'ENTRY') {
     totals.entriesNIO = cents(totals.entriesNIO + row.amountNIO);
     totals.entriesUSD = cents(totals.entriesUSD + row.amountUSD);
   } else {
@@ -75,12 +99,17 @@ export function summarizeMovements(rows: CashMovementRow[], catalog: ReturnType<
   const totals = emptyTotals();
   const byCategory = new Map<string, CashMovementGroup>();
   const byOption = new Map<string, CashMovementGroup>();
+  const byPayment = new Map<string, CashMovementGroup>();
   for (const row of rows) {
     const category = catalog.names.get(categoryKey(row)) || 'Sin categoría';
     const group = byCategory.get(categoryKey(row)) || { category, option: '', ...emptyTotals() };
     add(group, row);
     byCategory.set(categoryKey(row), group);
     add(totals, row);
+    const method = paymentKey(row);
+    const paymentGroup = byPayment.get(method) || { category: paymentLabel(method), option: '', ...emptyTotals() };
+    add(paymentGroup, row);
+    byPayment.set(method, paymentGroup);
     if (!row.optionId) continue;
     const optionGroup = byOption.get(row.optionId) || { category, option: catalog.options.get(row.optionId)?.name || 'Opción', ...emptyTotals() };
     add(optionGroup, row);
@@ -88,51 +117,66 @@ export function summarizeMovements(rows: CashMovementRow[], catalog: ReturnType<
   }
   const sorted = (map: Map<string, CashMovementGroup>) => [...map.values()]
     .sort((a, b) => a.category.localeCompare(b.category, 'es') || a.option.localeCompare(b.option, 'es'));
-  return { totals, categories: sorted(byCategory), options: sorted(byOption) };
+  return { totals, categories: sorted(byCategory), options: sorted(byOption), payments: sorted(byPayment) };
 }
 
 const dateTime = (value: string) => new Date(value).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' });
-const typeLabel = (type: string) => (type === 'ENTRY' ? 'Entrada' : 'Salida');
+const typeLabel = (type: string) => (type === 'SALE' ? 'Venta' : type === 'ENTRY' ? 'Entrada' : 'Salida');
 
-function buildSections(rows: CashMovementRow[], catalog: ReturnType<typeof movementCatalog>, content: CashMovementContent) {
-  const { totals, categories, options } = summarizeMovements(rows, catalog);
+function buildSections(rows: CashMovementRow[], catalog: ReturnType<typeof movementCatalog>, content: CashMovementContent, turnSummary: CashTurnFigure[] = []) {
+  const { totals, categories, options, payments } = summarizeMovements(rows, catalog);
   const sections: { title: string; headers: string[]; widths: number[]; rows: (string | number)[][] }[] = [];
-  const hasUSD = rows.some((row) => row.amountUSD);
+  const hasUSD = rows.some((row) => row.amountUSD) || turnSummary.some((figure) => figure.usd);
   const money = (value: number) => formatCurrencyAmount(value, 'NIO');
   const usd = (value: number) => formatCurrencyAmount(value, 'USD');
-  const figureHeaders = ['Movimientos', 'Total entradas C$', 'Total salidas C$', ...(hasUSD ? ['Total entradas $', 'Total salidas $'] : [])];
+  const figureHeaders = ['Cantidad', 'Total ventas C$', 'Total entradas C$', 'Total salidas C$', ...(hasUSD ? ['Total ventas $', 'Total entradas $', 'Total salidas $'] : [])];
   const figures = (group: CashMovementTotals) => [
-    group.count, money(group.entriesNIO), money(group.exitsNIO),
-    ...(hasUSD ? [usd(group.entriesUSD), usd(group.exitsUSD)] : []),
+    group.count, money(group.salesNIO), money(group.entriesNIO), money(group.exitsNIO),
+    ...(hasUSD ? [usd(group.salesUSD), usd(group.entriesUSD), usd(group.exitsUSD)] : []),
   ];
 
   if (content !== 'list') {
+    if (turnSummary.length) {
+      sections.push({
+        title: 'Arqueo del turno',
+        headers: ['Concepto', 'Monto C$', ...(hasUSD ? ['Monto $'] : [])],
+        widths: hasUSD ? [50, 25, 25] : [65, 35],
+        rows: turnSummary.map((figure) => [figure.concept, money(figure.nio), ...(hasUSD ? [usd(figure.usd)] : [])]),
+      });
+    }
     sections.push({
       title: 'Resumen por categoría',
       headers: ['Categoría', ...figureHeaders],
-      widths: hasUSD ? [28, 12, 15, 15, 15, 15] : [40, 16, 22, 22],
+      widths: hasUSD ? [16, 12, 12, 12, 12, 12, 12, 12] : [34, 15, 17, 17, 17],
       rows: [...categories.map((group) => [group.category, ...figures(group)]), ['TOTAL', ...figures(totals)]],
     });
     if (options.length) {
       sections.push({
         title: 'Resumen por opción',
         headers: ['Categoría', 'Opción', ...figureHeaders],
-        widths: hasUSD ? [18, 16, 10, 14, 14, 14, 14] : [28, 24, 12, 18, 18],
+        widths: hasUSD ? [13, 12, 9, 11, 11, 11, 11, 11, 11] : [22, 21, 12, 15, 15, 15],
         rows: options.map((group) => [group.category, group.option, ...figures(group)]),
       });
     }
+    sections.push({
+      title: 'Resumen por forma de pago',
+      headers: ['Forma de pago', ...figureHeaders],
+      widths: hasUSD ? [16, 12, 12, 12, 12, 12, 12, 12] : [34, 15, 17, 17, 17],
+      rows: payments.map((group) => [group.category, ...figures(group)]),
+    });
   }
   if (content !== 'summary') {
     sections.push({
-      title: 'Listado de movimientos',
-      headers: ['Fecha', 'Caja', 'Categoría', 'Descripción', 'Tipo', 'Monto C$', ...(hasUSD ? ['Monto $'] : [])],
-      widths: hasUSD ? [13, 11, 17, 26, 8, 13, 12] : [14, 12, 19, 31, 9, 15],
+      title: 'Listado de transacciones',
+      headers: ['Fecha', 'Caja', 'Categoría', 'Descripción', 'Tipo', 'Forma de pago', 'Monto C$', ...(hasUSD ? ['Monto $'] : [])],
+      widths: hasUSD ? [11, 9, 13, 20, 9, 15, 12, 11] : [13, 9, 15, 23, 11, 16, 13],
       rows: rows.map((row) => [
         dateTime(row.createdAt),
         row.register,
         [catalog.names.get(categoryKey(row)), row.optionId ? catalog.options.get(row.optionId)?.name : ''].filter(Boolean).join(' · '),
         row.reference ? `${row.description} (Ref. ${row.reference})` : row.description,
         typeLabel(row.type),
+        paymentLabel(paymentKey(row)),
         money(row.amountNIO),
         ...(hasUSD ? [usd(row.amountUSD)] : []),
       ]),
@@ -148,12 +192,13 @@ export interface CashMovementExportInput {
   periodLabel: string;
   tenantName: string;
   tenantLogo?: string | null;
+  turnSummary?: CashTurnFigure[];
 }
 
-const TITLE = 'REPORTE DE MOVIMIENTOS DE CAJA';
+const TITLE = 'REPORTE DE TRANSACCIONES DE CAJA';
 const fileStamp = () => new Date().toISOString().slice(0, 10);
 
-export async function exportCashMovementsPdf({ rows, catalog, content, periodLabel, tenantName, tenantLogo }: CashMovementExportInput) {
+export async function exportCashMovementsPdf({ rows, catalog, content, periodLabel, tenantName, tenantLogo, turnSummary }: CashMovementExportInput, format?: PdfDownloadFormat) {
   const { generateConfiguredReportSectionsPDF } = await import('./pdfGenerator');
   await generateConfiguredReportSectionsPDF({
     targetKey: 'ventas.cash-historical-report',
@@ -161,15 +206,16 @@ export async function exportCashMovementsPdf({ rows, catalog, content, periodLab
     tenantName,
     tenantLogo,
     periodLabel,
-    sections: buildSections(rows, catalog, content),
-    fileName: `movimientos_de_caja_${fileStamp()}.pdf`,
+    sections: buildSections(rows, catalog, content, turnSummary),
+    fileName: `transacciones_de_caja_${fileStamp()}.pdf`,
+    format,
   });
 }
 
-export async function exportCashMovementsExcel({ rows, catalog, content, periodLabel, tenantName }: CashMovementExportInput) {
+export async function exportCashMovementsExcel({ rows, catalog, content, periodLabel, tenantName, turnSummary }: CashMovementExportInput) {
   const [ExcelJS, { previewExcelFile }] = await Promise.all([import('exceljs').then((module) => module.default), import('./filePreview')]);
   const workbook = new ExcelJS.Workbook();
-  for (const section of buildSections(rows, catalog, content)) {
+  for (const section of buildSections(rows, catalog, content, turnSummary)) {
     const sheet = workbook.addWorksheet(section.title);
     sheet.addRow([`${tenantName} · ${TITLE}`]).font = { bold: true, size: 14 };
     sheet.addRow([periodLabel]);
@@ -188,6 +234,6 @@ export async function exportCashMovementsExcel({ rows, catalog, content, periodL
   }
   await previewExcelFile(
     new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-    `movimientos_de_caja_${fileStamp()}.xlsx`,
+    `transacciones_de_caja_${fileStamp()}.xlsx`,
   );
 }

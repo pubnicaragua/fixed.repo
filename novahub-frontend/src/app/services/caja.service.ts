@@ -60,7 +60,7 @@ export interface CashMovementCategory {
 export interface CashMovementRow {
   id: string;
   createdAt: string;
-  type: 'ENTRY' | 'EXIT';
+  type: 'SALE' | 'ENTRY' | 'EXIT';
   register: string;
   user: string | null;
   description: string;
@@ -875,6 +875,7 @@ export const cajaService = {
     dateTo?: string;
     branchId?: string;
     registerIds?: string;
+    includeSales?: boolean;
   }): Promise<{ rows: CashMovementRow[]; hiddenSessions: number; complete: boolean }> => {
     const res = await api.get<any>('/caja/reports/movements', { params: filters });
     return res?.data !== undefined ? res.data : res;

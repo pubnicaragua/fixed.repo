@@ -6,7 +6,7 @@ import { Badge } from '../../ui/badge';
 import { Input } from '../../ui/input';
 import { Switch } from '../../ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
-import { Calculator, ArrowDownToLine, Plus, Printer, Lock, Vault, BarChart3, Landmark, Loader2, ListChecks } from 'lucide-react';
+import { Calculator, ArrowDownToLine, Plus, Lock, Vault, BarChart3, Landmark, Loader2, ListChecks } from 'lucide-react';
 import { CashRegisterSession, SessionLog, CashRegisterCount, CashClosureMode, cajaService } from '../../../services/caja.service';
 import { MovimientoManualModal } from './MovimientoManualModal';
 import { DenominationCounter, NIO_BILLS, NIO_COINS, USD_BILLS, USD_COINS, DenominationState } from './DenominationCounter';
@@ -463,7 +463,20 @@ export function SesionActivaStep({
           onOpenChange={setModalOpen} 
           onAddMovement={onAddMovement} 
         />
-        {movementReportOpen && <CashMovementsReportDialog sessionId={session.id} onClose={() => setMovementReportOpen(false)} />}
+        {movementReportOpen && <CashMovementsReportDialog
+          sessionId={session.id}
+          sessionLabel={`Turno abierto el ${new Date(session.openedAt).toLocaleString('es-NI', { dateStyle: 'short', timeStyle: 'short' })}`}
+          liveTurnSummary={[
+            { concept: 'Fondo inicial', nio: fondoInicialNIO, usd: fondoInicialUSD },
+            { concept: 'Saldo esperado', nio: expectedNIO, usd: expectedUSD },
+            // Sin conteo todavía no hay efectivo contado ni diferencia que informar.
+            ...(contadoNIO || contadoUSD ? [
+              { concept: 'Efectivo contado', nio: contadoNIO, usd: contadoUSD },
+              { concept: 'Diferencia', nio: contadoNIO - expectedNIO, usd: contadoUSD - expectedUSD },
+            ] : []),
+          ]}
+          onClose={() => setMovementReportOpen(false)}
+        />}
 
       {/* Seccion Izquierda: Transacciones */}
       <Card className="lg:col-span-7 border-border/50 shadow-sm bg-card/50">
@@ -553,21 +566,19 @@ export function SesionActivaStep({
           </ScrollArea>
           <div className="p-4 border-t border-border/40 flex flex-wrap gap-3 justify-between items-center bg-muted/10 rounded-b-xl text-xs text-muted-foreground">
             <span className="min-w-0">Tip: Revisa los gastos detalladamente antes del cierre.</span>
-            {canExport && showSystemAmounts && (
+            {canExport && (showSystemAmounts ? (
               <Button type="button" variant="outline" size="sm" className="h-7 text-[11px] font-bold" onClick={() => setMovementReportOpen(true)}>
-                <ListChecks className="size-3 mr-2" /> Reporte de movimientos
+                <ListChecks className="size-3 mr-2" /> Reporte de transacciones
               </Button>
-            )}
-            {canExport && (
+            ) : (
+              // Arqueo a ciegas sin conteo: el reporte mostraría montos, así que solo sale el resumen sin ellos.
               <PdfDownloadButton
                 onDownload={(format) => void handlePrintSummary(format)}
-                variant="outline"
-                size="sm"
+                action="print"
+                label="Imprimir Resumen"
                 className="h-7 text-[11px] font-bold"
-              >
-                <Printer className="size-3 mr-2" /> Imprimir Resumen
-              </PdfDownloadButton>
-            )}
+              />
+            ))}
           </div>
         </CardContent>
       </Card>
