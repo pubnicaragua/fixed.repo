@@ -223,6 +223,7 @@ export const inventoryService = {
   // ==================== LOTS ====================
   getLots: () => api.get<any[]>('/inventory/lots'),
   createLot: (data: { productId: string; number: string; expirationDate?: string; manufactureDate?: string; warehouseId?: string; variantId?: string; quantity?: number; minStock?: number; maxStock?: number }) => api.post<any>('/inventory/lots', data),
+  updateLot: (id: string, data: { manufactureDate: string | null }) => api.patch<any>(`/inventory/lots/${id}`, data),
   deleteLot: (id: string) => api.delete(`/inventory/lots/${id}`),
 
   // ==================== SERIES ====================

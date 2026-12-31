@@ -65,6 +65,7 @@ import { useCurrency } from '../../contexts/CurrencyContext';
 import { CurrencyValuationAmount } from '../ui/CurrencyValuation';
 import { resolveInventoryValuation } from '../../utils/inventory-valuation';
 import { ProductCostLayersCard } from './ProductCostLayersCard';
+import { ProductLotsCard } from './ProductLotsCard';
 import { ProductThumbnail } from '../ui/ProductImage';
 import { toast } from '@/app/services/toast';
 import { beginNotificationAction, completeNotificationAction, failNotificationAction } from '../../services/notification-action-coordinator';
@@ -592,6 +593,17 @@ export function ProductDetailDrawer({
     );
   }, [product, series]);
 
+  // Lotes del producto (compras, carga masiva o registro manual).
+  const lotsQuery = useTenantQuery<any[]>(
+    ['inventory', 'product-lots', productId || 'none', scopeKey],
+    async () => {
+      const resp: any = await inventoryService.getLots();
+      const list = Array.isArray(resp) ? resp : resp?.data?.data || resp?.data || [];
+      return (Array.isArray(list) ? list : []).filter((lot: any) => String(lot.productId) === String(productId));
+    },
+    { enabled: Boolean(productId) && activeTab === 'stock', staleTime: 0, retry: false },
+  );
+
   const createLotWithStock = async () => {
     if (!product?.id || !canCreateLots) return;
     const number = lotDraft.number.trim();
@@ -617,6 +629,7 @@ export function ProductDetailDrawer({
       toast.success('Lote registrado y agregado al inventario');
       setLotDraft((previous) => ({ ...previous, number: '', expirationDate: '', manufactureDate: '', quantity: '' }));
       void detailQuery.refetch();
+      void lotsQuery.refetch();
       void queryClient.invalidateQueries({ queryKey: ['tenant-module', user?.clientTenantId || user?.tenantId || 'current', 'inventory', 'product-movements', productId] });
       completeNotificationAction(actionToken);
     } catch (e: any) {
@@ -1016,6 +1029,10 @@ export function ProductDetailDrawer({
                       </div>
                       <div className="mt-3 flex justify-end"><Button type="button" size="sm" onClick={() => void createLotWithStock()} disabled={savingLot}>{savingLot ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Check className="mr-2 size-4" />}Registrar lote</Button></div>
                     </Card>
+                  )}
+
+                  {!isService && Boolean(lotsQuery.data?.length) && (
+                    <ProductLotsCard lots={lotsQuery.data!} canEdit={canPerform('INVENTORY_PRODUCTS', 'edit')} onSaved={() => void lotsQuery.refetch()} />
                   )}
 
                   {isService ? (
