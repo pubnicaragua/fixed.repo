@@ -10,6 +10,7 @@ import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Textarea } from '../ui/textarea';
 import { unitAllowsFractions, useProductCatalogOptions } from './ProductCatalogOptions';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 interface ProductStockIncreaseSectionProps {
   product: any;
@@ -214,16 +215,18 @@ export function ProductStockIncreaseSection({ product, baseCurrency, onStockIncr
       {expanded && (
         <div className="mt-4 space-y-4 border-t border-border/50 pt-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="manual-stock-warehouse" className="flex items-end leading-tight sm:min-h-10">Bodega</Label>
-              <Select value={warehouseId} onValueChange={setWarehouseId} disabled={saving || loadingWarehouses}>
-                <SelectTrigger id="manual-stock-warehouse" className="h-9"><SelectValue placeholder={loadingWarehouses ? 'Cargando bodegas…' : 'Seleccionar bodega'} /></SelectTrigger>
-                <SelectContent>
-                  {warehouses.map((warehouse: any) => <SelectItem key={warehouse.id} value={String(warehouse.id)}>{warehouse.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              {!loadingWarehouses && warehouses.length === 0 && <p className="text-[11px] text-destructive">No hay bodegas operativas disponibles para tu usuario.</p>}
-            </div>
+            <SingleWarehouseGate warehouses={warehouses} value={warehouseId} onAssign={setWarehouseId}>
+              <div className="space-y-1.5">
+                <Label htmlFor="manual-stock-warehouse" className="flex items-end leading-tight sm:min-h-10">Bodega</Label>
+                <Select value={warehouseId} onValueChange={setWarehouseId} disabled={saving || loadingWarehouses}>
+                  <SelectTrigger id="manual-stock-warehouse" className="h-9"><SelectValue placeholder={loadingWarehouses ? 'Cargando bodegas…' : 'Seleccionar bodega'} /></SelectTrigger>
+                  <SelectContent>
+                    {warehouses.map((warehouse: any) => <SelectItem key={warehouse.id} value={String(warehouse.id)}>{warehouse.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                {!loadingWarehouses && warehouses.length === 0 && <p className="text-[11px] text-destructive">No hay bodegas operativas disponibles para tu usuario.</p>}
+              </div>
+            </SingleWarehouseGate>
 
             {variants.length > 1 && (
               <div className="space-y-1.5">

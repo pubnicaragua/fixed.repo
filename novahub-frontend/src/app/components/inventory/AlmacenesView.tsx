@@ -22,6 +22,7 @@ import { InventoryViewTutorial } from './InventoryViewTutorial';
 import { WarehouseSupplyPanel } from './WarehouseSupplyPanel';
 import { beginNotificationAction, completeNotificationAction, failNotificationAction } from '../../services/notification-action-coordinator';
 import { formatQuantityNumber } from '../../utils/currency';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 interface AlmacenesViewProps {
   warehouses: any[];
   onRefresh: () => void;
@@ -742,17 +743,19 @@ export function AlmacenesView({ warehouses, onRefresh, accountingConnectionEnabl
             <Label>Nombre *</Label>
             <Input value={cajaForm.name || ''} onChange={e => setCajaForm({...cajaForm, name: e.target.value})} placeholder="Caja Principal" />
           </div>
-          <div className="space-y-2">
-            <Label>Bodega</Label>
-            <Select value={cajaForm.warehouseId || ''} onValueChange={v => setCajaForm({...cajaForm, warehouseId: v})}>
-              <SelectTrigger><SelectValue placeholder="Seleccione una bodega" /></SelectTrigger>
-              <SelectContent>
-                {warehouses.filter((warehouse: any) => warehouse.scopeType !== 'BUSINESS_UNIT').map((w: any) => (
-                  <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <SingleWarehouseGate warehouses={warehouses.filter((warehouse: any) => warehouse.scopeType !== 'BUSINESS_UNIT')} value={cajaForm.warehouseId} onAssign={(warehouseId) => setCajaForm((current: any) => ({ ...current, warehouseId }))}>
+            <div className="space-y-2">
+              <Label>Bodega</Label>
+              <Select value={cajaForm.warehouseId || ''} onValueChange={v => setCajaForm({...cajaForm, warehouseId: v})}>
+                <SelectTrigger><SelectValue placeholder="Seleccione una bodega" /></SelectTrigger>
+                <SelectContent>
+                  {warehouses.filter((warehouse: any) => warehouse.scopeType !== 'BUSINESS_UNIT').map((w: any) => (
+                    <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </SingleWarehouseGate>
           <div className="space-y-2">
             <Label>Ubicación</Label>
             <Input value={cajaForm.location || ''} onChange={e => setCajaForm({...cajaForm, location: e.target.value})} placeholder="Primer Piso" />

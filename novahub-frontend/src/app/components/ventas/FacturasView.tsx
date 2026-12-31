@@ -14,6 +14,7 @@ import { PendingTripCostsPanel } from '../flota/PendingTripCostsPanel';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as Sentry from '@sentry/react';
+import { getOnlyWarehouseId } from '../../utils/single-warehouse';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { Copy,
   Bluetooth, ChevronDown, FileText, Plus, Printer, TrendingUp, CheckCircle2, AlertCircle, CreditCard, Eye, Trash2, Ban, ChevronLeft, Send, Inbox, Link2, Smartphone, Upload, Save, FileSpreadsheet, Download
@@ -96,7 +97,7 @@ import { equivalentInOtherCurrency, summarizeAmountsByCurrency } from '../../uti
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentCashBase, getPaymentChangeBase } from '../../utils/paymentSettlement';
 import { splitFavorSurplus } from '../../utils/customerFavor';
 import { CustomerFavorPanel, useCustomerFavorSurplus } from './CustomerFavorPanel';
-import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
+import { useLoggedInSellerId } from '../../hooks/useLoggedInSellerId';
 import { VoiceSaleComposer } from './VoiceSaleComposer';
 import type { VoiceSaleLine, VoiceSaleMetadata } from '../../utils/voice-sale-parser';
 import { SalesImportWizard } from './importacion/SalesImportWizard';
@@ -269,6 +270,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
     toBaseAmount,
   } = useCurrency();
   const { user, canPerform } = useAuth();
+  const loggedInSellerId = useLoggedInSellerId();
   const cashAvailabilityQuery = useQuery({
     queryKey: ['sales', 'open-cash-availability', user?.clientTenantId || user?.tenantId],
     queryFn: async () => {
@@ -364,6 +366,8 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       || warehouses[0]?.id
       || '';
   };
+  // Con una sola bodega activa no hay nada que elegir; si el documento guarda otra, el selector se muestra.
+  const onlyWarehouseId = getOnlyWarehouseId(warehouses);
   const getItemWarehouseId = (item: any) => item?.warehouseId || localDoc?.warehouseId || getDefaultWarehouseId();
   const getItemStock = (item: any, product?: any) => getAvailableSalesStock(product || findProductForItem(item), getItemWarehouseId(item), item?.variantId);
   const [localRates, setLocalRates] = useState({ dRate: 0, tRate: 15 });
@@ -1756,7 +1760,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       total: 0,
       status: 'DRAFT',
       notes: '',
-      sellerEmployeeId: getLoggedInSellerEmployeeId(user) || '',
+      sellerEmployeeId: loggedInSellerId || '',
       commissionType: 'PERCENTAGE',
       commissionRate: 0,
       commissionAmount: 0,
@@ -1813,7 +1817,7 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
       deliveryDescription: source.deliveryDescription || null,
       deliveryAmount: Number(source.deliveryAmount || 0),
       notes: String(source.notes || '').split(String.fromCharCode(10)).filter((text) => !text.startsWith('Anulado:')).join(String.fromCharCode(10)),
-      sellerEmployeeId: source.sellerEmployeeId || getLoggedInSellerEmployeeId(user) || '',
+      sellerEmployeeId: source.sellerEmployeeId || loggedInSellerId || '',
       commissionType: source.commissionType || 'PERCENTAGE',
       commissionRate: Number(source.commissionRate || 0),
       commissionAmount: Number(source.commissionAmount || 0),
@@ -3618,31 +3622,33 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     El límite de crédito se valida únicamente al registrar un pago parcial o emitir una venta a crédito.
                   </p>
                 </div>
-                <div className="order-9">
-                  <p className="text-[10px] text-muted-foreground mb-1">Bodega de salida</p>
-                  <Select
-                    value={localDoc?.warehouseId || ''}
-                    onValueChange={(warehouseId) => {
-                      const items = (localDoc.items || []).map((item: any) => ({
-                        ...item,
-                        warehouseId,
-                        serialNumbers: [],
-                      }));
-                      const nextDoc = { ...localDoc, warehouseId, items };
-                      setLocalDoc(nextDoc);
-                      if (!isCreating) void handleUpdate(localDoc!.id, { warehouseId, items } as any);
-                    }}
-                    disabled={isInvoiceLocked || warehouses.length === 0}
-                  >
-                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
-                    <SelectContent>
-                      {warehouses
-                        .filter((warehouse: any) => warehouse?.isActive !== false || warehouse.id === localDoc?.warehouseId)
-                        .map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <p className="mt-1 text-[10px] text-muted-foreground/70">El stock y la salida se validan en esta bodega.</p>
-                </div>
+                {!(onlyWarehouseId && (localDoc?.warehouseId === onlyWarehouseId || (!localDoc?.warehouseId && (isCreating || isInvoiceLocked)))) && (
+                  <div className="order-9">
+                    <p className="text-[10px] text-muted-foreground mb-1">Bodega de salida</p>
+                    <Select
+                      value={localDoc?.warehouseId || ''}
+                      onValueChange={(warehouseId) => {
+                        const items = (localDoc.items || []).map((item: any) => ({
+                          ...item,
+                          warehouseId,
+                          serialNumbers: [],
+                        }));
+                        const nextDoc = { ...localDoc, warehouseId, items };
+                        setLocalDoc(nextDoc);
+                        if (!isCreating) void handleUpdate(localDoc!.id, { warehouseId, items } as any);
+                      }}
+                      disabled={isInvoiceLocked || warehouses.length === 0}
+                    >
+                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
+                      <SelectContent>
+                        {warehouses
+                          .filter((warehouse: any) => warehouse?.isActive !== false || warehouse.id === localDoc?.warehouseId)
+                          .map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <p className="mt-1 text-[10px] text-muted-foreground/70">El stock y la salida se validan en esta bodega.</p>
+                  </div>
+                )}
                 <div className="order-3">
                   <p className="text-[10px] text-muted-foreground mb-1">Fecha Emisión</p>
                   <Input type="date" value={localDoc?.date ? (typeof localDoc.date === 'string' && localDoc.date.includes('T') ? localDoc.date.split('T')[0] : localDoc.date) : ''}
@@ -4028,23 +4034,25 @@ export function FacturasView({ data, summaryData, summaryLoading, summaryError, 
                     )}
                     {item.productId && isSerialTracked(findProductForItem(item)) && (
                       <div className="mt-2 space-y-2 rounded-md border border-border/50 p-2 bg-muted/10">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                          <div>
-                            <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-1">Almacén origen</p>
-                            <Select disabled={isInvoiceLocked}
-                              value={item.warehouseId || ''}
-                              onValueChange={(val) => {
-                                const newItems = [...(localDoc.items || [])];
-                                newItems[idx] = { ...newItems[idx], warehouseId: val, serialNumbers: [] };
-                                setLocalDoc({ ...localDoc, items: newItems });
-                              }}
-                            >
-                              <SelectTrigger className="h-8 text-[10px]"><SelectValue placeholder="Seleccionar almacén" /></SelectTrigger>
-                              <SelectContent>
-                                {warehouses.map((w: any) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
-                              </SelectContent>
-                            </Select>
-                          </div>
+                        <div className={cn('grid grid-cols-1 gap-2', !(onlyWarehouseId && (!item.warehouseId || item.warehouseId === onlyWarehouseId)) && 'md:grid-cols-2')}>
+                          {!(onlyWarehouseId && (!item.warehouseId || item.warehouseId === onlyWarehouseId)) && (
+                            <div>
+                              <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-1">Almacén origen</p>
+                              <Select disabled={isInvoiceLocked}
+                                value={item.warehouseId || ''}
+                                onValueChange={(val) => {
+                                  const newItems = [...(localDoc.items || [])];
+                                  newItems[idx] = { ...newItems[idx], warehouseId: val, serialNumbers: [] };
+                                  setLocalDoc({ ...localDoc, items: newItems });
+                                }}
+                              >
+                                <SelectTrigger className="h-8 text-[10px]"><SelectValue placeholder="Seleccionar almacén" /></SelectTrigger>
+                                <SelectContent>
+                                  {warehouses.map((w: any) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          )}
                           <div>
                             <p className="text-[9px] text-muted-foreground uppercase tracking-widest mb-1">IMEI/Series (uno por línea)</p>
                             <textarea

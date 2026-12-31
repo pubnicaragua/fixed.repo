@@ -38,6 +38,7 @@ interface AddProductsModalProps {
 import { MarginPriceSuggestion, BulkMarginBar } from './MarginPricing';
 import { priceFromCost, type MarginMode } from '../../utils/marginPricing';
 import { formatQuantityNumber } from '../../utils/currency';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 const makeDefaultDraft = (categoryId: string, itemType: string) => ({
   id: `draft-${Date.now()}`,
@@ -1583,17 +1584,19 @@ export function AddProductsModal({ open, onOpenChange, categories, warehouses, b
               {draftProduct.itemType === 'PRODUCT' ? (
                 !draftProduct.isVariable ? (
                 <>
-                  <div className={isPagePresentation ? 'sm:col-span-2 md:row-start-5 md:col-span-4' : 'sm:col-span-2'}>
-                    <label className="text-[10px] uppercase font-bold text-muted-foreground">Bodega (Stock Inicial)</label>
-                    <div data-testid="inventory-product-warehouse">
-                    <Select value={draftProduct.initialWarehouseId} onValueChange={handleInitialWarehouseChange}>
-                      <SelectTrigger className="h-8 !rounded-none text-xs mt-1"><SelectValue placeholder="Bodega para ingreso" /></SelectTrigger>
-                    <SelectContent className="!rounded-none">
-                      {effectiveWarehouses.map(w => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
-                    </SelectContent>
-                    </Select>
+                  <SingleWarehouseGate warehouses={effectiveWarehouses} value={draftProduct.initialWarehouseId} onAssign={handleInitialWarehouseChange}>
+                    <div className={isPagePresentation ? 'sm:col-span-2 md:row-start-5 md:col-span-4' : 'sm:col-span-2'}>
+                      <label className="text-[10px] uppercase font-bold text-muted-foreground">Bodega (Stock Inicial)</label>
+                      <div data-testid="inventory-product-warehouse">
+                      <Select value={draftProduct.initialWarehouseId} onValueChange={handleInitialWarehouseChange}>
+                        <SelectTrigger className="h-8 !rounded-none text-xs mt-1"><SelectValue placeholder="Bodega para ingreso" /></SelectTrigger>
+                      <SelectContent className="!rounded-none">
+                        {effectiveWarehouses.map(w => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
+                      </SelectContent>
+                      </Select>
+                    </div>
                   </div>
-                  </div>
+                  </SingleWarehouseGate>
                   <div className={isPagePresentation ? 'col-span-1 md:row-start-5 md:col-span-2' : 'col-span-1'}>
                     <label className="text-[10px] uppercase font-bold text-muted-foreground">Stock Inicial</label>
                     <Input
@@ -1617,15 +1620,17 @@ export function AddProductsModal({ open, onOpenChange, categories, warehouses, b
                 </>
                 ) : (
                 <>
-                  <div className={isPagePresentation ? 'sm:col-span-2 md:row-start-5 md:col-span-4' : 'sm:col-span-2 md:col-span-4'}>
-                    <label className="text-[10px] uppercase font-bold text-muted-foreground">Bodega *</label>
-                    <Select value={draftProduct.initialWarehouseId} onValueChange={handleInitialWarehouseChange}>
-                      <SelectTrigger className="h-8 !rounded-none text-xs mt-1"><SelectValue placeholder="Bodega del producto" /></SelectTrigger>
-                    <SelectContent className="!rounded-none">
-                      {effectiveWarehouses.map(w => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
-                    </SelectContent>
-                    </Select>
-                  </div>
+                  <SingleWarehouseGate warehouses={effectiveWarehouses} value={draftProduct.initialWarehouseId} onAssign={handleInitialWarehouseChange}>
+                    <div className={isPagePresentation ? 'sm:col-span-2 md:row-start-5 md:col-span-4' : 'sm:col-span-2 md:col-span-4'}>
+                      <label className="text-[10px] uppercase font-bold text-muted-foreground">Bodega *</label>
+                      <Select value={draftProduct.initialWarehouseId} onValueChange={handleInitialWarehouseChange}>
+                        <SelectTrigger className="h-8 !rounded-none text-xs mt-1"><SelectValue placeholder="Bodega del producto" /></SelectTrigger>
+                      <SelectContent className="!rounded-none">
+                        {effectiveWarehouses.map(w => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
+                      </SelectContent>
+                      </Select>
+                    </div>
+                  </SingleWarehouseGate>
                   <div className={isPagePresentation ? 'col-span-1 sm:col-span-2 md:row-start-5 md:col-span-8' : 'col-span-1 sm:col-span-2 md:col-span-2'}>
                     <label className="text-[10px] uppercase font-bold text-muted-foreground">Stock total de variantes</label>
                     <Input

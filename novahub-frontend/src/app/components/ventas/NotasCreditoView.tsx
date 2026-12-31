@@ -75,7 +75,7 @@ import { CustomerFavorPanel, useCustomerFavorSurplus } from './CustomerFavorPane
 import { getLegacySalesExtraCostFields, getSalesExtraChargesAmount, getSalesExtraChargesPayload, normalizeSalesExtraCharges, type SalesExtraChargeLine } from '../../utils/salesCharges';
 import { SalesPaymentReceiptDialog } from './SalesPaymentReceiptDialog';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
-import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
+import { useLoggedInSellerId } from '../../hooks/useLoggedInSellerId';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { CustomerCreditRemindersButton } from './CustomerCreditRemindersDialog';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
@@ -153,6 +153,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
   const guard = useSingleFlight();
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount, convertBetweenCurrencies } = useCurrency();
   const { user, canPerform, selectedBranchId } = useAuth();
+  const loggedInSellerId = useLoggedInSellerId();
   const queryClient = useQueryClient();
   const canConfigureCustomerCredit = canPerform('SALES_CLIENTS', 'edit') && canPerform('SALES_CLIENTS', 'view');
   const salesIntegrationQuery = useSalesIntegrationPolicy();
@@ -597,7 +598,7 @@ export function NotasCreditoView({ data, summaryData, summaryLoading, summaryErr
       priceListId: null,
       currency: displayCurrency,
       exchangeRate: initialDocumentExchangeRate(displayCurrency, baseCurrency, globalRate),
-      sellerEmployeeId: getLoggedInSellerEmployeeId(user) || '',
+      sellerEmployeeId: loggedInSellerId || '',
       warehouseId: getDefaultSalesWarehouseId(warehouses) || null,
     });
   };

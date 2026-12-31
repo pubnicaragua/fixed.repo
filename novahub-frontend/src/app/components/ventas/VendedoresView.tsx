@@ -116,6 +116,7 @@ export function VendedoresView({ historicalOnly = false, employeeMode = false, o
   const [selectedCommissionDetailId, setSelectedCommissionDetailId] = useState('');
   const [selectedPayoutDetailId, setSelectedPayoutDetailId] = useState('');
   const [name, setName] = useState('');
+  const [linkedUserId, setLinkedUserId] = useState('');
   const [commissionDrafts, setCommissionDrafts] = useState<Record<string, CommissionDraft>>({});
   const [commissionScope, setCommissionScope] = useState<CommissionScope>(employeeMode ? 'SELLER' : 'GLOBAL');
   const [goalScope, setGoalScope] = useState<CommissionScope>('SELLER');
@@ -181,6 +182,11 @@ export function VendedoresView({ historicalOnly = false, employeeMode = false, o
     (signal) => employeeMode ? hrService.getCommissionPayoutIntegrationPolicy(signal) : salesSellersService.getIntegrationPolicy(signal),
     { enabled: section === 'pagos', staleTime: 60_000, retry: 0 },
   );
+
+  const linkableUsersQuery = useTenantQuery(['sales', 'seller-linkable-users'], (signal) => salesSellersService.listLinkableUsers(signal), { enabled: !employeeMode && !historicalOnly });
+  const directory = sellersQuery.data?.data || [];
+  /** Usuarios libres, más el que ya tiene el vendedor que se está editando. */
+  const availableUsers = (sellerId?: string) => (linkableUsersQuery.data || []).filter((user) => !directory.some((seller) => seller.userId === user.id && seller.id !== sellerId));
 
   const sellers = employeeMode
     ? (employeeSellersQuery.data || []).map((seller) => ({ id: seller.id, code: seller.employeeNumber, name: seller.name, isActive: true, email: undefined, salesIncentiveMode: seller.salesIncentiveMode || 'BOTH' }))
@@ -254,10 +260,15 @@ export function VendedoresView({ historicalOnly = false, employeeMode = false, o
   const payoutForDetail = (payoutsQuery.data || []).find((payout) => payout.id === selectedPayoutDetailId);
 
   const refresh = () => invalidateTenantQueries(queryClient);
+  const linkUser = useMutation({
+    mutationFn: ({ sellerId, userId }: { sellerId: string; userId: string | null }) => salesSellersService.update(sellerId, { userId }),
+    onSuccess: (_seller, variables) => { refresh(); toast.success(variables.userId ? 'Usuario vinculado al vendedor.' : 'Vendedor desvinculado del usuario.'); },
+    onError: (error: Error) => toast.error(error.message),
+  });
   const createSeller = useMutation({
-    mutationFn: () => salesSellersService.create({ name: name.trim() }),
+    mutationFn: () => salesSellersService.create({ name: name.trim(), userId: linkedUserId || null }),
     onSuccess: (seller) => {
-      setName(''); setSelectedSellerId(seller.id); refresh(); toast.success(`Vendedor creado con código ${seller.code}.`);
+      setName(''); setLinkedUserId(''); setSelectedSellerId(seller.id); refresh(); toast.success(`Vendedor creado con código ${seller.code}.`);
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -420,7 +431,7 @@ export function VendedoresView({ historicalOnly = false, employeeMode = false, o
               : sellersQuery.isError ? <div className="text-sm text-destructive">No se pudo cargar el directorio.</div>
                 : sellers.length === 0 ? <p className="text-sm text-muted-foreground">Aún no hay vendedores registrados.</p>
                   : sellers.map((seller) => <button key={seller.id} type="button" onClick={() => { setSelectedSellerId(seller.id); showSellerDetails(seller.id); }} className={`flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedSellerId === seller.id ? 'border-primary bg-primary/5' : 'border-border'}`}>
-                    <span className="min-w-0"><span className="block truncate font-semibold">{seller.name}</span><span className="block truncate text-xs text-muted-foreground">{seller.code}{seller.email ? ` · ${seller.email}` : ''}</span></span>
+                    <span className="min-w-0"><span className="block truncate font-semibold">{seller.name}</span><span className="block truncate text-xs text-muted-foreground">{seller.code}{seller.email ? ` · ${seller.email}` : ''}</span>{'user' in seller && seller.user && <span className="block truncate text-xs text-muted-foreground">Usuario: {seller.user.name}</span>}</span>
                     <Badge variant={seller.isActive ? 'default' : 'secondary'}>{seller.isActive ? 'Activo' : 'Archivado'}</Badge>
                   </button>)}
           </CardContent>
@@ -429,6 +440,7 @@ export function VendedoresView({ historicalOnly = false, employeeMode = false, o
           <CardHeader><CardTitle>Agregar vendedor</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2"><Label htmlFor="sales-seller-name">Nombre</Label><Input id="sales-seller-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} /></div>
+            <div className="min-w-0 space-y-2"><Label htmlFor="sales-seller-user">Usuario vinculado (opcional)</Label><Select value={linkedUserId || '__none__'} onValueChange={(value) => setLinkedUserId(value === '__none__' ? '' : value)}><SelectTrigger id="sales-seller-user" className="max-w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none__">Sin usuario</SelectItem>{availableUsers().map((user) => <SelectItem key={user.id} value={user.id}>{user.name} · {user.email}</SelectItem>)}</SelectContent></Select><p className="text-xs text-muted-foreground">Ese usuario tendrá a este vendedor preseleccionado al vender.</p></div>
             <Button disabled={!name.trim() || createSeller.isPending} onClick={() => createSeller.mutate()}><Plus className="mr-2 size-4" />Crear vendedor</Button>
           </CardContent>
         </Card>
@@ -606,6 +618,7 @@ export function VendedoresView({ historicalOnly = false, employeeMode = false, o
             <SheetDescription className="break-words">{sellerForDetail ? `${sellerForDetail.code}${sellerForDetail.email ? ` · ${sellerForDetail.email}` : ''}` : 'Ventas registradas para el vendedor seleccionado.'}</SheetDescription>
           </SheetHeader>
           <div className="min-w-0 space-y-4 px-4 pb-5 sm:px-6">
+            {!employeeMode && !historicalOnly && canPerform('SALES_COMMISSIONS', 'edit') && sellerDetailId && <div className="min-w-0 space-y-2 rounded-xl border border-border p-3"><Label htmlFor="seller-detail-user">Usuario vinculado</Label><Select value={directory.find((seller) => seller.id === sellerDetailId)?.userId || '__none__'} onValueChange={(value) => linkUser.mutate({ sellerId: sellerDetailId, userId: value === '__none__' ? null : value })} disabled={linkUser.isPending || linkableUsersQuery.isPending}><SelectTrigger id="seller-detail-user" className="max-w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none__">Sin usuario</SelectItem>{availableUsers(sellerDetailId).map((user) => <SelectItem key={user.id} value={user.id}>{user.name} · {user.email}</SelectItem>)}</SelectContent></Select></div>}
             <div className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border border-border p-3">
               <div className="min-w-0 flex-1 space-y-1"><Label htmlFor="seller-detail-from">Desde</Label><DateField id="seller-detail-from" ariaLabel="Filtrar ventas desde" value={salesDateFrom} onChange={(value) => { setSalesDateFrom(value); if (value && salesDateTo && value > salesDateTo) setSalesDateTo(value); }} maxDate={salesDateTo || undefined} clearable /></div>
               <div className="min-w-0 flex-1 space-y-1"><Label htmlFor="seller-detail-to">Hasta</Label><DateField id="seller-detail-to" ariaLabel="Filtrar ventas hasta" value={salesDateTo} onChange={setSalesDateTo} minDate={salesDateFrom || undefined} clearable /></div>

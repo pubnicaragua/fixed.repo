@@ -63,7 +63,7 @@ import { UnifiedItemPicker, type UnifiedPickSelection } from './UnifiedItemPicke
 import { useSalesPricingDefaults, useUnifiedSalesForm } from '../../hooks/useUnifiedSalesForm';
 import { SalesCustomerActionButton } from './SalesCustomerActionButton';
 import { clearSalesEditorDraft, getSalesEditorDraftKey, readSalesEditorDraft, writeSalesEditorDraft } from '../../services/sales-draft-storage';
-import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
+import { useLoggedInSellerId } from '../../hooks/useLoggedInSellerId';
 import { TripCostBlock } from '../flota/TripCostBlock';
 import { initialDocumentExchangeRate } from '../../utils/currency';
 import { roundDecimal } from '../../utils/currency';
@@ -126,6 +126,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
   const guard = useSingleFlight();
   const destinationPricingEnabled = useEnabledTenantFeatures().has('SALES_LOCK_CUSTOMER_PRICE_LIST');
   const { user, canPerform } = useAuth();
+  const loggedInSellerId = useLoggedInSellerId();
   const { themeConfig } = useTheme();
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount } = useCurrency();
   const salesDraftStorageKey = getSalesEditorDraftKey('estimate', user?.tenantId, user?.id);
@@ -421,7 +422,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
         await estimatesService.update(sourceEstimateId, buildEstimateStatusPayload('DRAFT'));
       }
       const order = await estimatesService.convertToOrder(sourceEstimateId, {
-        sellerEmployeeId: getLoggedInSellerEmployeeId(user) || null,
+        sellerEmployeeId: loggedInSellerId || null,
       });
       toast.success('Cotización aprobada y enviada a Orden de Venta', { id: conversionToastId });
       onConvertedToOrder?.(order.id);
@@ -459,7 +460,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
       } else if (editingId === estimate.id) {
         await estimatesService.update(sourceEstimateId, buildEstimateStatusPayload('DRAFT'));
       }
-      const payload = { sellerEmployeeId: getLoggedInSellerEmployeeId(user) || null };
+      const payload = { sellerEmployeeId: loggedInSellerId || null };
       let createdInvoiceId: string | null = null;
       if (toCash) {
         await estimatesService.convertToCash(sourceEstimateId, payload, globalThis.crypto?.randomUUID?.());
@@ -1196,6 +1197,7 @@ export function EstimacionesView({ data, summaryData, summaryLoading, summaryErr
                   />
                 </div>
                 <SalesWarehouseSelect
+                  autoSelect={normalizeEstimateStatus(localDoc?.status) === 'DRAFT'}
                   warehouses={warehouses}
                   value={localDoc?.warehouseId}
                   onChange={(warehouseId) => {

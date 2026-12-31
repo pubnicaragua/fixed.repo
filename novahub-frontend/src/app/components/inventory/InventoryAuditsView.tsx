@@ -25,6 +25,7 @@ import type { SalesPaginationControls } from '../../types';
 import { InventoryViewTutorial } from './InventoryViewTutorial';
 import { MultiSelectFilter } from './MultiSelectFilter';
 import { beginNotificationAction, completeNotificationAction, failNotificationAction } from '../../services/notification-action-coordinator';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 interface InventoryAuditsViewProps {
   audits: any[];
@@ -1259,22 +1260,24 @@ export function InventoryAuditsView({ audits, warehouses, products, onRefresh, o
                 <Label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Fecha y hora de la inspección</Label>
                 <Input type="datetime-local" value={form.auditDate} onChange={(e) => updateForm({ auditDate: e.target.value })} className="h-10 text-xs" />
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Bodega</Label>
-                <Select value={form.warehouseId} onValueChange={handleWarehouseChange}>
-                  <SelectTrigger className="h-10 text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
-                  <SelectContent>
-                    {warehouses.map((w: any) => <SelectItem key={w.id} value={w.id} className="max-w-full text-xs">{warehouseLabel(w)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                {selectedWarehouse && (
-                  <p className="text-[10px] leading-relaxed text-muted-foreground">
-                    {selectedWarehouseFamilyIds.length > 1
-                      ? <>Alcance compartido: <span className="font-semibold text-foreground">{selectedWarehouseFamilyNames.join(', ')}</span>. Se suman padre e hijos para esta inspección.</>
-                      : 'Esta bodega no tiene bodegas padre o hijas relacionadas.'}
-                  </p>
-                )}
-              </div>
+              <SingleWarehouseGate warehouses={warehouses} value={form.warehouseId} onAssign={handleWarehouseChange}>
+                <div className="space-y-1.5">
+                  <Label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Bodega</Label>
+                  <Select value={form.warehouseId} onValueChange={handleWarehouseChange}>
+                    <SelectTrigger className="h-10 text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
+                    <SelectContent>
+                      {warehouses.map((w: any) => <SelectItem key={w.id} value={w.id} className="max-w-full text-xs">{warehouseLabel(w)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  {selectedWarehouse && (
+                    <p className="text-[10px] leading-relaxed text-muted-foreground">
+                      {selectedWarehouseFamilyIds.length > 1
+                        ? <>Alcance compartido: <span className="font-semibold text-foreground">{selectedWarehouseFamilyNames.join(', ')}</span>. Se suman padre e hijos para esta inspección.</>
+                        : 'Esta bodega no tiene bodegas padre o hijas relacionadas.'}
+                    </p>
+                  )}
+                </div>
+              </SingleWarehouseGate>
               <div className="space-y-1.5">
                 <Label className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground">
                   <Paperclip className="size-3" /> Acta digital (respaldo)

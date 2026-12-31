@@ -19,6 +19,7 @@ import { CATALOG_API_URL, type CatalogTemplate } from '../../../services/catalog
 import { digitalCatalogService, type CatalogAdminData, type CatalogSettings } from '../../../services/digital-catalog.service';
 import { CatalogProductsTab } from './CatalogProductsTab';
 import { CatalogOrdersTab } from './CatalogOrdersTab';
+import { SingleWarehouseGate } from '../../ui/SingleWarehouseGate';
 
 const TEMPLATES: Array<{ id: CatalogTemplate; name: string; hint: string; preview: string }> = [
   { id: 'VITRINA', name: 'Vitrina', hint: 'Fotos grandes y portada editorial. Sirve para casi todo.', preview: 'bg-[#f6f2ea] text-[#17140f] rounded-2xl' },
@@ -250,12 +251,14 @@ function PaymentsTab({ data, draft, canEdit, onChange }: TabProps) {
         <Toggle id="catalog-tax" label="Sumar el IVA al precio" hint="Apágalo si tu precio de venta ya lo incluye. Revisa un producto antes de publicar." checked={draft.addTax} disabled={!canEdit} onChange={(addTax) => onChange({ addTax })} />
       </>)}
       {group('Existencias', <>
-        <Field label="Bodega que alimenta la tienda" htmlFor="catalog-warehouse">
-          <NativeSelect id="catalog-warehouse" disabled={!canEdit} value={draft.warehouseId || ''} onChange={(event) => onChange({ warehouseId: event.target.value || null })}>
-            <option value="">Todas las bodegas</option>
-            {data.warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
-          </NativeSelect>
-        </Field>
+        <SingleWarehouseGate isFilter warehouses={data.warehouses} value={draft.warehouseId}>
+          <Field label="Bodega que alimenta la tienda" htmlFor="catalog-warehouse">
+            <NativeSelect id="catalog-warehouse" disabled={!canEdit} value={draft.warehouseId || ''} onChange={(event) => onChange({ warehouseId: event.target.value || null })}>
+              <option value="">Todas las bodegas</option>
+              {data.warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
+            </NativeSelect>
+          </Field>
+        </SingleWarehouseGate>
         <Field label="Qué ve el comprador" htmlFor="catalog-stock">
           <NativeSelect id="catalog-stock" disabled={!canEdit} value={draft.stockDisplay} onChange={(event) => onChange({ stockDisplay: event.target.value as CatalogSettings['stockDisplay'] })}>
             <option value="AVAILABILITY">Disponible, últimas unidades o agotado</option><option value="QUANTITY">Cuántos quedan</option><option value="HIDDEN">No mostrar existencias</option>

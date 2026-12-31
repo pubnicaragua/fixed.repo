@@ -24,6 +24,7 @@ import { MovementCostEditor } from './MovementCostEditor';
 import { generateConfiguredReportSectionsPDF } from '../../utils/pdfGenerator';
 import { formatCurrencyAmount, formatQuantityNumber } from '../../utils/currency';
 import { unitAllowsFractions, useProductCatalogOptions, type MeasureUnitOption } from './ProductCatalogOptions';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 export type MovementExportOptions = {
   amount: number | 'all';
@@ -443,15 +444,17 @@ export function MovimientosView({ movements, warehouses, pagination, onExportDat
               {TYPE_OPTIONS.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Select value={warehouseFilter} onValueChange={(value) => { setWarehouseFilter(value); onWarehouseChange?.(value); }}>
-            <SelectTrigger className="h-9 w-full sm:!w-36">
-              <SelectValue placeholder="Almacén" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos</SelectItem>
-              {(warehouses || []).map((w: any) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <SingleWarehouseGate isFilter warehouses={warehouses} value={warehouseFilter === 'all' ? '' : warehouseFilter}>
+            <Select value={warehouseFilter} onValueChange={(value) => { setWarehouseFilter(value); onWarehouseChange?.(value); }}>
+              <SelectTrigger className="h-9 w-full sm:!w-36">
+                <SelectValue placeholder="Almacén" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                {(warehouses || []).map((w: any) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </SingleWarehouseGate>
           {/* Fechas y Limpiar van en un mismo grupo para que no se separen de línea. */}
           <div className="flex min-w-0 flex-wrap items-end gap-1.5 max-md:col-span-2">
             <div className="min-w-0 flex-1 space-y-1 sm:w-36 sm:flex-none">

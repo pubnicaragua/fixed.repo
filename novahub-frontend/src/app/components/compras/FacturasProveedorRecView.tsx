@@ -41,6 +41,7 @@ import { initialDocumentExchangeRate } from '../../utils/currency';
 import { calculateNextRecurringDate, getMonthlyRecurrenceFactor, RecurrenceScheduleFields, recurrenceFrequencyOptions } from '../ui/RecurrenceScheduleFields';
 import { unitAllowsFractions, useProductCatalogOptions } from '../inventory/ProductCatalogOptions';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 interface Props { data: RecurringSupplierInvoice[]; summaryData?: RecurringSupplierInvoiceSummary; summaryLoading?: boolean; summaryError?: boolean; loading: boolean; onRefresh: () => void; supplierCatalog?: Supplier[]; productCatalog?: any[]; warehouseCatalog?: any[]; pagination?: SalesPaginationControls; onSearchChange?: (value: string) => void; }
 
@@ -627,18 +628,20 @@ export function FacturasProveedorRecView({ data, summaryData, summaryLoading, su
                     placeholder="Seleccionar proveedor"
                   />
                 </div>
-                <div>
-                  <p className="mb-1 text-[10px] text-foreground">Bodega destino *</p>
-                  <Combobox
-                    disabled={!canEditRecurrence}
-                    options={warehouseCatalog.filter((warehouse: any) => warehouse?.isActive !== false || warehouse.id === localDoc.warehouseId).map((warehouse: any) => ({ label: warehouse.name || 'Bodega sin nombre', value: warehouse.id, description: warehouse.location || 'Bodega operativa' }))}
-                    value={localDoc.warehouseId || ''}
-                    onChange={(value) => setLocalDoc({ ...localDoc, warehouseId: value || null } as any)}
-                    placeholder="Seleccionar bodega destino"
-                    emptyMessage="No hay bodegas activas disponibles"
-                  />
-                  <p className="mt-1 text-[10px] text-muted-foreground">La recepción de cada ciclo se creará en esta bodega.</p>
-                </div>
+                <SingleWarehouseGate warehouses={warehouseCatalog} value={localDoc.warehouseId} canAssign={canEditRecurrence} onAssign={(warehouseId) => setLocalDoc((current: any) => current ? { ...current, warehouseId } : current)}>
+                  <div>
+                    <p className="mb-1 text-[10px] text-foreground">Bodega destino *</p>
+                    <Combobox
+                      disabled={!canEditRecurrence}
+                      options={warehouseCatalog.filter((warehouse: any) => warehouse?.isActive !== false || warehouse.id === localDoc.warehouseId).map((warehouse: any) => ({ label: warehouse.name || 'Bodega sin nombre', value: warehouse.id, description: warehouse.location || 'Bodega operativa' }))}
+                      value={localDoc.warehouseId || ''}
+                      onChange={(value) => setLocalDoc({ ...localDoc, warehouseId: value || null } as any)}
+                      placeholder="Seleccionar bodega destino"
+                      emptyMessage="No hay bodegas activas disponibles"
+                    />
+                    <p className="mt-1 text-[10px] text-muted-foreground">La recepción de cada ciclo se creará en esta bodega.</p>
+                  </div>
+                </SingleWarehouseGate>
                 <div>
                   <p className="mb-1 text-[10px] text-foreground">Fecha de emisión del próximo ciclo *</p>
                   <Input disabled={!canEditRecurrence} type="date" value={toDateInputValue(localDoc.nextInvoiceDate)} onChange={(event) => setLocalDoc({ ...localDoc, nextInvoiceDate: fromDateInputValue(event.target.value) } as any)} className="h-8 text-xs" />

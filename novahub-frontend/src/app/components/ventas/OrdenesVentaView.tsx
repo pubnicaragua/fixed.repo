@@ -65,7 +65,7 @@ import { SalesCustomerActionButton } from './SalesCustomerActionButton';
 import { AppOrdersButton, AppOrderTrackingBlock } from './AppOrdersPanel';
 import { clearSalesEditorDraft, getSalesEditorDraftKey, readSalesEditorDraft, writeSalesEditorDraft } from '../../services/sales-draft-storage';
 import { getSalesOrderOriginBadge } from '../../utils/document-origin-badges';
-import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
+import { useLoggedInSellerId } from '../../hooks/useLoggedInSellerId';
 import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { TripCostBlock } from '../flota/TripCostBlock';
 import { referenceMatches } from '../flota/supplierReference';
@@ -144,6 +144,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
   const chargesOnlyAllowed = useEnabledTenantFeatures().has('SALES_DINICO_CASH_FORMS');
   const { exchangeRate: globalRate, displayCurrency, baseCurrency, displayMode, formatConvertedAmount, formatExplicitAmount, toBaseAmount, formatAmount } = useCurrency();
   const { user, canPerform } = useAuth();
+  const loggedInSellerId = useLoggedInSellerId();
   const hideSeller = useEnabledTenantFeatures().has('SALES_ORDER_HIDE_SELLER');
   const tenantKey = user?.tenantId || user?.clientTenantId || 'anonymous';
   const { themeConfig } = useTheme();
@@ -387,7 +388,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
       }
       if (toCash) {
         await salesOrdersService.convertToCash(orderForConversion.id, {
-          sellerEmployeeId: orderForConversion.sellerEmployeeId || getLoggedInSellerEmployeeId(user) || null,
+          sellerEmployeeId: orderForConversion.sellerEmployeeId || loggedInSellerId || null,
         }, globalThis.crypto?.randomUUID?.());
         toast.success('Orden aprobada, facturada y enviada a Caja', { id: invoiceToastId });
       } else {
@@ -750,7 +751,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
         try {
           if (!savedOrderId || savedOrderId.startsWith('local-')) throw new Error('No se pudo identificar la orden guardada.');
           await salesOrdersService.convertToCash(savedOrderId, {
-            sellerEmployeeId: localDoc.sellerEmployeeId || getLoggedInSellerEmployeeId(user) || null,
+            sellerEmployeeId: localDoc.sellerEmployeeId || loggedInSellerId || null,
           }, globalThis.crypto?.randomUUID?.());
         } catch (cashError: any) {
           clearSalesEditorDraft(salesDraftStorageKey);
@@ -1000,7 +1001,7 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
       id: `local-${Date.now()}`,
       number: '',
       customerId: '',
-      sellerEmployeeId: getLoggedInSellerEmployeeId(user) || undefined,
+      sellerEmployeeId: loggedInSellerId || undefined,
       date: now,
       _draftStartedAt: now,
       expectedDelivery: new Date(Date.now() + 7 * 86400000).toISOString(),
@@ -1233,7 +1234,8 @@ export function OrdenesVentaView({ data, summaryData, summaryLoading, summaryErr
                     placeholder="Seleccionar Cliente"
                   />
                 </div>
-                <div className="order-5"><SalesWarehouseSelect
+                <div className="order-5 empty:hidden"><SalesWarehouseSelect
+                  autoSelect={normalizeOrderStatus(localDoc?.status) === 'DRAFT'}
                   warehouses={warehouses}
                   testId="sales-order-warehouse"
                   value={localDoc?.warehouseId}

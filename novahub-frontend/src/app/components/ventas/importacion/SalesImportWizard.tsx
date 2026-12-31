@@ -422,7 +422,7 @@ function InvoiceImportDocumentCard({
                       <td className="p-2">{Number(sourceItem.discount || 0)}%</td>
                       <td className="p-2">{Number(item?.taxRate || 0)}%</td>
                       <td className="min-w-[190px] p-2">
-                        {isService ? "Servicio" : (
+                        {isService ? "Servicio" : selectedWarehouse && catalogOptions.warehouses.length === 1 ? selectedWarehouse.name : (
                           <Select value={selectedWarehouse?.id || (sourceItem.warehouseName ? missingWarehouseValue : "")} onValueChange={(value) => {
                             const option = catalogOptions.warehouses.find((warehouse) => warehouse.id === value);
                             if (option) onSourceUpdate(document.sourceRowNumber, { field: "warehouse", itemSourceRowNumber: sourceItem.sourceRowNumber, optionId: option.id, optionName: option.name });

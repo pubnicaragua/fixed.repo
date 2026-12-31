@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { Warehouse } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { getAvailableSalesStock as getProductStockForSalesWarehouse } from '../../utils/sales-stock';
+import { getOnlyWarehouseId } from '../../utils/single-warehouse';
 
 export { getProductStockForSalesWarehouse };
 
@@ -25,14 +27,33 @@ interface SalesWarehouseSelectProps {
   required?: boolean;
   helpText?: string;
   testId?: string;
+  /** Permite asignar la única bodega a un documento sin bodega (desactivar si ya no es editable). */
+  autoSelect?: boolean;
 }
 
 /** Selector común para documentos comerciales no-POS. */
-export function SalesWarehouseSelect({ warehouses = [], value, onChange, disabled = false, required = false, helpText = 'La salida y el stock se validan en esta bodega.', testId }: SalesWarehouseSelectProps) {
+export function SalesWarehouseSelect({ warehouses = [], value, onChange, disabled = false, required = false, helpText = 'La salida y el stock se validan en esta bodega.', testId, autoSelect = true }: SalesWarehouseSelectProps) {
   const selectedValue = value || '';
   const activeWarehouses = warehouses.filter((warehouse) => warehouse?.isActive !== false);
   const selectedWarehouseIsInactive = Boolean(selectedValue) && !activeWarehouses.some((warehouse) => warehouse.id === selectedValue);
   const selectValue = selectedWarehouseIsInactive ? '' : selectedValue;
+  const onlyWarehouseId = getOnlyWarehouseId(warehouses);
+  const shouldAutoSelect = autoSelect && !disabled && Boolean(onlyWarehouseId) && !selectedValue;
+  const autoSelectedRef = useRef(false);
+  useEffect(() => {
+    if (!shouldAutoSelect) {
+      autoSelectedRef.current = false;
+      return;
+    }
+    if (autoSelectedRef.current) return;
+    autoSelectedRef.current = true;
+    onChange(onlyWarehouseId);
+  }, [shouldAutoSelect, onlyWarehouseId, onChange]);
+
+  // Con una sola bodega no hay nada que elegir. Si el documento guarda otra, o quedó
+  // sin bodega y no se puede asignar sola, el selector sigue visible.
+  if (onlyWarehouseId && (selectedValue === onlyWarehouseId || (!selectedValue && (disabled || autoSelect)))) return null;
+
   return (
     <div className="min-w-0" data-testid={testId}>
       <p className="mb-1 flex items-center gap-1 text-[10px] text-muted-foreground">

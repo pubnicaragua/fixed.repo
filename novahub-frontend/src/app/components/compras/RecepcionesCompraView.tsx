@@ -59,6 +59,7 @@ import { LinkInvoiceDialog, PayInvoiceGroupDialog, ReceiptSelectionBar } from '.
 import { PaymentAccountingDialog } from './PaymentAccountingDialog';
 import { usePurchaseReference } from '../../hooks/usePurchaseReference';
 import { usePurchaseGeneralSettings } from '../../hooks/usePurchaseGeneralSettings';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 interface Props { data: PurchaseReceipt[]; summaryData?: PurchaseReceiptSummary; summaryLoading?: boolean; summaryError?: boolean; summarySearch?: string; loading: boolean; onRefresh: () => void; supplierCatalog?: Supplier[]; accountCatalog?: any[]; warehouseCatalog?: Warehouse[]; orderCatalog?: PurchaseOrder[]; productCatalog?: any[]; productCategories?: any[]; selectedBranchId?: string; pagination?: SalesPaginationControls; onSearchChange?: (value: string) => void; purchaseAlert?: PurchaseAlertDetail; targetId?: string | null; onClearTargetId?: () => void; }
 
@@ -2192,30 +2193,32 @@ export function RecepcionesCompraView({ data, summaryData, summaryLoading, summa
                         }}
                       />
                     </div>
-                    <div className="col-span-1 min-w-0 sm:col-span-2 xl:col-span-5">
-                      <div className="mb-1 flex items-center gap-2">
-                        <Label htmlFor={`receipt-item-warehouse-${idx}`} required className="text-[9px] font-black uppercase tracking-widest">Bodega destino</Label>
+                    <SingleWarehouseGate warehouses={warehouses} value={item.warehouseId} canAssign={canEditCurrent || canChangeReceivingDetails} onAssign={(warehouseId) => handleItemChange(idx, 'warehouseId', warehouseId)}>
+                      <div className="col-span-1 min-w-0 sm:col-span-2 xl:col-span-5">
+                        <div className="mb-1 flex items-center gap-2">
+                          <Label htmlFor={`receipt-item-warehouse-${idx}`} required className="text-[9px] font-black uppercase tracking-widest">Bodega destino</Label>
+                        </div>
+                        <Combobox
+                          id={`receipt-item-warehouse-${idx}`}
+                          required
+                          aria-invalid={warehouseValidationAttempted && missingWarehouse}
+                          aria-describedby={warehouseValidationAttempted && missingWarehouse ? `receipt-item-warehouse-${idx}-error` : undefined}
+                          disabled={!canEditCurrent && !canChangeReceivingDetails}
+                          options={warehouses
+                            .filter((w) => (w as any)?.isActive !== false)
+                            .map((w) => ({
+                              label: w.name,
+                              value: w.id,
+                              description: w.code ? `[${w.code}] ${w.location || ''}` : (w.location || ''),
+                            }))}
+                          value={item.warehouseId || ''}
+                          onChange={(val) => handleItemChange(idx, 'warehouseId', val)}
+                          className={warehouseValidationAttempted && missingWarehouse ? 'border-2 border-destructive bg-destructive/5 text-destructive shadow-sm' : ''}
+                          placeholder="Seleccionar bodega destino"
+                        />
+                        {warehouseValidationAttempted && missingWarehouse && <p id={`receipt-item-warehouse-${idx}-error`} role="alert" className="mt-1 text-[10px] text-destructive">Selecciona la bodega donde ingresará este producto.</p>}
                       </div>
-                      <Combobox
-                        id={`receipt-item-warehouse-${idx}`}
-                        required
-                        aria-invalid={warehouseValidationAttempted && missingWarehouse}
-                        aria-describedby={warehouseValidationAttempted && missingWarehouse ? `receipt-item-warehouse-${idx}-error` : undefined}
-                        disabled={!canEditCurrent && !canChangeReceivingDetails}
-                        options={warehouses
-                          .filter((w) => (w as any)?.isActive !== false)
-                          .map((w) => ({
-                            label: w.name,
-                            value: w.id,
-                            description: w.code ? `[${w.code}] ${w.location || ''}` : (w.location || ''),
-                          }))}
-                        value={item.warehouseId || ''}
-                        onChange={(val) => handleItemChange(idx, 'warehouseId', val)}
-                        className={warehouseValidationAttempted && missingWarehouse ? 'border-2 border-destructive bg-destructive/5 text-destructive shadow-sm' : ''}
-                        placeholder="Seleccionar bodega destino"
-                      />
-                      {warehouseValidationAttempted && missingWarehouse && <p id={`receipt-item-warehouse-${idx}-error`} role="alert" className="mt-1 text-[10px] text-destructive">Selecciona la bodega donde ingresará este producto.</p>}
-                    </div>
+                    </SingleWarehouseGate>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-end">
                     <div className="flex min-w-0 items-start gap-2 sm:ml-2">

@@ -78,6 +78,7 @@ import { getCurrencyDecimalPlaces } from '../../utils/currency';
 import { fetchAllReportPages } from '../../hooks/useTenantQuery';
 import { firstReadable } from '../../utils/displayText';
 import { DEFAULT_EXCHANGE_RATE } from '../../utils/currency';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 import { roundDecimal } from '../../utils/currency';
 import { normalizePurchaseOrderQuantity } from '../../utils/purchaseOrderQuantity';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
@@ -3194,25 +3195,27 @@ export function OrdenesCompraView({ data, summarySearch, loading, onRefresh, sup
                   />
                   </div>
                 </div>
-                <div>
-                  <p className="text-[10px] text-foreground mb-1">Bodega destino *</p>
-                  <div data-testid="purchase-order-warehouse">
-                  <Combobox
-                    disabled={isNew ? !canPerform('PURCHASES_ORDERS', 'create') : !canPerform('PURCHASES_ORDERS', 'edit')}
-                    options={availableWarehouseCatalog
-                      .filter((warehouse: any) => warehouse?.isActive !== false && (!selectedBranchId || warehouse.clientTenantId === selectedBranchId))
-                      .map((warehouse: any) => ({
-                        label: warehouse.name,
-                        value: warehouse.id,
-                        description: warehouse.location || 'Bodega operativa',
-                      }))}
-                    value={localDoc.warehouseId || ''}
-                    onChange={(value) => setLocalDoc({ ...localDoc, warehouseId: value })}
-                    placeholder="Seleccionar bodega destino"
-                  />
+                <SingleWarehouseGate warehouses={availableWarehouseCatalog.filter((warehouse: any) => !selectedBranchId || warehouse.clientTenantId === selectedBranchId)} value={localDoc.warehouseId} canAssign={isNew ? canPerform('PURCHASES_ORDERS', 'create') : canPerform('PURCHASES_ORDERS', 'edit')} onAssign={(warehouseId) => setLocalDoc((current: any) => current ? { ...current, warehouseId } : current)}>
+                  <div>
+                    <p className="text-[10px] text-foreground mb-1">Bodega destino *</p>
+                    <div data-testid="purchase-order-warehouse">
+                    <Combobox
+                      disabled={isNew ? !canPerform('PURCHASES_ORDERS', 'create') : !canPerform('PURCHASES_ORDERS', 'edit')}
+                      options={availableWarehouseCatalog
+                        .filter((warehouse: any) => warehouse?.isActive !== false && (!selectedBranchId || warehouse.clientTenantId === selectedBranchId))
+                        .map((warehouse: any) => ({
+                          label: warehouse.name,
+                          value: warehouse.id,
+                          description: warehouse.location || 'Bodega operativa',
+                        }))}
+                      value={localDoc.warehouseId || ''}
+                      onChange={(value) => setLocalDoc({ ...localDoc, warehouseId: value })}
+                      placeholder="Seleccionar bodega destino"
+                    />
+                    </div>
+                    <p className="mt-1 text-[10px] text-muted-foreground">Solo bodegas activas de la sucursal seleccionada.</p>
                   </div>
-                  <p className="mt-1 text-[10px] text-muted-foreground">Solo bodegas activas de la sucursal seleccionada.</p>
-                </div>
+                </SingleWarehouseGate>
                 <div>
                   <p className="text-[10px] text-foreground mb-1">Fecha Emisión</p>
                   <Input 

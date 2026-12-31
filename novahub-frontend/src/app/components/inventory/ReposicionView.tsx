@@ -18,6 +18,7 @@ import { useCurrency } from '../../contexts/CurrencyContext';
 import { useTenantQuery } from '../../hooks/useTenantQuery';
 import { inventoryService, type ReplenishmentRow, type ReplenishmentUrgency } from '../../services/inventario.service';
 import { purchaseOrdersService } from '../../services/compras.service';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 interface Props {
   warehouses: Array<{ id: string; name: string }>;
@@ -192,13 +193,15 @@ export function ReposicionView({ warehouses }: Props) {
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground/60" aria-hidden />
               <Input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Buscar producto o código" className="h-10 pl-9" aria-label="Buscar producto o código" />
             </div>
-            <div className="space-y-1">
-              <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Bodega</Label>
-              <select value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setPage(1); }} className="h-10 rounded-md border border-input bg-background px-2 text-sm" aria-label="Filtrar por bodega">
-                <option value="">Todas</option>
-                {warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
-              </select>
-            </div>
+            <SingleWarehouseGate isFilter warehouses={warehouses} value={warehouseId}>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Bodega</Label>
+                <select value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setPage(1); }} className="h-10 rounded-md border border-input bg-background px-2 text-sm" aria-label="Filtrar por bodega">
+                  <option value="">Todas</option>
+                  {warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
+                </select>
+              </div>
+            </SingleWarehouseGate>
             <label className="flex h-10 items-center gap-2 text-xs font-semibold">
               <Checkbox checked={onlyActionable} onCheckedChange={(checked) => { setOnlyActionable(checked === true); setPage(1); }} aria-label="Mostrar solo lo que conviene comprar" />
               Solo lo que conviene comprar

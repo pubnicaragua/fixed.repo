@@ -91,7 +91,7 @@ import { getCustomerFavorAmount, getMaximumCustomerFavorToApply } from '../../ut
 import { allocatePaymentLinesToBalance, cashCoversPaymentChange, getPaymentChangeBase, getPaymentLinesDocumentAmount, getPaymentTotalBaseForSettlement, roundPaymentAmount } from '../../utils/paymentSettlement';
 import { splitFavorSurplus } from '../../utils/customerFavor';
 import { CustomerFavorPanel, useCustomerFavorSurplus } from './CustomerFavorPanel';
-import { getLoggedInSellerEmployeeId } from '../../utils/salesSeller';
+import { useLoggedInSellerId } from '../../hooks/useLoggedInSellerId';
 import { formatCustomerPhoneForDisplay } from '../../utils/customer-data';
 import { VoiceSaleComposer } from './VoiceSaleComposer';
 import { SalesImportWizard } from './importacion/SalesImportWizard';
@@ -474,7 +474,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
   const salesAccountingRequired = salesIntegrationQuery.data?.accountingRequired ?? true;
   const salesFinanceEnabled = salesIntegrationQuery.data?.financeEnabled ?? true;
   const voiceDictationEnabled = salesGeneralSettingsQuery.data?.voiceDictationEnabled === true;
-  const loggedInSellerId = getLoggedInSellerEmployeeId(user);
+  const loggedInSellerId = useLoggedInSellerId();
   const canCreatePosInvoice = canPerform('RETAIL_POS', 'create');
   const canImportPosInvoices = canPerform('RETAIL_POS', 'read') && canPerform('RETAIL_POS', 'import');
   const canViewPosOtherLocations = canPerform('RETAIL_POS', 'viewOtherLocations');
@@ -2065,6 +2065,10 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
     () => warehouseOptions.filter((warehouse) => warehouse.canOperate),
     [warehouseOptions],
   );
+  // Con una sola bodega operativa no se muestran selectores: queda elegida sola.
+  const onlyWarehouseId = directWarehouseOptions.length === 1 ? directWarehouseOptions[0].id : '';
+  const hideWarehouseSelect = Boolean(onlyWarehouseId) && selectedWarehouseId === onlyWarehouseId;
+  if (onlyWarehouseId && selectedWarehouseId !== onlyWarehouseId) setSelectedWarehouseId(onlyWarehouseId);
 
   const changeCartItemWarehouse = (item: CartItem, warehouseId: string) => {
     const nextWarehouseId = warehouseId || undefined;
@@ -2663,7 +2667,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                   )}
                   </span>
                 </h3>
-                <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
+                <div className={cn('grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2', hideWarehouseSelect ? 'lg:grid-cols-4' : 'lg:grid-cols-5')}>
                   <div className="min-w-0 space-y-3" data-tour="pos-register">
                     <Label className="block text-[10px] font-black uppercase leading-4 tracking-widest text-muted-foreground">Caja Operativa</Label>
                     <Select value={selectedRegisterId} onValueChange={handleRegisterChange}>
@@ -2679,28 +2683,30 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="min-w-0 space-y-3" data-tour="pos-warehouse">
-                    <Label className="block text-[10px] font-black uppercase leading-4 tracking-widest text-muted-foreground">Bodega de salida</Label>
-                    <div className="relative">
-                      <Store className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-primary" />
-                      <Select
-                        value={selectedWarehouseId}
-                        onValueChange={(value) => setSelectedWarehouseId(value)}
-                        disabled={isRegisterDisabled || directWarehouseOptions.length === 0}
-                      >
-                        <SelectTrigger className="!h-11 w-full min-w-0 rounded-xl border-primary/20 bg-primary/[0.04] pl-10 pr-3 shadow-sm">
-                          <SelectValue placeholder={directWarehouseOptions.length > 0 ? 'Seleccionar bodega' : 'Sin bodegas operativas'} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {directWarehouseOptions.map((warehouse) => (
-                            <SelectItem key={warehouse.id} value={warehouse.id}>
-                              <span className="truncate font-semibold">{warehouse.name}</span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                  {!hideWarehouseSelect && (
+                    <div className="min-w-0 space-y-3" data-tour="pos-warehouse">
+                      <Label className="block text-[10px] font-black uppercase leading-4 tracking-widest text-muted-foreground">Bodega de salida</Label>
+                      <div className="relative">
+                        <Store className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-primary" />
+                        <Select
+                          value={selectedWarehouseId}
+                          onValueChange={(value) => setSelectedWarehouseId(value)}
+                          disabled={isRegisterDisabled || directWarehouseOptions.length === 0}
+                        >
+                          <SelectTrigger className="!h-11 w-full min-w-0 rounded-xl border-primary/20 bg-primary/[0.04] pl-10 pr-3 shadow-sm">
+                            <SelectValue placeholder={directWarehouseOptions.length > 0 ? 'Seleccionar bodega' : 'Sin bodegas operativas'} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {directWarehouseOptions.map((warehouse) => (
+                              <SelectItem key={warehouse.id} value={warehouse.id}>
+                                <span className="truncate font-semibold">{warehouse.name}</span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
-                  </div>
+                  )}
                   <div className="min-w-0 space-y-3" data-tour="pos-customer">
                     <Label className="block text-[10px] font-black uppercase leading-4 tracking-widest text-muted-foreground">Cliente / Empresa</Label>
                     <Combobox
@@ -3204,7 +3210,9 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
 
                           <div className="my-4 border-t border-border/50" />
 
-                          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(12rem,1.25fr)_minmax(12rem,1.25fr)_minmax(5rem,0.55fr)_minmax(6rem,0.65fr)_minmax(5.5rem,0.6fr)_minmax(7rem,0.8fr)_minmax(7rem,0.8fr)]">
+                          <div className={cn('grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3', onlyWarehouseId && (product?.itemType === 'SERVICE' || item.warehouseId === onlyWarehouseId)
+                            ? 'xl:grid-cols-[minmax(12rem,1.25fr)_minmax(5rem,0.55fr)_minmax(6rem,0.65fr)_minmax(5.5rem,0.6fr)_minmax(7rem,0.8fr)_minmax(7rem,0.8fr)]'
+                            : 'xl:grid-cols-[minmax(12rem,1.25fr)_minmax(12rem,1.25fr)_minmax(5rem,0.55fr)_minmax(6rem,0.65fr)_minmax(5.5rem,0.6fr)_minmax(7rem,0.8fr)_minmax(7rem,0.8fr)]')}>
                             <div className="min-w-0">
                               <SalesLinePriceListSelect
                                 lockToCustomerList
@@ -3231,17 +3239,19 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
                               {item.priceMissing && <PriceMissingBadge className="mt-1" />}
                             </div>
 
-                            <div className="min-w-0 space-y-1.5">
-                              <Label className="block text-[10px] font-black uppercase leading-4 tracking-widest text-muted-foreground">Bodega de salida</Label>
-                              {product?.itemType === 'SERVICE' ? (
-                                <span className="flex min-h-9 items-center text-xs text-muted-foreground">No aplica para servicios</span>
-                              ) : (
-                                <Select value={item.warehouseId || ''} onValueChange={(value) => changeCartItemWarehouse(item, value)} disabled={isRegisterDisabled || directWarehouseOptions.length === 0}>
-                                  <SelectTrigger className="h-9 w-full min-w-0 rounded-lg text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
-                                  <SelectContent>{directWarehouseOptions.map((warehouse) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}</SelectContent>
-                                </Select>
-                              )}
-                            </div>
+                            {!(onlyWarehouseId && (product?.itemType === 'SERVICE' || item.warehouseId === onlyWarehouseId)) && (
+                              <div className="min-w-0 space-y-1.5">
+                                <Label className="block text-[10px] font-black uppercase leading-4 tracking-widest text-muted-foreground">Bodega de salida</Label>
+                                {product?.itemType === 'SERVICE' ? (
+                                  <span className="flex min-h-9 items-center text-xs text-muted-foreground">No aplica para servicios</span>
+                                ) : (
+                                  <Select value={item.warehouseId || ''} onValueChange={(value) => changeCartItemWarehouse(item, value)} disabled={isRegisterDisabled || directWarehouseOptions.length === 0}>
+                                    <SelectTrigger className="h-9 w-full min-w-0 rounded-lg text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
+                                    <SelectContent>{directWarehouseOptions.map((warehouse) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}</SelectContent>
+                                  </Select>
+                                )}
+                              </div>
+                            )}
 
                             <div className="min-w-0 space-y-1.5">
                               <Label className="block text-[10px] font-black uppercase leading-4 tracking-widest text-muted-foreground">IVA</Label>

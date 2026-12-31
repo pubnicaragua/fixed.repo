@@ -68,6 +68,7 @@ import { ExportMenu } from '../ui/ExportMenu';
 import { buildDatedDownloadFileName } from '../../utils/exportFileNames';
 import { ServicePriceListsDialog } from './ServicePriceListsDialog';
 import { formatCurrencyAmount, formatQuantityNumber, getCurrencyDecimalPlaces } from '../../utils/currency';
+import { SingleWarehouseGate } from '../ui/SingleWarehouseGate';
 
 const WAREHOUSE_TYPES = [
   { value: 'MAIN', label: 'Principal' },
@@ -572,7 +573,7 @@ const ProductImportPreviewRow = memo(function ProductImportPreviewRow({
         <TableCell className="p-1"><Input type="number" min={0} showStepper value={row.initialStock ?? ''} onChange={(event) => onRowUpdate(index, 'initialStock', Number(event.target.value) || 0)} aria-label="Stock inicial" title="Edita el stock inicial antes de confirmar la importación" className="h-8 text-right text-xs" /></TableCell>
         <TableCell className="p-1"><Input type="number" min={0} showStepper value={row.minStock} onChange={(event) => onRowUpdate(index, 'minStock', Number(event.target.value) || 0)} className="h-8 text-right text-xs" /></TableCell>
         <TableCell className="p-1">
-          {warehouseExists ? (
+          {warehouseOptions.length === 1 && row.warehouse && warehouseExists ? <span className="block break-words text-xs">{row.warehouse}</span> : warehouseExists ? (
             <Select value={row.warehouse || '__none__'} onValueChange={(value) => onRowUpdate(index, 'warehouse', value === '__none__' ? '' : value)}>
               <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
               <SelectContent><SelectItem value="__none__">Sin bodega</SelectItem>{warehouseOptions.length === 0 && <SelectItem value="__no_warehouses__" disabled>No hay bodegas</SelectItem>}{warehouseOptions.map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.name}>{warehouse.name}</SelectItem>)}</SelectContent>
@@ -855,15 +856,17 @@ function ImportPreviewPage({
           <ImportPreviewField label="Stock inicial"><Input type="number" min={0} showStepper value={row.initialStock ?? ''} onChange={(event) => onRowUpdate(index, 'initialStock', Number(event.target.value) || 0)} className={`${importPreviewFieldClass} text-right`} disabled={importing} /></ImportPreviewField>
           <ImportPreviewField label="Stock mínimo"><Input type="number" min={0} showStepper value={row.minStock} onChange={(event) => onRowUpdate(index, 'minStock', Number(event.target.value) || 0)} className={`${importPreviewFieldClass} text-right`} disabled={importing} /></ImportPreviewField>
             <ImportPreviewField label="Bodega" className="sm:col-span-2">
-              <Select value={warehouseExists ? (row.warehouse || '__none__') : '__invalid__'} onValueChange={(value) => onRowUpdate(index, 'warehouse', value === '__none__' || value === '__invalid__' ? '' : value)} disabled={importing}>
-                <SelectTrigger className={`${importPreviewFieldClass} ${warehouseExists ? '' : 'border-warning/60 text-warning'}`}><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
-                <SelectContent>
-                  {!warehouseExists && <SelectItem value="__invalid__" disabled>{row.warehouse ? `No existe: ${row.warehouse}` : 'Bodega requerida'}</SelectItem>}
-                  {warehouseExists && <SelectItem value="__none__">Sin bodega</SelectItem>}
-                  {warehouseOptions.length === 0 && <SelectItem value="__no_warehouses__" disabled>No hay bodegas activas</SelectItem>}
-                  {warehouseOptions.map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.name}>{warehouse.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              {warehouseOptions.length === 1 && row.warehouse && warehouseExists ? <span className="block break-words text-xs">{row.warehouse}</span> : (
+                <Select value={warehouseExists ? (row.warehouse || '__none__') : '__invalid__'} onValueChange={(value) => onRowUpdate(index, 'warehouse', value === '__none__' || value === '__invalid__' ? '' : value)} disabled={importing}>
+                  <SelectTrigger className={`${importPreviewFieldClass} ${warehouseExists ? '' : 'border-warning/60 text-warning'}`}><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
+                  <SelectContent>
+                    {!warehouseExists && <SelectItem value="__invalid__" disabled>{row.warehouse ? `No existe: ${row.warehouse}` : 'Bodega requerida'}</SelectItem>}
+                    {warehouseExists && <SelectItem value="__none__">Sin bodega</SelectItem>}
+                    {warehouseOptions.length === 0 && <SelectItem value="__no_warehouses__" disabled>No hay bodegas activas</SelectItem>}
+                    {warehouseOptions.map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.name}>{warehouse.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
             </ImportPreviewField>
           </>}
           <ImportPreviewField label="Imagen" className="sm:col-span-2"><div className="flex min-h-9 items-center gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 text-xs"><span className="shrink-0">{row._imageStatus === 'matched' ? <ImageIcon className="size-4 text-success" /> : <ImageOff className="size-4 text-muted-foreground" />}</span><span className="min-w-0 break-words text-muted-foreground">{row._imageStatus === 'matched' ? 'Imagen vinculada' : row._imageStatus === 'missing' ? 'No se encontró imagen para este SKU' : 'Sin archivo de imágenes'}</span></div></ImportPreviewField>
@@ -1020,14 +1023,16 @@ function ImportPreviewPage({
                   <span className="truncate font-mono text-xs">{stockRow.productCode || '—'}</span>
                   <span className="min-w-0 font-mono text-xs font-semibold"><span className="block truncate">{stockRow.variantSku || '—'}</span>{(stockRow.lotNumber || stockRow.expirationDate) && <span className="block truncate text-[10px] font-normal text-muted-foreground" title={`Lote ${stockRow.lotNumber || '—'}`}>Lote {stockRow.lotNumber || '—'}</span>}{stockRow.expirationDate && <span className="block text-[10px] font-normal text-muted-foreground">Vence {stockRow.expirationDate}</span>}</span>
                   <span className="text-right text-xs tabular-nums">{formatInventoryQuantity(stockRow.quantity || 0)}</span>
-                  <Select value={selectValue} onValueChange={(value) => onStockWarehouseUpdate(stockIndex, value)} disabled={importing}>
-                    <SelectTrigger className={`h-8 min-w-0 text-xs ${warehouseExists ? '' : 'border-warning/60 text-warning'}`}><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
-                    <SelectContent>
-                      {!warehouseExists && <SelectItem value="__invalid__" disabled>{warehouse ? `No existe: ${warehouse}` : 'Bodega requerida'}</SelectItem>}
-                      {warehouseOptions.length === 0 && <SelectItem value="__no_warehouses__" disabled>No hay bodegas activas</SelectItem>}
-                      {warehouseOptions.map((option: any) => <SelectItem key={option.id} value={option.name}>{option.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  {warehouseOptions.length === 1 && warehouseExists ? <span className="block break-words text-xs">{warehouse}</span> : (
+                    <Select value={selectValue} onValueChange={(value) => onStockWarehouseUpdate(stockIndex, value)} disabled={importing}>
+                      <SelectTrigger className={`h-8 min-w-0 text-xs ${warehouseExists ? '' : 'border-warning/60 text-warning'}`}><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
+                      <SelectContent>
+                        {!warehouseExists && <SelectItem value="__invalid__" disabled>{warehouse ? `No existe: ${warehouse}` : 'Bodega requerida'}</SelectItem>}
+                        {warehouseOptions.length === 0 && <SelectItem value="__no_warehouses__" disabled>No hay bodegas activas</SelectItem>}
+                        {warehouseOptions.map((option: any) => <SelectItem key={option.id} value={option.name}>{option.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  )}
                   <span className={`text-[10px] font-semibold ${warehouseExists ? 'text-success' : 'text-destructive'}`}>{warehouseExists ? 'Correcta' : 'Rechazada'}</span>
                 </div>;
               })}
@@ -2988,20 +2993,22 @@ export function ProductosView({ products, summaryProducts, summaryProductsLoaded
               <div className="space-y-1.5 min-w-0">
                 {allocations.map((alloc) => (
                   <div key={alloc.id} className="h-8 flex items-center">
-                    <Select
-                      value={alloc.warehouseId || ''}
-                      onValueChange={(v) => updateInitialAllocation(product.id, alloc.id, { warehouseId: v })}
-                      disabled={isSaving}
-                    >
-                      <SelectTrigger className="h-8 w-full min-w-0 bg-muted/30 text-xs px-2 truncate [&>span]:truncate">
-                        <SelectValue placeholder="Bodega..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {warehouses.map((w: any) => (
-                          <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <SingleWarehouseGate showName warehouses={warehouses} value={alloc.warehouseId} canAssign={!isSaving} onAssign={(warehouseId) => updateInitialAllocation(product.id, alloc.id, { warehouseId })}>
+                      <Select
+                        value={alloc.warehouseId || ''}
+                        onValueChange={(v) => updateInitialAllocation(product.id, alloc.id, { warehouseId: v })}
+                        disabled={isSaving}
+                      >
+                        <SelectTrigger className="h-8 w-full min-w-0 bg-muted/30 text-xs px-2 truncate [&>span]:truncate">
+                          <SelectValue placeholder="Bodega..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {warehouses.map((w: any) => (
+                            <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </SingleWarehouseGate>
                   </div>
                         ))}
               </div>
@@ -4380,15 +4387,17 @@ export function ProductosView({ products, summaryProducts, summaryProductsLoaded
           )}
 
           {!isServiceView && (
-            <MultiSelectFilter
-              label="Bodegas"
-              placeholder="Buscar bodegas..."
-              searchable
-              options={displayWarehouseOptions.map((w: any) => ({ value: w.id, label: w.name }))}
-              selected={warehouseFilters}
-              onChange={(value) => { setWarehouseFilters(value); onWarehouseChange?.(value); }}
-              className="h-10 min-w-[8.5rem] rounded-xl border-border/50 bg-background/50 px-3 text-xs font-bold uppercase tracking-widest"
-            />
+            <SingleWarehouseGate isFilter warehouses={displayWarehouseOptions} value={warehouseFilters.join(',')}>
+              <MultiSelectFilter
+                label="Bodegas"
+                placeholder="Buscar bodegas..."
+                searchable
+                options={displayWarehouseOptions.map((w: any) => ({ value: w.id, label: w.name }))}
+                selected={warehouseFilters}
+                onChange={(value) => { setWarehouseFilters(value); onWarehouseChange?.(value); }}
+                className="h-10 min-w-[8.5rem] rounded-xl border-border/50 bg-background/50 px-3 text-xs font-bold uppercase tracking-widest"
+              />
+            </SingleWarehouseGate>
           )}
 
           {!isServiceView && (
@@ -5610,6 +5619,7 @@ export function ProductosView({ products, summaryProducts, summaryProductsLoaded
                                 {Array.isArray(row._stockRows) && row._stockRows.length > 0 && row.warehouse !== 'Varias bodegas' ? (() => {
                                   const warehouseExists = importWarehouseByName.has(String(row.warehouse || '').trim().toLowerCase());
                                   const selectValue = warehouseExists ? row.warehouse : '__invalid__';
+                                  if (importWarehouseOptions.length === 1 && warehouseExists) return <span className="block break-words text-xs">{row.warehouse}</span>;
                                   return <Select value={selectValue || '__none__'} onValueChange={(value) => handleImportRowUpdate(i, 'warehouse', value === '__none__' || value === '__invalid__' ? '' : value)}>
                                     <SelectTrigger className={`h-8 text-xs ${!warehouseExists ? 'border-warning/60 text-warning' : ''}`} title="Aplica la bodega seleccionada a las filas de inventario de este producto"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger>
                                     <SelectContent>
@@ -5637,7 +5647,7 @@ export function ProductosView({ products, summaryProducts, summaryProductsLoaded
                               <Input type="number" min={0} showStepper value={row.minStock} onChange={(e) => handleImportRowUpdate(i, 'minStock', Number(e.target.value) || 0)} className="h-8 pr-9 text-xs text-right" />
                               </TableCell>
                               <TableCell className="p-1 text-center">
-                                {!row.warehouse || importWarehouseByName.has(String(row.warehouse || '').trim().toLowerCase()) ? (
+                                {importWarehouseOptions.length === 1 && row.warehouse && importWarehouseByName.has(String(row.warehouse).trim().toLowerCase()) ? <span className="block break-words text-xs">{row.warehouse}</span> : !row.warehouse || importWarehouseByName.has(String(row.warehouse || '').trim().toLowerCase()) ? (
                                   <Select value={row.warehouse || '__none__'} onValueChange={(value) => handleImportRowUpdate(i, 'warehouse', value === '__none__' ? '' : value)}><SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Seleccionar bodega" /></SelectTrigger><SelectContent><SelectItem value="__none__">Sin bodega</SelectItem>{importWarehouseOptions.length === 0 && <SelectItem value="__no_warehouses__" disabled>No hay bodegas</SelectItem>}{importWarehouseOptions.map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.name}>{warehouse.name}</SelectItem>)}</SelectContent></Select>
                                 ) : (
                                   <div className="flex items-center gap-1">
@@ -5883,18 +5893,20 @@ export function ProductosView({ products, summaryProducts, summaryProductsLoaded
                   <Select value="" disabled><SelectTrigger className="h-9"><SelectValue placeholder="Cargando configuración de la sucursal..." /></SelectTrigger></Select>
                 </div>
               )}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold">Bodega destino *</label>
-                <Select value={solicitudWarehouseId} onValueChange={setSolicitudWarehouseId} disabled={solicitudCreating}>
-                  <SelectTrigger className="h-9"><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
-                  <SelectContent>
-                    {warehouses.length === 0 && <SelectItem value="__none__" disabled>No hay bodegas registradas</SelectItem>}
-                    {warehouses.map((w: any) => (
-                      <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <SingleWarehouseGate warehouses={warehouses} value={solicitudWarehouseId} onAssign={setSolicitudWarehouseId}>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold">Bodega destino *</label>
+                  <Select value={solicitudWarehouseId} onValueChange={setSolicitudWarehouseId} disabled={solicitudCreating}>
+                    <SelectTrigger className="h-9"><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                    <SelectContent>
+                      {warehouses.length === 0 && <SelectItem value="__none__" disabled>No hay bodegas registradas</SelectItem>}
+                      {warehouses.map((w: any) => (
+                        <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </SingleWarehouseGate>
               {solicitudFuelTrace && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold" htmlFor="request-supplier-order-code">Pedido del proveedor Nº</label>
@@ -5963,16 +5975,18 @@ export function ProductosView({ products, summaryProducts, summaryProductsLoaded
                   </SelectContent>
                 </Select>}
               </div>
-              {!solicitudOnlySelected && <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Filtrar stock por bodega</label>
-                <Select value={solicitudWarehouseFilter} onValueChange={setSolicitudWarehouseFilter} disabled={solicitudCreating}>
-                  <SelectTrigger className="h-8 w-full bg-background text-xs sm:w-72"><SelectValue placeholder="Todas las bodegas" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">Todas las bodegas</SelectItem>
-                    {warehouses.map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>}
+              <SingleWarehouseGate isFilter warehouses={warehouses} value={solicitudWarehouseFilter === 'ALL' ? '' : solicitudWarehouseFilter}>
+                {!solicitudOnlySelected && <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Filtrar stock por bodega</label>
+                  <Select value={solicitudWarehouseFilter} onValueChange={setSolicitudWarehouseFilter} disabled={solicitudCreating}>
+                    <SelectTrigger className="h-8 w-full bg-background text-xs sm:w-72"><SelectValue placeholder="Todas las bodegas" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">Todas las bodegas</SelectItem>
+                      {warehouses.map((warehouse: any) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>}
+              </SingleWarehouseGate>
               <div className="max-h-[min(42vh,28rem)] max-w-full overflow-x-hidden overflow-y-auto rounded-xl border border-border/60 bg-background/70">
                 {solicitudCatalogLoading ? (
                   <div className="flex items-center justify-center gap-2 px-3 py-8 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Cargando productos...</div>

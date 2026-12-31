@@ -8,6 +8,14 @@ export interface SalesSeller {
   phone?: string | null;
   isActive: boolean;
   incentiveMode?: 'BOTH' | 'COMMISSIONS_ONLY' | 'BONUSES_ONLY';
+  userId?: string | null;
+  user?: SalesSellerUser | null;
+}
+
+export interface SalesSellerUser {
+  id: string;
+  name: string;
+  email: string;
 }
 
 export interface SalesSellerGoal {
@@ -124,8 +132,10 @@ export interface SalesSellerCommissionRule {
 export const salesSellersService = {
   list: (search?: string, signal?: AbortSignal) => api.get<{ data: SalesSeller[] }>('/sales/sellers', { params: { search }, signal }),
   listSales: (sellerId: string, from?: string, to?: string, signal?: AbortSignal) => api.get<SalesSellerSale[]>(`/sales/sellers/${sellerId}/sales`, { params: { from, to }, signal }),
-  create: (data: Pick<SalesSeller, 'name'> & Partial<Pick<SalesSeller, 'email' | 'phone'>>) => api.post<SalesSeller>('/sales/sellers', data),
-  update: (id: string, data: Partial<Pick<SalesSeller, 'code' | 'name' | 'email' | 'phone' | 'isActive' | 'incentiveMode'>>) => api.patch<SalesSeller>(`/sales/sellers/${id}`, data),
+  getLinked: (signal?: AbortSignal) => api.get<{ sellerId: string | null }>('/sales/sellers/me', { signal }),
+  listLinkableUsers: (signal?: AbortSignal) => api.get<SalesSellerUser[]>('/sales/sellers/linkable-users', { signal }),
+  create: (data: Pick<SalesSeller, 'name'> & Partial<Pick<SalesSeller, 'email' | 'phone' | 'userId'>>) => api.post<SalesSeller>('/sales/sellers', data),
+  update: (id: string, data: Partial<Pick<SalesSeller, 'code' | 'name' | 'email' | 'phone' | 'isActive' | 'incentiveMode' | 'userId'>>) => api.patch<SalesSeller>(`/sales/sellers/${id}`, data),
   getCommissionConfiguration: (signal?: AbortSignal) => api.get<any>('/sales/sellers/commission-configuration', { signal }),
   saveCommissionPlan: (data: { scope: 'GLOBAL' | 'SELLER'; sellerId?: string | null; currency: string; calculationBasis: 'PER_SALE' | 'MONTHLY_TOTAL'; rules: SalesSellerCommissionRule[] }) => api.put<any>('/sales/sellers/commission-configuration', data),
   resetCommissionPlan: (sellerId?: string) => sellerId ? api.delete(`/sales/sellers/${sellerId}/commission-configuration`) : api.delete('/sales/sellers/commission-configuration/global'),
