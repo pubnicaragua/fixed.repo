@@ -30,6 +30,8 @@ interface PdfDownloadButtonProps {
   disabled?: boolean;
   size?: 'default' | 'sm' | 'lg';
   includeRoll?: boolean;
+  /** Para reportes anchos que no tienen sentido en papel de rollo. */
+  hideRoll?: boolean;
   includePageSizes?: boolean;
   hasImages?: boolean;
   imagesCount?: number;
@@ -50,11 +52,11 @@ interface PdfDownloadButtonProps {
 }
 
 /** Menú único para previsualizar una transacción sin ofrecer reportes de la tabla. */
-export function PdfDownloadButton({ onDownload, onExcel, className, disabled = false, size = 'sm', hasImages = false, imagesCount = 0, label = 'Descargar', action = 'download', scopeSelector, filterSelector, ariaLabel, asSubmenu = false }: PdfDownloadButtonProps) {
+export function PdfDownloadButton({ onDownload, onExcel, className, disabled = false, size = 'sm', hasImages = false, imagesCount = 0, label = 'Descargar', action = 'download', scopeSelector, filterSelector, ariaLabel, asSubmenu = false, hideRoll = false }: PdfDownloadButtonProps) {
   const [scope, setScope] = useState<PdfExportScope>(scopeSelector?.defaultScope || 'page');
   const [filter, setFilter] = useState(filterSelector?.defaultValue || filterSelector?.options[0]?.value || '');
   const [includeAttachedImages, setIncludeAttachedImages] = useState(true);
-  const rollOptions = PDF_DOWNLOAD_OPTIONS.filter((option) => option.group === 'roll');
+  const rollOptions = hideRoll ? [] : PDF_DOWNLOAD_OPTIONS.filter((option) => option.group === 'roll');
   const pageSizeOptions = PDF_DOWNLOAD_OPTIONS.filter((option) => option.group === 'standard');
 
   const triggerDownload = (format: PdfPaperFormat) => {

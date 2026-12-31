@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   Calculator, Plus, Trash2, Loader2, Receipt, Search,
   CreditCard, Clock, CircleHelp, ShoppingCart, List, LayoutGrid,
-  AlertCircle, Bluetooth, Coins, Settings2, Store, MapPin, BellRing, RefreshCw, CheckCircle2, Ban, Download, FileText, Upload, ArrowLeftRight,
+  AlertCircle, Bluetooth, Coins, Settings2, Store, MapPin, BellRing, RefreshCw, CheckCircle2, Ban, Download, Upload, ArrowLeftRight,
 } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { useDirectCancellation } from './useDirectCancellation';
@@ -30,7 +30,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '../ui/utils';
 import { buildSalesPdfFileName } from '../../utils/exportFileNames';
 import { customerMatchesSearch, getCustomerDisplayName, getCustomerPickerDescription } from '../../utils/customer-display';
-import { formatCivilDateTime, formatDateOnly } from '../../utils/dateFormat';
+import { formatCivilDateTime } from '../../utils/dateFormat';
 import {
   cajaService,
   type CashRegister,
@@ -63,17 +63,14 @@ import { Skeleton as BoneyardSkeleton } from 'boneyard-js/react';
 import { priceListsService, type PriceList } from '../../services/price-lists.service';
 import { PriceMissingBadge, SalesLinePriceListSelect } from './SalesLinePriceListSelect';
 import { formatSalesAmount, getConfiguredPriceForVariant, getMissingSalesPriceMessage, hasSalesProductPriceListConflict, hasSalesProductPriceListConflicts, sameSalesId, unwrapSalesPriceListMatrix } from '../../utils/salesPriceList';
-import { getLegacySalesExtraCostFields, getSalesExtraChargesAmount, getSalesExtraChargesPayload, normalizeSalesExtraCharges, type SalesExtraChargeLine } from '../../utils/salesCharges';
+import { getLegacySalesExtraCostFields, getSalesExtraChargesAmount, getSalesExtraChargesPayload, type SalesExtraChargeLine } from '../../utils/salesCharges';
 import { getSalesInvoiceStatusColor } from '../../utils/salesStatus';
 import { PaymentWithholdingFields } from './PaymentWithholdingFields';
 import { computeWithholding, displayedLineAmount, storedFromDisplayedAmount, emptyWithholding, isWithholdingActive, splitWithheld, withWithholdingLine, WITHHOLDING_METHOD, type WithholdingConfig } from '../../utils/paymentWithholding';
 import { isBankPaymentMethod, requiresPaymentReference, isCardPaymentMethod, calculateCardCommission, formatCommissionPercent } from '../../utils/paymentMethods';
-import { getPdfDesign, generateEstimatePDF, renderCuratedTemplateToPdf } from '../../utils/pdfGenerator';
+import { generateEstimatePDF } from '../../utils/pdfGenerator';
 import { PdfDownloadButton } from '../ui/PdfDownloadButton';
 import type { PdfDownloadFormat } from '../../utils/pdfDownloadFormats';
-import { renderPdfTemplateToPdf } from '../../utils/pdf-template-renderer';
-import { createDefaultTemplateDefinition, sanitizeTemplateDefinition } from '../../services/pdf-template-definition';
-import { getPdfTemplateLogo } from '../../utils/pdfGenerator';
 import { formatPdfVariantAttributes } from '../../utils/pdf-line-details';
 import { SalesAccountingLegend } from './SalesAccountingLegend';
 import { BankAccountSelect } from '../ui/BankAccountSelect';
@@ -223,73 +220,6 @@ const NICARAGUA_IVA_RATE = 15;
 
 type PaymentCurrency = 'NIO' | 'USD';
 
-async function printPosTicket(invoice: PosInvoice, cart: CartItem[], payments: PosPaymentLine[], currency: PaymentCurrency, exchangeRate: number, companyName: string, companyLogo?: string) {
-  const win = window.open('', '_blank', 'width=420,height=700');
-  if (!win) return;
-  const targetKey = 'ventas.cash-ticket';
-  try {
-    const design = await getPdfDesign(targetKey);
-    const settings = { ...(design?.settings || {}), companyName: design?.settings?.companyName || companyName, paperSize: design?.settings?.paperSize || 'ROLL-80', orientation: 'portrait' as const };
-    const safeRate = currency === 'USD' ? Math.max(1, Number(exchangeRate) || 1) : 1;
-    const money = (value: number) => `${currency === 'USD' ? '$' : 'C$'} ${formatSalesAmount(value)}`;
-    const paymentLabel = (method: PosPaymentLine['method']) => method === 'CASH' ? 'Efectivo' : method === 'CARD' ? 'Tarjeta' : method === 'CHECK' ? 'Cheque' : method === 'CUSTOMER_BALANCE' ? favorTerms().Term : method === 'WITHHOLDING' ? 'Retención' : 'Transferencia';
-    const paidDisplay = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
-    const paidLocal = paidDisplay * safeRate;
-    const changeLocal = Math.max(0, paidLocal - Number(invoice.total));
-    const paymentSummary = payments.length
-      ? payments.map(payment => `${paymentLabel(payment.method)} ${payment.currency === 'USD' ? '$' : 'C$'} ${formatSalesAmount(Number(payment.amount || 0))}`).join(' · ')
-      : 'Saldo a crédito';
-    const itemRows = cart.map(item => {
-      return {
-        description: item.description,
-        quantity: item.quantity,
-        unitPrice: money(Number(item.unitPrice || 0) / safeRate),
-        total: money(Number(item.lineTotal || 0) / safeRate),
-      };
-    });
-    const extraChargeRows = normalizeSalesExtraCharges(invoice).filter(charge => charge.amount > 0).map(charge => ({ description: charge.description || 'Coste extra', quantity: '', unitPrice: '', total: money(Number(charge.amount) / safeRate) }));
-    const deliveryAmount = Number(invoice.deliveryAmount || 0);
-    if (deliveryAmount > 0) extraChargeRows.push({ description: invoice.deliveryDescription || 'Delivery', quantity: '', unitPrice: '', total: money(deliveryAmount / safeRate) });
-    const rows = [...itemRows, ...extraChargeRows];
-    const documentDate = formatDateOnly(invoice.date || new Date());
-    const settingsLogo = getPdfTemplateLogo(settings, companyLogo, targetKey);
-    const ticketData = {
-      company: { name: settings.companyName || companyName, slogan: settings.slogan, fiscalInfo: settings.fiscalInfo, address: settings.address, phone: settings.phone, email: settings.email, logo: settingsLogo },
-      logo: settingsLogo,
-      document: { title: 'COMPROBANTE DE VENTA', number: invoice.number, date: documentDate, meta: `Factura: ${invoice.number} · Caja: ${invoice.register?.code || 'N/D'} · ${documentDate}`, notes: `Pago: ${paymentSummary || 'Sin detalle'} · Cambio / vuelto: C$ ${formatSalesAmount(changeLocal)}` },
-      customer: { name: invoice.customer?.name || invoice.customCustomerName || GENERAL_CUSTOMER_NAME, phone: invoice.customer?.phone || '' },
-      party: { name: invoice.customer?.name || invoice.customCustomerName || GENERAL_CUSTOMER_NAME },
-      rows,
-      items: rows,
-      totals: { subtotal: money(Number(invoice.subtotal || 0) / safeRate), discount: money(Number(invoice.discountAmount || 0) / safeRate), tax: money(Number(invoice.taxAmount || 0) / safeRate), total: money(Number(invoice.total || 0) / safeRate) },
-      tableColumns: [
-        { id: 'description', label: 'Descripción', token: 'description', width: 35, align: 'left' as const },
-        { id: 'quantity', label: 'Cant.', token: 'quantity', width: 15, align: 'right' as const },
-        { id: 'unitPrice', label: 'Precio', token: 'unitPrice', width: 24, align: 'right' as const },
-        { id: 'total', label: 'Total', token: 'total', width: 26, align: 'right' as const },
-      ],
-    };
-    const definition = sanitizeTemplateDefinition(design?.layoutZones?.definition || createDefaultTemplateDefinition(targetKey, settings), targetKey, settings);
-    const fileName = `factura_${invoice.number || 'sin_numero'}.pdf`;
-    const { blob } = settings.curatedTemplateSelection
-      ? await renderCuratedTemplateToPdf({ targetKey, data: ticketData, fileName, save: false, format: 'roll-80' })
-      : await renderPdfTemplateToPdf({ definition, settings, targetKey, data: ticketData, fileName, save: false });
-    const pdfUrl = URL.createObjectURL(blob);
-    win.location.replace(pdfUrl);
-    let didPrint = false;
-    const print = () => {
-      if (didPrint) return;
-      didPrint = true;
-      try { win.focus(); win.print(); } catch { /* el usuario puede imprimir desde el visor del PDF */ }
-    };
-    win.addEventListener('load', print, { once: true });
-    window.setTimeout(print, 900);
-    window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60_000);
-  } catch (error) {
-    win.close();
-    toast.error(error instanceof Error ? error.message : 'No se pudo preparar el ticket de caja');
-  }
-}
 const POS_TOUR_STEPS: GuidedTourStep[] = [
   {
     target: '[data-tour="pos-register"]',
@@ -571,7 +501,7 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
       }, Number(createdTicketCopies));
       toast.success('Ticket enviado a la impresora.');
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'No se pudo conectar con la impresora. Puedes reintentar o imprimir desde PDF.';
+      const message = error instanceof Error ? error.message : 'No se pudo conectar con la impresora. Puedes reintentar o usar «Exportar / Imprimir».';
       setCreatedTicketError(message);
       toast.error(message);
     } finally {
@@ -3610,13 +3540,12 @@ export function FacturacionCajaView({ onNavigateToControlCaja, branchId, employe
             {createdTicketError && <p role="alert" className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">{createdTicketError}</p>}
             {canPrintPos && createdPaymentLines.length > 0 && <div className="mt-4 flex min-w-0 flex-col gap-2 rounded-2xl border border-border/60 bg-muted/15 p-3 sm:flex-row sm:items-end">
               <label className="w-full space-y-1 text-xs font-bold text-muted-foreground sm:w-28">Copias de ticket<Input aria-label="Cantidad de tickets a imprimir" type="number" min="1" max="99" step="1" showStepper inputMode="numeric" value={createdTicketCopies} onChange={(event) => setCreatedTicketCopies(event.target.value)} /></label>
-              <p className="min-w-0 flex-1 text-xs text-muted-foreground">Al imprimir, NovaHub buscará una conexión Bluetooth compatible. Si no funciona, puedes reintentar o imprimir desde PDF.</p>
+              <p className="min-w-0 flex-1 text-xs text-muted-foreground">Al imprimir, NovaHub buscará una conexión Bluetooth compatible. Si no funciona, puedes reintentar o usar «Exportar / Imprimir».</p>
             </div>}
 
             <div className="nh-modal-footer mt-6 flex flex-col-reverse justify-end gap-2 pt-4 sm:flex-row sm:flex-wrap">
               <Button variant="outline" onClick={() => setCreatedInvoice(null)} className="rounded-xl font-black">Cerrar</Button>
               {canPrintPos && createdPaymentLines.length > 0 && <>
-                <Button type="button" variant="outline" disabled={createdTicketPrinting} onClick={() => void printPosTicket(createdInvoice, createdTicketCart, createdPaymentLines, createdPaymentCurrency, createdExchangeRate, companyName, companyLogo)} className="rounded-xl"><FileText className="mr-2 size-4" />Imprimir desde PDF</Button>
                 <Button type="button" disabled={createdTicketPrinting} onClick={() => void handlePrintCreatedTicketBluetooth()} className="rounded-xl font-black"><Bluetooth className="mr-2 size-4" />{createdTicketPrinting ? 'Buscando…' : `Imprimir ${Math.max(1, Math.min(99, Math.floor(Number(createdTicketCopies) || 1)))} por Bluetooth`}</Button>
               </>}
               {canPrintPos && (

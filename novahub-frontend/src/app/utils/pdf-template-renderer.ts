@@ -590,7 +590,8 @@ export function getPdfReportPagination(targetKey: string, pageHeightMm?: number)
 }
 
 export function getPdfTableCellWrapping(isRollPaper: boolean, isDescription: boolean) {
-  if (isRollPaper) return { whiteSpace: 'nowrap' as const, overflowWrap: 'normal' as const, wordBreak: 'normal' as const };
+  // En rollo solo la descripción baja de línea: un nombre largo se montaba sobre cantidad y precio.
+  if (isRollPaper && !isDescription) return { whiteSpace: 'nowrap' as const, overflowWrap: 'normal' as const, wordBreak: 'normal' as const };
   return {
     whiteSpace: isDescription ? 'pre-wrap' as const : 'normal' as const,
     overflowWrap: 'anywhere' as const,

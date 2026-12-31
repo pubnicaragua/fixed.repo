@@ -223,7 +223,7 @@ export function CashMovementsReportDialog({ onClose, sessionId, sessionLabel = '
         {movements.data && !movements.data.complete && <p className="text-xs font-bold text-amber-600">El rango es demasiado grande y el reporte quedaría incompleto: acorta las fechas.</p>}
 
         <div className="grid grid-cols-2 gap-3">
-          <PdfDownloadButton className="h-16 w-full justify-center" label="PDF" disabled={unavailable} onDownload={(format) => void generate(format)} />
+          <PdfDownloadButton className="h-16 w-full justify-center" label="PDF" hideRoll disabled={unavailable} onDownload={(format) => void generate(format)} />
           <Button type="button" variant="outline" className="h-16 flex-col gap-2" disabled={unavailable} onClick={() => void generate('excel')}><FileSpreadsheet className="size-5" /> Excel</Button>
         </div>
       </DialogContent>
