@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BriefcaseBusiness, ChevronLeft, ChevronRight, Grid2X2, List, MapPin, Package, Plus, Search, X } from 'lucide-react';
 import { Badge } from '../ui/badge';
@@ -137,6 +137,7 @@ export function UnifiedItemPicker({
   const [quickPrice, setQuickPrice] = useState('');
   const [quickTaxable, setQuickTaxable] = useState(true);
   const [quickBusy, setQuickBusy] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const canViewOtherLocations = Boolean(otherLocationsPermissionModule && canPerform(otherLocationsPermissionModule, 'viewOtherLocations'));
   const canCreateService = allowQuickService && (canPerform('INVENTORY_SERVICES', 'create') || canPerform('SALES_INVOICES', 'create')
@@ -168,7 +169,7 @@ export function UnifiedItemPicker({
   const select = (row: Row) => {
     if (blocked(row)) return;
     setFocusKey(row.key);
-    setSelected((current) => ({ ...current, [row.key]: { row, quantity: '1' } }));
+    setSelected((current) => ({ ...current, [row.key]: { row, quantity: '' } }));
   };
   const remove = (key: string) => setSelected((current) => {
     const next = { ...current };
@@ -192,6 +193,27 @@ export function UnifiedItemPicker({
     }
     onConfirm(chosen.map((entry) => ({ product: entry.row.product, variant: entry.row.variant, quantity: Number(entry.quantity) })));
     onOpenChange(false);
+  };
+
+  // Enter deja el artículo en «Por agregar» y vuelve al buscador para seguir con otro.
+  const keepAndContinue = (event: KeyboardEvent<HTMLInputElement>, quantity: string) => {
+    if (event.key !== 'Enter' || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    if (!(Number(quantity) > 0)) {
+      toast.error('Escribe una cantidad mayor que cero.');
+      return;
+    }
+    setFocusKey('');
+    searchRef.current?.focus();
+    searchRef.current?.select();
+  };
+
+  // Ctrl + Enter (⌘ + Enter) agrega al documento desde cualquier parte del modal.
+  const confirmOnShortcut = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    confirm();
   };
 
   const createService = async () => {
@@ -232,7 +254,7 @@ export function UnifiedItemPicker({
       autoFocus={autoFocus}
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setQuantity(row, event.target.value)}
-      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); setFocusKey(''); confirm(); } }}
+      onKeyDown={(event) => keepAndContinue(event, quantity)}
       className="h-9 w-20 shrink-0 text-center font-bold"
       aria-label={`Cantidad de ${row.name}`}
     />
@@ -274,7 +296,7 @@ export function UnifiedItemPicker({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[1700px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1700px]">
+        <DialogContent onKeyDown={confirmOnShortcut} className="flex h-[calc(100dvh-1.5rem)] max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[1700px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1700px]">
           <DialogHeader className="border-b border-border/60 p-4 pr-12 text-left">
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription className="sr-only sm:not-sr-only">
@@ -295,7 +317,7 @@ export function UnifiedItemPicker({
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <div className="relative min-w-0 flex-[1_1_14rem]">
                   <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <Input autoFocus value={search} onChange={(event) => { setSearch(event.target.value); setCurrentPage(1); }} className="pl-9"
+                  <Input ref={searchRef} autoFocus value={search} onChange={(event) => { setSearch(event.target.value); setCurrentPage(1); }} className="pl-9"
                     placeholder="Buscar código, nombre, marca o SKU..." aria-label="Buscar en el catálogo" />
                 </div>
                 <NativeSelect className="h-9 w-[calc(50%-0.25rem)] sm:w-44" value={category} onChange={(event) => { setCategory(event.target.value); setCurrentPage(1); }} aria-label="Filtrar por categoría">
@@ -402,7 +424,7 @@ export function UnifiedItemPicker({
               {showSelected ? 'Ver catálogo' : `Ver por agregar (${chosen.length})`}
             </Button>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="button" onClick={confirm} disabled={!chosen.length}>Agregar ({chosen.length})</Button>
+            <Button type="button" onClick={confirm} disabled={!chosen.length} title="Ctrl + Enter" aria-keyshortcuts="Control+Enter Meta+Enter">Agregar ({chosen.length})</Button>
           </div>
         </DialogContent>
       </Dialog>
